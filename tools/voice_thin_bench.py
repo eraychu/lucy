@@ -38,6 +38,32 @@ def synth(folder, text):
     return folder / (key + ".wav")
 
 
+def _telemetry_summary(events):
+    """Compact allowlisted aggregate of an isolated run's turn telemetry (no args/previews/content)."""
+    summaries = [e for e in events if e.get("stage") == "effect_summary"]
+
+    def _total(key):
+        return sum(int(e.get(key) or 0) for e in summaries)
+
+    context_ms = sum(float(e.get("duration_ms") or 0.0)
+                     for e in events if e.get("stage") == "context_build")
+    mcp_ms = sum(float(e.get("duration_ms") or 0.0)
+                 for e in events if e.get("stage") == "mcp_wait")
+    reasons = [e.get("reason") for e in events
+               if e.get("stage") == "voice_draft_decision" and e.get("reason")]
+    return {
+        "attempts": sum(1 for e in events if e.get("stage") == "attempt_start"),
+        "context_ms": round(context_ms, 1),
+        "mcp_ms": round(mcp_ms, 1),
+        "draft_reason": reasons[-1] if reasons else None,
+        "admitted": _total("admitted"),
+        "attempted": _total("attempted"),
+        "returned": _total("returned"),
+        "effect_verified": _total("effect_verified"),
+        "skipped": _total("skipped"),
+    }
+
+
 def run(correct=False, interrupt=False, chat=False, aside=False):
     root = Path(tempfile.mkdtemp(prefix="lucy_voice_wav_"))
     pair_raw = os.getenv("PAIR_ID", "").strip()
@@ -51,11 +77,17 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
             raise RuntimeError("PAIR_ID must be 1..4")
     pair_typed = pair_id is not None and os.getenv("PAIR_TYPED") == "1"
     extended = pair_id is not None and os.getenv("PAIR_EXTENDED") == "1"
+    pair_off = os.getenv("PAIR_OFF") == "1"
+    pair_warm = os.getenv("PAIR_WARM") == "1" and pair_typed
+    pair_pending = os.getenv("PAIR_PENDING") == "1" and pair_typed
+    pair_running = os.getenv("PAIR_RUNNING") == "1" and pair_typed
     from tools import intel_eval, latency_pair, voice_harness, work_eval
     if voice_harness.blockers():
         raise RuntimeError("game, test suite or live Lucy running")
     env = os.environ
     env.update(JARVIS_DATA_ROOT=str(root), JARVIS_LOG_DIR=str(root / "logs"),
+               JARVIS_USAGE_FILE=str(root / "data" / "usage.json"),
+               JARVIS_COMMITMENTS_FILE=str(root / "data" / "commitments.json"),
                JARVIS_DB_PATH=str(root / "jarvis.db"), JARVIS_API_TOKEN_FILE=str(root / "api_token.txt"),
                JARVIS_FAKE_MIC="1", JARVIS_DEV_API="1", JARVIS_SILENT_OUTPUT="1",
                JARVIS_ALLOWED_PROVIDERS="deploy", JARVIS_HANDS_PREREAD="0",
@@ -136,7 +168,8 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
             phrase = ("Hayır, mavi kalem yerine sadece kırmızı kalem yaz." if correct
                       else "Lusi, konuşmayı durdur. Artık konuşma.")
             extra = fake_mic.load_wav(synth(root, phrase))
-    pair_model = {"attempts": 0, "first": None, "bytes": 0}
+    pair_model = {"attempts": 0, "first": None, "bytes": 0, "tools_bytes": 0,
+                  "purposes": {}, "rejected": False}
     if pair_id is not None:
         pair_lock = threading.Lock()
         original_prepare = llm_gateway._prepare
@@ -146,11 +179,17 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
                 if provider != "deploy":
                     raise RuntimeError(f"PAIR_ID allows only deploy, got {provider}")
                 if pair_model["attempts"] >= (10 if extended else 6):
+                    pair_model["rejected"] = True
                     raise RuntimeError("PAIR_ID model request limit exceeded")
                 pair_model["attempts"] += 1
+                purposes = pair_model["purposes"]
+                purposes[purpose] = purposes.get(purpose, 0) + 1
                 if pair_model["first"] is None:
                     pair_model["first"] = time.monotonic()
                 out = original_prepare(provider, purpose, kw)
+                if out is False or out is None or (isinstance(out, dict) and out.get("rejected")):
+                    pair_model["rejected"] = True
+                    raise RuntimeError("PAIR_ID model request rejected")
                 try:
                     budget = int(out.get("max_tokens"))
                 except (TypeError, ValueError):
@@ -160,14 +199,38 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
                 # Conservative per-trial estimate at Deploy 1214 rates. With six
                 # 2048-token replies this allows eight trials below USD 0.30.
                 if pair_model["bytes"] + size > (640000 if extended else 320000):
+                    pair_model["rejected"] = True
                     raise RuntimeError("PAIR_ID cumulative input budget exceeded")
                 pair_model["bytes"] += size
+                if "tools" in out:
+                    pair_model["tools_bytes"] += len(
+                        json.dumps(out["tools"], default=str, ensure_ascii=False).encode("utf-8"))
                 return out
 
         llm_gateway._prepare = prepare
+    if pair_off:
+        from core import config as core_config
+
+        original_config_get = core_config.get
+
+        def config_get(key, default=None):
+            if key == ("thin_core.enabled" if pair_typed else "thin_core.voice"):
+                return False
+            return original_config_get(key, default)
+
+        core_config.get = config_get
+    typed_direct = False
+    still_running = None
     jarvis = brain.Jarvis()
     narration.bind(jarvis)
     understanding.bind(jarvis)
+    original_ask = jarvis.ask
+    warm_overhead_ms = None
+    if pair_warm:
+        warm_t0 = time.monotonic()
+        original_ask("Lusi, bu sentetik bir ısınma turudur. Sadece kısaca selam ver; hiçbir araç kullanma.")
+        warm_overhead_ms = round((time.monotonic() - warm_t0) * 1000)
+        pair_model["first"] = None
     times = {}
     clips = []
     contents = set()
@@ -175,7 +238,6 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
     original_audio = latency.audio_started
     original_mark = latency.mark_once
     original_listen = listener.JarvisListener.listen_once
-    original_ask = jarvis.ask
 
     def mark(name, *a, **kw):
         if name.startswith("voice_draft"):
@@ -255,11 +317,27 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
             from mind.turn_control import _take_understanding
             from perception import remote_input
 
+            if pair_pending:
+                from core.mind import pending
+                probe = pending.open("synthetic_pair_pending", "synthetic_pair_pending_probe",
+                                     details={"synthetic": True})
+                assert any(item.id == probe.id for item in pending.get_open()), \
+                    "synthetic pending question not open"
+            running = None
+            if pair_running:
+                from core.mind import commitments
+                assert Path(root).resolve() in Path(commitments.STORE).resolve().parents, \
+                    "commitments store outside isolated root"
+                running = commitments.begin("Sentetik dizin raporunu hazırla", task_id="s2-running")
+                assert running and commitments.running_id("s2-running") == running
             typed_t0 = time.monotonic()
             remote_input._note_channel(phrase, "http")
             box = _take_understanding({}, phrase, typed=True)
+            typed_direct = bool(box.get("direct"))
             with provenance.staged(provenance.eray_turn(phrase)):
                 jarvis.ask(phrase, anlam_box=box)
+            if pair_running:
+                still_running = bool(commitments.running_id("s2-running") == running)
         else:
             loop.run_voice_mode(jarvis)
     finally:
@@ -295,7 +373,10 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
         disk_match = (originals_ok and len(new_txts) == 1 and current[new_txts[0]] is not None
                       and _norm(current[new_txts[0]]) == pair_expected)
     result = dict(ms=metrics, audio_starts=len(clips), stale=stale,
-                  writes=len(writes), duplicate=duplicate)
+                  writes=len(writes), duplicate=duplicate, still_running=still_running)
+    from core.turn import telemetry as _telemetry
+    result["telemetry"] = _telemetry_summary(
+        _telemetry.read_events(root / "logs" / "turn_telemetry.jsonl"))
     if pair_id is not None:
         metrics_usd = tool_s = None
         metrics_rows = 0
@@ -314,12 +395,20 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
             tool_s = round(tool_sum, 2)
         usage = {}
         usage_path = root / "data" / "usage.json"
+        from core import metrics as _metrics
+        _metrics._save(force=True)
         if usage_path.exists():
             days = json.loads(usage_path.read_text(encoding="utf-8"))["days"].values()
             usage = dict(calls=sum(day.get("deploy", {}).get("calls", 0) for day in days),
                          usd=sum(day.get("maliyet", {}).get("toplam_usd", 0) for day in days))
-        result.update(pair_id=pair_id, typed=pair_typed, expected=pair_expected, extended=extended, usage=usage,
-                      attempts=pair_model["attempts"], first_model_ms=metrics.get("first_model"),
+        voice_draft = any(name.startswith("voice_draft") for name in times)
+        tools_bytes = pair_model["tools_bytes"]
+        result.update(pair_id=pair_id, typed=pair_typed, typed_direct=typed_direct, expected=pair_expected,
+                      extended=extended, usage=usage,
+                      attempts=pair_model["attempts"], model_bytes=pair_model["bytes"],
+                      purposes=dict(pair_model["purposes"]), rejected=pair_model["rejected"],
+                      tools_bytes=tools_bytes, voice_draft=voice_draft,
+                      warm_overhead_ms=warm_overhead_ms, first_model_ms=metrics.get("first_model"),
                       stt=stt_texts[-1] if stt_texts else None, disk_match=disk_match,
                       originals_unchanged=originals_ok, new_txts=new_txts,
                       metrics_rows=metrics_rows, metrics_usd=metrics_usd, tool_s=tool_s)

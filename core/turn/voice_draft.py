@@ -64,27 +64,65 @@ class SpeechHold:
             time.sleep(0.05)
 
 
-def reusable(response, box, plan, definitions):
-    """A draft has no authority. Require agreement with a settled, uncorrected, single spoken goal."""
+def reuse_reason(response, box, plan, definitions):
+    """Why a draft can (or cannot) be reused — exact ordered gates, measurement only."""
     hold = box.get("voice_hold")
-    if not hold or hold.changed or not box["ev"].is_set() or box.get("applied"):
-        return False
+    if not hold:
+        return "no_hold"
+    if hold.changed:
+        return "changed"
+    if not box["ev"].is_set():
+        return "not_settled"
+    if box.get("applied"):
+        return "corrected"
     meaning = box.get("anlam")
     if (not meaning or meaning.kime != "lucy" or meaning.netlestir or meaning.duzeltmeler
-            or meaning.durum_degisikligi or meaning.hizli_eylem or len(meaning.hedefler) != 1
-            or not plan or plan.lane != "tool" or plan.continuing or plan.prefetch or not plan.tools):
-        return False
+            or meaning.durum_degisikligi or meaning.hizli_eylem or len(meaning.hedefler) != 1):
+        return "meaning"
+    if not plan or plan.lane != "tool" or plan.continuing or plan.prefetch or not plan.tools:
+        return "plan"
     try:
         choice = response.choices[0]
         if choice.finish_reason != "tool_calls" or (choice.message.content or "").strip():
-            return False
-        call, = choice.message.tool_calls
+            return "response"
+        try:
+            call, = choice.message.tool_calls
+        except (TypeError, ValueError):
+            return "response"
         name = call.function.name
-        return bool(call.id and name in plan.tools
-                    and any((d.get("function") or {}).get("name") == name for d in definitions)
-                    and isinstance(json.loads(call.function.arguments), dict))
+        if not (call.id and name in plan.tools
+                and any((d.get("function") or {}).get("name") == name for d in definitions)):
+            return "schema"
+        if not isinstance(json.loads(call.function.arguments), dict):
+            return "schema"
+        return "ok"
     except (AttributeError, IndexError, TypeError, ValueError):
+        return "response"
+
+
+def reusable(response, box, plan, definitions):
+    """A draft has no authority. Require agreement with a settled, uncorrected, single spoken goal."""
+    try:
+        return reuse_reason(response, box, plan, definitions) == "ok"
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return False
+
+
+def decide(draft, box, plan, definitions, *, can_use_tools, deep, look_job):
+    """Measure one pre-made draft; emit its decision and latency mark, return whether it is reused."""
+    from core.brain_prompt import _lat_mark
+    from core.turn import telemetry
+
+    try:
+        reason = reuse_reason(draft, box, plan, definitions)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        reason = "error"
+    if reason == "ok" and not (can_use_tools and not deep and not look_job):
+        reason = "no_tools" if not can_use_tools else ("deep" if deep else "look_job")
+    reused = reason == "ok"
+    telemetry.emit("voice_draft_decision", reused=reused, reason=reason)
+    _lat_mark("voice_draft_used" if reused else "voice_draft_discarded")
+    return reused
 
 
 def stream(brain, messages, gate, cancel_event):

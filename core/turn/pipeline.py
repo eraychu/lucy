@@ -25,6 +25,8 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import Callable
 
+from core.turn import telemetry as _telemetry
+
 LANES = ("chat", "tool", "manage")
 ROUTE_WAIT_SEC = 8.0    # router kendi bütçesiyle çoğunlukla <2 sn; bu yalnız sigorta
 MEMORY_WAIT_SEC = 4.0   # bellek geri çağırma bundan uzun sürerse bağlamsız devam
@@ -98,7 +100,17 @@ def plan_turn(
         except Exception:
             return ""
 
+    def _timed_memory() -> str:
+        if memory_fn is None:
+            return ""
+        t = time.monotonic()
+        value = _memory()
+        _telemetry.record_wait("memory", (time.monotonic() - t) * 1000.0, timed_out=False)
+        return value
+
     used_router = False
+    route_timed_out = False
+    memory_timed_out = False
     notes: list[str] = []
     # Lucy bir iş için netleştirme sorduysa Eray'ın cevabı o işin DEVAMIDIR (canlı test 3: "vücut geliştirme txt
     # dosyası, masaüstünde" sohbet sanılıp iş unutulmuştu). A3c: bu artık ANLAMDAN (Bekleyen Sorular,
@@ -119,7 +131,7 @@ def plan_turn(
 
         classified = "watch"
         route_info = {"intent": IntentType.VISION, "needs_tools": True, "query": message}
-        memory = _memory()
+        memory = _timed_memory()
         notes.append("izlerken içerik: " + ("sürekli anlatım" if watch_q == "narrate" else "ekrana bak"))
     elif follow is not None:
         from core.router import IntentType
@@ -127,11 +139,11 @@ def plan_turn(
         classified = "followup"
         route_info = {"intent": IntentType.COMPUTER_TASK, "needs_tools": True,
                       "query": f"{follow['goal']} — Eray'ın ek bilgisi: {message}"}
-        memory = _memory()
+        memory = _timed_memory()
         notes.append(f"açık işin devamı: {follow['goal'][:60]}")
     elif route_info is not None:
         classified = "given"
-        memory = _memory()
+        memory = _timed_memory()
     elif anlam_box is not None:
         ev = anlam_box["ev"]
         # Bellek anlam beklemesiyle PARALEL (bağımsızlar); bütçe bellek gönderildiği andan ölçülür.
@@ -142,17 +154,25 @@ def plan_turn(
             if not ev.is_set() and anlam_wait > 0:
                 _w0 = time.monotonic()
                 ev.wait(anlam_wait)
+                _actual = time.monotonic() - _w0
                 try:
                     from core import latency
 
-                    latency.record("anlam_wait", (time.monotonic() - _w0) * 1000)   # measurement only
+                    latency.record("anlam_wait", _actual * 1000)   # measurement only
                 except Exception:
                     _swallowed()
+                _telemetry.record_wait("meaning", _actual * 1000.0, ceiling_ms=anlam_wait * 1000.0,
+                                       timed_out=not ev.is_set())
+            _mw0 = time.monotonic()
             try:
                 memory = fut_mem.result(timeout=max(0.0, MEMORY_WAIT_SEC - (time.monotonic() - _m0)))
             except FutureTimeout:
                 memory = ""
+                memory_timed_out = True
                 notes.append(f"bellek {MEMORY_WAIT_SEC:.0f} sn aştı → bağlamsız")
+            _telemetry.record_wait("memory", (time.monotonic() - _mw0) * 1000.0,
+                                   ceiling_ms=max(0.0, (MEMORY_WAIT_SEC - (_mw0 - _m0)) * 1000.0),
+                                   timed_out=memory_timed_out)
         finally:
             pool.shutdown(wait=False)
         if ev.is_set():
@@ -178,7 +198,7 @@ def plan_turn(
         classified = classify_fn(message)
         if classified == "chat":
             route_info = _chat_route()
-            memory = _memory()
+            memory = _timed_memory()
         elif classified == "command":
             # Komut kesin: LLM yönlendiriciyi BEKLEME, doğrudan araç şeridi (yerel niyet). Yönlendirici çökse de
             # komut sohbete düşmez; ~1.9 sn de kazanılır (canlı test 3, 2026-11-18).
@@ -186,14 +206,18 @@ def plan_turn(
 
             route_info = local_route(message)
             pool = ThreadPoolExecutor(max_workers=1)
+            _mw0 = time.monotonic()
             try:
                 try:
                     memory = pool.submit(_memory).result(timeout=MEMORY_WAIT_SEC)
                 except FutureTimeout:
                     memory = ""
+                    memory_timed_out = True
                     notes.append(f"bellek {MEMORY_WAIT_SEC:.0f} sn aştı → bağlamsız")
             finally:
                 pool.shutdown(wait=False)
+            _telemetry.record_wait("memory", (time.monotonic() - _mw0) * 1000.0,
+                                   ceiling_ms=MEMORY_WAIT_SEC * 1000.0, timed_out=memory_timed_out)
             notes.append("komut: yerel rota (LLM yönlendirici atlandı)")
         else:
             # Bekleme SINIRLI (eskiden zaman aşımsızdı; `with` çıkışı yavaş belleği de bekliyordu).
@@ -201,18 +225,27 @@ def plan_turn(
             try:
                 fut_route = pool.submit(route_fn, message, recent_history)
                 fut_mem = pool.submit(_memory)
+                _rw0 = time.monotonic()
                 try:
                     route_info = fut_route.result(timeout=ROUTE_WAIT_SEC)
                 except FutureTimeout:
                     route_info = _fallback_route(message)
+                    route_timed_out = True
                     notes.append(f"router {ROUTE_WAIT_SEC:.0f} sn aştı → yerel rota")
+                _route_actual = time.monotonic() - _rw0
+                _mw0 = time.monotonic()
                 try:
                     memory = fut_mem.result(timeout=MEMORY_WAIT_SEC)
                 except FutureTimeout:
                     memory = ""
+                    memory_timed_out = True
                     notes.append(f"bellek {MEMORY_WAIT_SEC:.0f} sn aştı → bağlamsız")
             finally:
                 pool.shutdown(wait=False)
+            _telemetry.record_wait("route", _route_actual * 1000.0, ceiling_ms=ROUTE_WAIT_SEC * 1000.0,
+                                   timed_out=route_timed_out, used_router=True)
+            _telemetry.record_wait("memory", (time.monotonic() - _mw0) * 1000.0,
+                                   ceiling_ms=MEMORY_WAIT_SEC * 1000.0, timed_out=memory_timed_out)
             used_router = True
 
     needs_tools = bool(route_info.get("needs_tools"))
@@ -227,6 +260,10 @@ def plan_turn(
                 notes.append("bekleyen iş varken yönetim isteği")
         except Exception:
             _swallowed()
+    secs = time.monotonic() - t0
+    _telemetry.emit("plan", lane=lane, status=classified, used_router=used_router,
+                    speculative=speculative, actual_ms=secs * 1000.0,
+                    timed_out=bool(route_timed_out or memory_timed_out))
     return TurnPlan(lane=lane, route_info=route_info, classified=classified,
-                    used_router=used_router, secs=time.monotonic() - t0,
+                    used_router=used_router, secs=secs,
                     memory_context=memory, notes=tuple(notes), speculative=speculative, capability=capability)

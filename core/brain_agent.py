@@ -4,6 +4,8 @@
 `core/brain.py`'den BİREBİR taşındı (Task 0, 2026-11-20; C grubu korkuluğu, ast.dump eşitliği doğrulandı).
 `self` alanları `Jarvis`'indir: client, tool_definitions, _agent_task_id, _execute_tool, _ask_impl.
 """
+import contextlib
+import contextvars
 import json
 import time
 
@@ -16,9 +18,27 @@ from core.brain_prompts import BASE_SYSTEM_PROMPT, TOOL_SYSTEM_ADDON
 from core.brain_util import _clean_dsml_leak, fused_call
 from core.turn import provenance as _provenance, tool_guard as _tool_guard
 from core.turn import activity_label
+from core.turn import telemetry as _telemetry
 from memory.database import save_message
 
 _log = get_logger("critic")
+
+_RECOVERY_TASK = contextvars.ContextVar("lucy_recovery_task_id", default=None)
+
+
+@contextlib.contextmanager
+def _recovery_scope(task_id: str):
+    """Mark an actual nested recovery retry and carry the outer task id."""
+    token = _RECOVERY_TASK.set(str(task_id or ""))
+    try:
+        yield
+    finally:
+        _RECOVERY_TASK.reset(token)
+
+
+def _recovery_keep_task_id(existing: str) -> bool:
+    """Keep a nonempty outer task id only inside an actual recovery retry."""
+    return bool(existing) and existing == _RECOVERY_TASK.get()
 
 # A background job cannot chain new work of its own (new background task / video commentary / multi-step plan). Step 5
 # T8: the tools stay in the (full, fixed-order) list for the prompt-prefix cache; the call is refused when it runs.
@@ -210,12 +230,13 @@ class AgentLoopMixin:
             tools = agent_events.recent(14, task_id=tid, kind="tool_finished") if tid else []
             agent_events.emit("critic_started", task_id=tid, attempt=attempts + 1)
             _t_crit = time.monotonic()
-            verdict = critic.evaluate(goal=goal, answer=answer, observation=obs, tool_log=tools, calls=calls)
-            # CT1 B7: gözlemci "kanıtsız" derken denetçi kabul edemez — her denetimde (kanıt her turda taze okunur;
-            # ret yalnız son eylemin gerçek kanıt eksiğinde; döngüyü `should_retry` sınırı keser).
-            _raw_verdict = verdict
-            verdict = critic.reconcile(verdict, llm_view, tools)
-            reconciled = verdict is not _raw_verdict
+            with _telemetry.span("critic", task_id=tid):
+                verdict = critic.evaluate(goal=goal, answer=answer, observation=obs, tool_log=tools, calls=calls)
+                # CT1 B7: gözlemci "kanıtsız" derken denetçi kabul edemez — her denetimde (kanıt her turda taze okunur;
+                # ret yalnız son eylemin gerçek kanıt eksiğinde; döngüyü `should_retry` sınırı keser).
+                _raw_verdict = verdict
+                verdict = critic.reconcile(verdict, llm_view, tools)
+                reconciled = verdict is not _raw_verdict
             try:
                 from core import metrics as _metrics
                 _metrics.add_stage("critic", time.monotonic() - _t_crit)
@@ -249,16 +270,18 @@ class AgentLoopMixin:
             agent_events.emit("recovery_started", task_id=tid, attempt=attempts, hint=verdict.fix_hint)
             retry_prompt = recovery.build_prompt(goal, answer, verdict)
             _t_rec = time.monotonic()
+            _prev_tid = getattr(self, "_agent_task_id", "")
             try:
                 # Düzeltme turu: aynı araç döngüsü, denetim tekrar açılmasın (sonsuz döngü koruması).
                 # Aynı tur: gecikme saati dış ask'ta (iç ask turu erken kapatmasın).
-                new_answer = getattr(self, "_ask_impl", self.ask)(
-                    retry_prompt,
-                    cancel_event=cancel_event,
-                    voice_mode=voice_mode,
-                    skip_critic=True,
-                    on_approval=on_approval,
-                )
+                with _telemetry.span("recovery", task_id=tid), _recovery_scope(tid), _telemetry.attempt_scope():
+                    new_answer = getattr(self, "_ask_impl", self.ask)(
+                        retry_prompt,
+                        cancel_event=cancel_event,
+                        voice_mode=voice_mode,
+                        skip_critic=True,
+                        on_approval=on_approval,
+                    )
             except Exception as exc:
                 try:
                     from core import metrics as _metrics
@@ -267,6 +290,8 @@ class AgentLoopMixin:
                     _swallowed()
                 agent_events.emit("recovery_failed", task_id=tid, error=f"{type(exc).__name__}: {exc}"[:150])
                 break
+            finally:
+                self._agent_task_id = _prev_tid
             try:
                 from core import metrics as _metrics
                 _metrics.add_stage("recovery", time.monotonic() - _t_rec)
@@ -275,7 +300,6 @@ class AgentLoopMixin:
             if new_answer:
                 answer = new_answer
                 spent_tokens += len(retry_prompt) // 3  # kaba tahmin (bütçe freni için)
-                tid = getattr(self, "_agent_task_id", tid)
                 agent_events.emit("recovery_finished", task_id=tid, attempt=attempts, answer_len=len(str(answer)))
 
         if outcome is not None and verdict is not None:
@@ -299,6 +323,7 @@ class AgentLoopMixin:
                 if not keep and agent_journal.touched(tid):
                     restored = agent_journal.rollback(tid)
                     agent_events.emit("recovery_rollback", task_id=tid, files=restored)
+                    _telemetry.emit("journal", task_id=tid, rollback=True, count=restored, journal_ok=True)
             except Exception:
                 _swallowed()
             # A rejected answer is never voiced as it stands, and never with a canned note (CLAIM_AUDIT cause 3): she gets the

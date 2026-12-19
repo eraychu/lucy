@@ -36,21 +36,28 @@ class ToolLaneClaims:
         self.corrections = 0
         self.claim = ""
 
-    def review(self, answer: str, *, acted: bool, can_use_tools: bool) -> Review:
+    def review(self, answer: str, *, acted: bool, can_use_tools: bool, uncertain: bool = False) -> Review:
         text = str(answer or "")
         hit = "" if acted else claims_action(text)
         if not hit:
             return Review(text)
         self.claim = hit
-        _log(f"araç şeridi: araçsız eylem iddiası ({hit!r}), düzeltme {self.corrections + 1}")
+        _log(f"araç şeridi: doğrulanmamış eylem iddiası ({hit!r}), düzeltme {self.corrections + 1}")
         if self.corrections < _MAX_CORRECTIONS:
             self.corrections += 1
-            open_round = can_use_tools and self.corrections == 1
-            return Review(text, _note(hit, open_round), close_tools=not open_round)
-        return Review(strip_claims(text))
+            open_round = (not uncertain) and can_use_tools and self.corrections == 1
+            return Review(text, _note(hit, open_round, uncertain=uncertain),
+                          close_tools=uncertain or not open_round)
+        return Review(strip_claims(text), close_tools=uncertain)
 
 
-def _note(hit: str, open_round: bool) -> dict:
+def _note(hit: str, open_round: bool, uncertain: bool = False) -> dict:
+    if uncertain:
+        head = (f"[DOĞRULAMA] Taslak cevabın bilgisayarda bir iş yaptığını söylüyor ({hit!r}), ama bu turdaki "
+                "işin sonucu doğrulanamadı; yani işin yapıldığına dair kanıt yok. Taslak Eray'a söylenmedi.")
+        tail = (" Bu turda araçlar kapatıldı. Eylemi TEKRARLAMA; yalnız elindeki doğrulanmış sonucu/kanıtı "
+                "dürüstçe, kendi sözünle Eray'a bildir; doğrulanmamış bir işi yapıldı diye söyleme.")
+        return {"role": "system", "content": head + tail}
     head = (f"[DOĞRULAMA] Taslak cevabın bilgisayarda bir iş yaptığını söylüyor ({hit!r}), ama bu turda hiçbir araç "
             "çalışmadı; yani o iş yapılmadı. Taslak Eray'a söylenmedi.")
     if open_round:
@@ -60,6 +67,27 @@ def _note(hit: str, open_round: bool) -> dict:
         tail = (" Bu turda araç kullanılamıyor: Eray'a işin yapılmadığını dürüstçe, kendi sözünle söyle; yapıldı "
                 "deme.")
     return {"role": "system", "content": head + tail}
+
+
+def action_verified(round_results, statuses=None) -> bool:
+    """True iff a round had at least one non-read call and every result classified `ok`."""
+    from core import tool_result
+    from core.turn import chain
+
+    if not round_results:
+        return False
+    status_list = list(statuses) if statuses is not None else None
+    if status_list is not None and len(status_list) != len(round_results):
+        status_list = None
+    acted = False
+    for index, (name, args, result_text) in enumerate(round_results):
+        status = (status_list[index] if status_list is not None
+                  else tool_result.classify(str(result_text or ""), str(name or "")).status)
+        if status != "ok":
+            return False
+        if not chain._reads(name, args):
+            acted = True
+    return acted
 
 
 def strip_claims(text: str) -> str:

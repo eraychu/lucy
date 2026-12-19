@@ -19,6 +19,7 @@ import os
 import shutil
 import threading
 import time
+import weakref
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,19 @@ from core import data_paths
 
 SCHEMA_VERSION = 2
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+_LOCKS: weakref.WeakValueDictionary[str, threading.RLock] = weakref.WeakValueDictionary()
+_LOCKS_GUARD = threading.Lock()
+
+
+def _shared_lock(root: Path) -> threading.RLock:
+    """One RLock per canonical root in this process (instances share it; entries vanish with their users)."""
+    key = os.path.normcase(os.path.realpath(str(root)))
+    with _LOCKS_GUARD:
+        lock = _LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _LOCKS[key] = lock
+        return lock
 
 PHASES = ("sırada", "planlanıyor", "netleştirme_bekliyor", "onay_bekliyor", "yürütülüyor", "doğrulanıyor", "duraklatıldı",
           "tamamlandı", "başarısız", "vazgeçildi", "yarıda_kaldı")
@@ -315,7 +329,7 @@ class MissionStore:
     def __init__(self, root: str | Path | None = None):
         self.root = Path(root) if root else data_paths.data_dir("JARVIS_MISSIONS_DIR", "missions")
         self.done_dir = self.root / "done"
-        self._lock = threading.RLock()
+        self._lock = _shared_lock(self.root)
         self._v1: dict[str, Path] = {}   # id -> v1 source file (live or done/) whose backup is not yet written
 
     def _path(self, mid: str) -> Path:

@@ -242,13 +242,22 @@ def task_engine_path():
 
 
 def no_leak_after_tool_exception():
-    """The chat loop emits `tool_finished` from a `finally` (core/brain.py), so a tool that raises still releases; and the
+    """The chat loop's `finally` calls `_record_tool_finish` (core/brain.py), whose extracted body emits `tool_finished`
+    (core/brain_exec.py), so a tool that raises still releases; and the
     safety net drops a call whose end never came."""
     fresh()
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
-    i = src.index('agent_events.emit("tool_started"')
-    j = src.index('agent_events.emit("tool_finished"')
-    check(i < j and "finally:" in src[i:j], "brain emits `tool_finished` from a finally")
+    i = src.index("def _run_one_tc(")
+    j = src.index("finally:", i)
+    k = src.index("return tc.id", j)
+    check("self._record_tool_finish(" in src[j:k], "_run_one_tc calls `_record_tool_finish` from a finally")
+    ex_src = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
+    a = ex_src.index("class ToolExecutorMixin:")
+    b = ex_src.index("def _record_tool_finish(", a)
+    c = ex_src.index("\n    def ", b + 1)
+    body = ex_src[b:c]
+    check('agent_events.emit("tool_finished"' in body and "task_id=tid" in body,
+          "ToolExecutorMixin._record_tool_finish emits `tool_finished` for the task")
     # the call that never ends: the safety net (MAX_HOLD_S) removes it and clears the slot
     start("screen_click", {"window": "Notepad"})
     with AG._LOCK:

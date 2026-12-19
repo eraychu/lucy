@@ -17,6 +17,7 @@ from dataclasses import replace as _replace
 from core.jarvis_log import swallowed as _swallowed
 from core.turn import voice_draft as _voice_draft
 from core.turn import provenance as _provenance, tool_guard as _tool_guard
+from core.turn import effect_verify as _effect_verify
 from core.brain_policy import (
     AUTONOMOUS_TOOLS,
     AUTOSTART_PATH_PARTS,
@@ -592,6 +593,31 @@ def _bg_ekleri() -> str:
 
 
 class ToolExecutorMixin:
+    def _record_tool_finish(self, name, started, res, tid):
+        """Araç süresi + sonuç özeti: "neden yavaş / neden yanlış" sorusunu logdan cevaplamak için."""
+        from core import tool_result as _result
+
+        dt = time.monotonic() - started
+        try:
+            from core.metrics import add_tool
+            add_tool(name, dt)
+        except Exception:
+            _swallowed()
+        txt = str(res or "")
+        outcome = _result.classify(txt, name)
+        preview = " ".join(_result.unwrap(txt).split())[:140]   # veri sınırının içi (Görev 8)
+        try:
+            from core.jarvis_log import log_event
+            log_event("tool", name=name, sec=round(dt, 2), len=len(txt), ok=outcome.ok, preview=preview)
+        except Exception:
+            _swallowed()
+        try:
+            from core import agent_events
+            agent_events.emit("tool_finished", task_id=tid, name=name,
+                              sec=round(dt, 2), ok=outcome.ok, status=outcome.status, preview=preview)
+        except Exception:
+            _swallowed()
+
     def _arac_tanimi(self, name):
         """Final dalga I2: MCP aracının tanımı `{ad, tarif, sema, ipuclari}` (`available_tools`'tan; MCP `description`,
         `inputSchema`, `annotations`) — `red_line` `ctx["arac_tanimi"]`. MCP aracı değilse / tanımı yoksa None.
@@ -800,6 +826,7 @@ class ToolExecutorMixin:
                 _swallowed()
             return _guard_msg
         if is_killed():
+            _effect_verify.note_skipped(name, arguments, "kill")
             return "ACİL KILL-SWITCH AKTİF: Tüm otonom işlemler durduruldu. Devam etmek için yeni komut ver."
         _v1 = _redline_on()
         for _k in ("path", "file_path", "target", "directory"):
@@ -811,6 +838,7 @@ class ToolExecutorMixin:
                 if not _ok_sb:
                     return _msg_sb
         if _is_esc_pressed():
+            _effect_verify.note_skipped(name, arguments, "esc")
             return "ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi."
         if _v1:
             return self._redline_execute(name, arguments, question, on_approval, _kill_gen, oyun_penceresi=oyun_penceresi)
@@ -827,6 +855,7 @@ class ToolExecutorMixin:
             _provenance.note_content(name, "")
         if _needs:
             if is_killed() or kill_generation() != _kill_gen:   # A1: pressed since entry → never ask (cannot run)
+                _effect_verify.note_skipped(name, arguments, "kill")
                 return _tool_guard.KILL_SORULMADI
             # Beyin turları kanalı her zaman verir (`tool_guard.approval_channel`: kanal yoksa RET, tur 12 R12-1);
             # konsol sorusu yalnız kanalsız doğrudan çağıranlar için (açık CLI yolu).
@@ -844,16 +873,19 @@ class ToolExecutorMixin:
             _ek = ""
         # Araç çalışmadan hemen önce: onay beklenirken acil durdurma basıldıysa (sonra sıfırlansa da) geç "evet" geçmez.
         if is_killed() or kill_generation() != _kill_gen:
+            _effect_verify.note_skipped(name, arguments, "kill")
             return _tool_guard.KILL_GEC
         if _needs and _is_esc_pressed():
+            _effect_verify.note_skipped(name, arguments, "esc")
             return "ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi."
 
         with _p0_el(name, arguments) as el:   # MM5: the live turn's HAND-class call holds HAND at P0
             if el is not None and not el.ok:
                 return f"YAPILMADI — {el.note}. Yapıldı deme." + _ek
             if not _voice_draft.may_dispatch():
+                _effect_verify.note_skipped(name, arguments, "stale")
                 return _voice_draft.STALE
-            result = _p0_sonuc(el, self._dispatch_tool(name, arguments, question))
+            result = _p0_sonuc(el, _effect_verify.dispatch(self._dispatch_tool, name, arguments, question))
         if name in UNTRUSTED_SOURCE_TOOLS:   # Adım 4 S4.2: GERÇEKTEN çalışan kaynak aracın sonucu iz kaydına (türeme)
             _provenance.note_content(name, result)
         return f"{result}{_ek}" if _ek else result
@@ -907,6 +939,7 @@ class ToolExecutorMixin:
         ek = ""
         if sorulacak is not None:
             if is_killed() or kill_generation() != kill_gen:   # A1: pressed since entry → never ask (cannot run)
+                _effect_verify.note_skipped(name, arguments, "kill")
                 return _tool_guard.KILL_SORULMADI
             chan = on_approval if on_approval is not None else _tool_guard._no_channel
             imza0 = _imza_karar(sorulacak)   # 6l: the job's resolved identity AS ASKED (compared after "evet")
@@ -919,10 +952,12 @@ class ToolExecutorMixin:
                 return _tool_guard.refusal_text(approved) + ek
         # Araç çalışmadan hemen önce: onay beklenirken acil durdurma basıldıysa (sonra sıfırlansa da) geç "evet" geçmez.
         if is_killed() or kill_generation() != kill_gen:
+            _effect_verify.note_skipped(name, arguments, "kill")
             return _tool_guard.KILL_GEC
         son = karar
         if sorulacak is not None:
             if _is_esc_pressed():
+                _effect_verify.note_skipped(name, arguments, "esc")
                 return "ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi."
             # ADR-049: onay beklerken dünya değişmiş olabilir — yeniden karar; Eray'ın evet'i yapma/karantinayı
             # açmaz (ertele yalnız varlığın değişmesidir: Eray az önce cevap verdi).
@@ -953,11 +988,12 @@ class ToolExecutorMixin:
             if el is not None and not el.ok:
                 return f"YAPILMADI — {el.note}. Yapıldı deme." + ek
             if not _voice_draft.may_dispatch():
+                _effect_verify.note_skipped(name, arguments, "stale")
                 return _voice_draft.STALE
             sonuc = None
             try:
                 with _own_input_span(name, run_args), (_input_pin(pin) if pin else nullcontext()):   # her own clicks / keys are not "Eray is back" (presence)
-                    sonuc = self._dispatch_tool(name, run_args, question)
+                    sonuc = _effect_verify.dispatch(self._dispatch_tool, name, run_args, question)
             finally:   # C1: araç gönderildiyse (zaman aşımı / hata / istisna dahil) taşıma kısmen olmuş olabilir → kaydet;
                 if son.tasinan:   # var olmayan yolu varlık budaması düşürür. Reddedilen/karantina/yapma gelmez.
                     _provenance.note_moved(son.tasinan)

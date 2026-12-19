@@ -469,15 +469,17 @@ def pooled(fn, jarvis):
     (`provenance`: turun yetkisi + havuzda okunan içeriğin izi tura yazılır)."""
     from core import latency
     from core.turn import provenance
+    from core.turn import telemetry
 
     tid, state, guard = getattr(jarvis, "_agent_task_id", ""), getattr(_TURN, "state", None), provenance.carry()
     voice_turn_id = latency.current_voice_turn_id()
+    telemetry_ctx = telemetry.capture_context()
 
     def run(arg):
         jarvis._agent_task_id, _TURN.state = tid, state
         provenance.adopt(guard)
         try:
-            with latency.voice_scope(voice_turn_id):
+            with telemetry.bind_context(telemetry_ctx), latency.voice_scope(voice_turn_id):
                 return fn(arg)
         finally:
             jarvis._agent_task_id, _TURN.state = "", None

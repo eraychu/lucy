@@ -512,28 +512,47 @@ def write_file(path: str, content: str, mode: str = "overwrite") -> str:
                 f.write(content)
             if not _written(target, content, tail=True):
                 return f"DOĞRULANAMADI: '{target}' sonuna ekleme geri okunamadı. 'Ekledim' deme."
+            _mark_verified_effect("write_file")
             # Damga başta: olay önizlemesi ilk 140 karakterde kesilir (denetçi kapısı onu okur; CT1 B8).
             return f"Başarılı (doğrulandı): '{target}' sonuna {len(content)} karakter eklendi."
 
         target.write_text(content, encoding="utf-8")
         if not _written(target, content):
             return f"DOĞRULANAMADI: '{target}' yazıldı ama geri okunan içerik eşleşmiyor. 'Yazdım' deme."
+        _mark_verified_effect("write_file")
         return f"Başarılı (doğrulandı): '{target}' yazıldı ({len(content)} karakter)."
     except Exception as exc:
         return f"DOSYA YAZMA HATASI: {exc}"
+
+
+def _mark_verified_effect(tool: str) -> None:
+    """Report real readback evidence to the dispatch observer; never called when readback failed."""
+    from core.turn import effect_verify
+
+    effect_verify.mark_verified(tool)
 
 
 def _written(target: Path, content: str, tail: bool = False) -> bool:
     """Yazma doğrulaması (CT1 B8): dosya diskten geri okunur; baytlar (boyut + içerik) metin kipinin yazacağıyla
     (satır sonu `os.linesep`, UTF-8) eşleşir mi? Eklemede dosyanın sonu eklenen parçayla eşleşmeli."""
     want = str(content).replace("\n", os.linesep).encode("utf-8")
+    size = len(want)
     try:
         if not target.is_file():
             return False
-        back = target.read_bytes()
+        with open(target, "rb") as fh:
+            if tail:
+                fh.seek(0, os.SEEK_END)
+                end = fh.tell()
+                if end < size:
+                    return False
+                fh.seek(end - size)
+                return fh.read(size) == want
+            if os.fstat(fh.fileno()).st_size != size:
+                return False
+            return fh.read(size) == want
     except OSError:
         return False
-    return back.endswith(want) if tail else back == want
 
 
 def write_files(files=None, folder=None) -> str:
@@ -562,6 +581,13 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
 
         updated = content.replace(old_text, new_text, 1)
         target.write_text(updated, encoding="utf-8")
+        try:
+            back = target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return f"DOĞRULANAMADI: '{target}' düzenlendi ama geri okunamadı."
+        if back != updated or (new_text and new_text not in back):
+            return f"DOĞRULANAMADI: '{target}' düzenlendi ama geri okunan içerik eşleşmiyor."
+        _mark_verified_effect("edit_file")
         return f"Başarılı: '{target}' içinde belirtilen blok güncellendi."
     except Exception as exc:
         return f"DOSYA DÜZENLEME HATASI: {exc}"

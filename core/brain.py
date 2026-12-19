@@ -4,7 +4,6 @@ import ctypes
 import json
 import os
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import queue
 import re
@@ -67,7 +66,8 @@ def _build_mcp_manager():
 from core import brain_exec as _brain_exec  # noqa: E402
 from core.brain_exec import ToolExecutorMixin  # noqa: E402
 from core.brain_context import ContextMixin, CHAT_LANE_LINE, VOICE_TOOL_ANSWER_NOTE  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
-from core.brain_agent import AgentLoopMixin, _critic_needless, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
+from core.brain_agent import AgentLoopMixin, _critic_needless, _is_action_tool, _recovery_keep_task_id  # noqa: E402 — arka plan ajanı + denetim
+from core.turn import telemetry as _telemetry  # noqa: E402 — turn telemetry (fail-open spans/events)
 from core import tool_result as _tool_result  # noqa: E402 — G-SEC (d): araç sonucu tek sınıflandırıcı
 from core import loop_fuse as _loop_fuse  # noqa: E402 — step 5 T3: loop fuse instead of round/call caps
 from core.brain_util import (  # noqa: E402,F401
@@ -104,8 +104,6 @@ from core.brain_policy import (  # noqa: E402,F401
     CRITICAL_BROWSER_PATTERNS,
     DESTRUCTIVE_TYPE_PATTERNS,
     CRITICAL_CLICK_WORDS,
-    RISKY_AFTER_UNTRUSTED,
-    UNTRUSTED_SOURCE_TOOLS,
 )
 
 
@@ -130,6 +128,7 @@ from core.turn import trail as _turn_trail  # noqa: E402 — her own record of w
 from core import claudetest as _claudetest  # noqa: E402 — Claude test mode (dev channel flag; personality skipped)
 from core import thin_core as _thin_core  # noqa: E402
 from core.turn import voice_draft as _voice_draft  # noqa: E402
+from core.turn import effect_verify as _effect_verify  # noqa: E402 — yazma geri okuma kanıtı
 from core.turn import activity_label  # noqa: E402 — durum metni insan dili (CT1 B1)
 from core.turn.speech import requested_body as _requested_body  # noqa: E402 — C5 G1: requested gesture from anlam
 
@@ -257,8 +256,9 @@ def _emit_task_done(jarvis, answer, tools=0):
         from core import agent_events
         from core.agents import observer
         tid = getattr(jarvis, "_agent_task_id", "")
-        if not tid:
+        if not tid or _recovery_keep_task_id(tid):
             return
+        _telemetry.emit("lane_turn", task_id=tid, phase="finished", admitted=tools)
         s = observer.summary(tid)
         agent_events.emit(
             "task_finished", task_id=tid,
@@ -696,7 +696,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         try:
             token = _thin_core.begin(kwargs.get("anlam_box"))
             try:
-                out = self._ask_impl(message, *args, **kwargs)
+                with _telemetry.bind_root(), _telemetry.attempt_scope():
+                    out = self._ask_impl(message, *args, **kwargs)
             finally:
                 _thin_core.finish(token, self, bool(out) and out != CANCEL_LINE and not _lane.cancel_set(args, kwargs))
             ok = True
@@ -904,7 +905,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 _turn_mood(message, anlam_box is not None)
 
         # Ajan denetimi (observer + tur kimliği) yalnız araç şeridinde.
-        self._agent_task_id = "" if fast_lane or direct else _lane.start_agent_audit(message, voice_mode, plan)
+        if not _recovery_keep_task_id(getattr(self, "_agent_task_id", "")):
+            self._agent_task_id = "" if fast_lane or direct else _lane.start_agent_audit(message, voice_mode, plan)
 
         mode_label = "GÖREV YÖNETİMİ" if manage_only else ("AÇIK" if needs_tools else "SOHBET")
         if plan.classified.startswith("anlam"):
@@ -918,7 +920,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         drafting = bool(hold and plan.speculative and on_sentence and on_lane and self.tool_definitions)
         draft = None
         _lean_turn = _lean_context.use(needs_tools or drafting, manage_only)
-        with _lat_span("context_build"):
+        with _lat_span("context_build"), _telemetry.span("context_build"):
             parts, dyn = self._build_context(
                 message, needs_tools=needs_tools or drafting, manage_only=manage_only,
                 memory_context=memory_context, voice_mode=voice_mode,
@@ -1008,7 +1010,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             _first_stream_no_think(messages[_dyn_idx])   # 6e opt-in (default off: adaptive low, she thinks when needed)
             with _lane.commit_on_error(gate, _commit_user, message):   # sağlayıcı düşse de Lucy'ye söylenen söz kaybolmaz
                 if drafting:
-                    answer, draft = _voice_draft.stream(self, messages, gate, cancel_event)
+                    with _telemetry.span("voice_draft"):
+                        answer, draft = _voice_draft.stream(self, messages, gate, cancel_event)
                 else:
                     answer = (_pull.stream(self, messages, gate, cancel_event, message) if _lean_turn
                               else self._stream_completion(messages, gate, cancel_event))
@@ -1145,7 +1148,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             _provenance.demote_unclear(message)   # T6c M-A / W1 MF1: words not clearly hers carry no Eray authority into her hands
         if needs_tools:
             _lane.note_followup_door(cap_plan)   # a clarification's follow-up keeps the stricter door of the first request (S1)
-            self._await_mcp()   # C7: first tool turn after boot gets the computer tools (bounded wait)
+            with _telemetry.span("mcp_wait", ceiling_ms=_MCP_WAIT_SEC * 1000.0):
+                self._await_mcp()   # C7: first tool turn after boot gets the computer tools (bounded wait)
         tool_defs = self.tool_definitions
         _htv = _hands_v2.start_turn(self, bool(needs_tools and not manage_only))   # Hands v2: computer tool + diet, this turn only
         tool_defs = _htv.tools(tool_defs)
@@ -1218,10 +1222,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     tools_closed = True
 
         _pre_calls = tool_call_count   # C3: ön arama (R0 aday) Lucy'nin işi yapması değildir (öfkeyle ret kaydı)
+        _acted_ok = False
         answer = spoken = _gate = None   # spoken: what was voiced of the final answer (R10-1); _gate: `_critic_gate`, once
         held_voice = False   # the final answer waits for the critic's verdict (a judged turn is not voiced before it)
         esc_stop_event = threading.Event()
         esc_triggered = threading.Event()
+        missing_write_proof = threading.Event()
 
         def _watch_esc():
             while not esc_stop_event.is_set():
@@ -1235,7 +1241,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         # the loop fuse sees the same call return the same result with no progress (then one closing answer, tools
         # listed but closed). A runaway of distinct calls is the gateway's runaway fuse (llm.runaway_per_min).
         fuse = _loop_fuse.Fuse("tur")
-        from core.turn.claim_check import ToolLaneClaims
+        from core.turn.claim_check import ToolLaneClaims, action_verified
         claim_guard = ToolLaneClaims()   # L1: the final answer must not claim an action no tool did this turn
         markup_nudged = False   # a tool call written as text gets one real-call round per turn (2026-12-15)
         _said_before = []   # words of a call-written-as-text round already heard: its nudge round is not voiced again
@@ -1249,6 +1255,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         print(f"[EFFORT] tur: {ladder.level}" + (f" · {_deep}" if _deep else ""))
         # (name, args, full result) of this turn: the critic's evidence and the advisor's input (prefetch included)
         turn_calls = [(_pf["name"], _pf.get("args") or {}, pre_text)] if _pre_calls else []
+        if draft is None:
+            _telemetry.emit("voice_draft_decision", reused=False, reason="no_draft")
         if not skip_critic:
             _turn_trail.take_inner()   # a recovery turn's calls reach this turn's trail (below); stale ones never
         revision = 0
@@ -1299,12 +1307,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     request["tool_choice"] = "auto" if can_use_tools else "none"
 
                 if draft is not None:
-                    if (can_use_tools and not _deep and not look_job
-                            and _voice_draft.reusable(draft, anlam_box, cap_plan, tool_defs)):
+                    if _voice_draft.decide(draft, anlam_box, cap_plan, tool_defs, can_use_tools=can_use_tools,
+                                            deep=_deep, look_job=look_job):
                         _first_resp = draft
-                        _lat_mark("voice_draft_used")
-                    else:
-                        _lat_mark("voice_draft_discarded")
                     draft = None
                 if _first_resp is not None:   # a complete first call, still subject to all normal checks
                     response, _first_resp, _heard = _first_resp, None, []
@@ -1312,9 +1317,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     _lat_mark("llm_call")
                     # Heard as it is written (answer_stream) only where nothing needs the whole text first: a tool ran (no
                     # claim review) and the critic would not hold the answer for its verdict (peek: no side effect).
-                    _voice = on_sentence is not None and not _said_before and tool_call_count > _pre_calls and _critic_gate(
-                        self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane, needs_tools,
-                        anlam_box, turn_calls, claim_guard.corrections, peek=True) != "run"
+                    _voice = (on_sentence is not None and not _said_before
+                              and (_acted_ok or (_all_ok(tool_statuses) and bool(tool_statuses)))
+                              and not missing_write_proof.is_set() and _critic_gate(
+                                  self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane,
+                                  needs_tools, anlam_box, turn_calls, claim_guard.corrections, peek=True) != "run")
                     response, _heard = _answer_stream.create(   # stop: ESC read while the round streams (it sets the mark)
                         self.client, request, on_sentence if _voice else None, cancel_event,
                         stop=lambda: esc_triggered.is_set() or (_is_esc_pressed() and not esc_triggered.set()))
@@ -1360,7 +1367,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                         answer = _clean_dsml_leak(retry_resp.choices[0].message.content or "")
                         if not answer.strip():
                             _log_silent_turn()
-                    _rv = claim_guard.review(answer, acted=tool_call_count > _pre_calls, can_use_tools=can_use_tools)
+                    _rv = claim_guard.review(
+                        answer, acted=_acted_ok, can_use_tools=can_use_tools,
+                        uncertain=(tool_call_count > 0 and not _acted_ok),
+                    )
                     if _rv.message is not None:   # unbacked claim: not voiced; do it now or say so (claim_check)
                         messages.append(_rv.message)
                         tools_closed = tools_closed or _rv.close_tools
@@ -1402,11 +1412,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             break
                         time.sleep(0.1)
                     if hold and (not hold.wait(cancel_event, pause_event) or revision != hold.revision):
+                        _effect_verify.note_skipped(tc.function.name, _safe_tool_args(tc.function.arguments), "stale")
                         return tc.id, _voice_draft.STALE
                     if _is_cancelled():
+                        _effect_verify.note_skipped(tc.function.name, _safe_tool_args(tc.function.arguments), "cancel")
                         return tc.id, "KULLANICI İPTALİ: İşlem durduruldu."
                     if esc_triggered.is_set() or _is_esc_pressed():
                         esc_triggered.set()
+                        _effect_verify.note_skipped(tc.function.name, _safe_tool_args(tc.function.arguments), "esc")
                         return tc.id, "ACİL DURDURMA (ESC): Kullanıcı durdurdu."
                     t_name = tc.function.name
                     t_started = time.monotonic()
@@ -1430,59 +1443,30 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             except Exception:
                                 _swallowed()
                         used_tool_names.append(t_name)
-                        with _eyes.collecting() as _pics, _voice_draft.proposal(hold, revision, cancel_event, pause_event):
+                        with _eyes.collecting() as _pics, \
+                                _voice_draft.proposal(hold, revision, cancel_event, pause_event), \
+                                _effect_verify.per_call() as _ev:
                             res = fused_call(fuse, t_name, args, lambda: _htv.run(t_name, args, fuse, question=message,
                                                                                   on_approval=on_approval))
+                        if (t_name in ("write_file", "edit_file") and _ev.dispatched
+                                and not _effect_verify.verified_for(_ev, t_name)
+                                and _tool_result.classify(str(res or ""), t_name).status == "ok"):
+                            missing_write_proof.set()
                         if _pics:
                             tool_images[tc.id] = list(_pics)
                     except Exception as error:
                         res = f"Araç çağrısı işlenemedi: {error}"
                     finally:
-                        # Araç süresi + sonuç özeti: "neden yavaş / neden yanlış" sorusunu logdan cevaplamak için.
-                        dt = time.monotonic() - t_started
-                        try:
-                            from core.metrics import add_tool
-                            add_tool(t_name, dt)
-                        except Exception:
-                            _swallowed()
-                        txt = str(res or "")
-                        _tr = _tool_result.classify(txt, t_name)
-                        tool_statuses.append(_tr.status)
-                        preview = " ".join(_tool_result.unwrap(txt).split())[:140]   # veri sınırının içi (Görev 8)
-                        try:
-                            from core.jarvis_log import log_event
-                            log_event("tool", name=t_name, sec=round(dt, 2), len=len(txt), ok=_tr.ok, preview=preview)
-                        except Exception:
-                            _swallowed()
-                        try:
-                            from core import agent_events
-                            agent_events.emit("tool_finished", task_id=_tid, name=t_name,
-                                              sec=round(dt, 2), ok=_tr.ok, status=_tr.status, preview=preview)
-                        except Exception:
-                            _swallowed()
+                        self._record_tool_finish(t_name, t_started, res, _tid)
                     return tc.id, res
 
                 batch = list(assistant_message.tool_calls)
                 arguments = [_safe_tool_args(tc.function.arguments) for tc in batch]
                 tool_call_count += len(batch)
-                legacy_parallel = (
-                    len(batch) > 1
-                    and not _brain_exec._redline_on()
-                    and all(not self._needs_approval(tc.function.name, args) for tc, args in zip(batch, arguments))
-                )
-                if legacy_parallel:
-                    # Onay kararı grup öncesinde (henüz okunmamış içerikle) verildi; gruptaki dış içerik okuması riskli
-                    # yazmayla yarışırsa yazma okumanın köken işaretinden ÖNCE onaysız geçebiliyordu (iş parçacığı
-                    # sırası). Okumalar önce biter, riskli araçlar sonra karar verir; sonuç sırası modelinki kalır.
-                    _reads = [tc for tc in batch if tc.function.name in UNTRUSTED_SOURCE_TOOLS]
-                    _rest = [tc for tc in batch if tc.function.name not in UNTRUSTED_SOURCE_TOOLS]
-                    _waves = ([_reads, _rest] if _reads and any(tc.function.name in RISKY_AFTER_UNTRUSTED for tc in _rest)
-                              else [batch])
-                    _run, _by_tc = _lane.pooled(_run_one_tc, self), {}   # tur kimliği havuzda
-                    with ThreadPoolExecutor(max_workers=min(4, len(batch))) as pool:
-                        for _wave in _waves:
-                            _by_tc.update(zip(map(id, _wave), pool.map(_run, _wave)))
-                    results = (_by_tc[id(tc)] for tc in batch)
+                _telemetry.count("admitted", len(batch))
+                _telemetry.emit("batch_admitted", batch_size=len(batch), admitted=len(batch))
+                if _chain.legacy_parallel(batch, arguments, self, _brain_exec._redline_on):
+                    results = _chain.legacy_results(batch, arguments, _run_one_tc, self)
                 elif len(batch) == 1:
                     results = [_run_one_tc(batch[0])]
                 else:
@@ -1495,6 +1479,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 _round = [(tc.function.name, args, str(res or ""))
                           for tc, args, (_i, res) in zip(batch, arguments, tc_results)]
                 turn_calls.extend(_round)
+                _round_statuses = [_tool_result.classify(text, name).status for name, _args, text in _round]
+                tool_statuses.extend(_round_statuses)
+                _acted_ok = _all_ok(_round_statuses) and (
+                    _acted_ok or action_verified(_round, statuses=_round_statuses)) \
+                    and not missing_write_proof.is_set()
                 if skip_critic:
                     _turn_trail.note_inner(_round)
                 _step = ladder.after_round(_round)
@@ -1546,7 +1535,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         # critic did not reject, and the answer needed no claim-guard correction. Never from the inner recovery turn
         # nor from a stopped one.
         if not skip_critic and len(used_tool_names) >= 2 and not _is_cancelled() and not esc_triggered.is_set() \
-                and _all_ok(tool_statuses) and _verified is not False and claim_guard.corrections == 0:
+                and _all_ok(tool_statuses) and not missing_write_proof.is_set() \
+                and _verified is not False and claim_guard.corrections == 0:
             try:
                 save_skill(
                     name=message.strip()[:80],
@@ -1564,14 +1554,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if answer == CANCEL_LINE or (stopped and not heard) or _lane.tags_only(raw_answer) \
                 or not answer.strip():   # no words at all (silence is allowed): nothing is saved or remembered
             if not skip_critic and not stopped and raw_answer.strip() and raw_answer != CANCEL_LINE:
-                remember_reply("", raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn, answers_him=_hold_ok)   # yalnız etiket: tavır/ret ulaşır
+                remember_reply("", raw=raw_answer, acted=_acted_ok, test=_ct_turn, answers_him=_hold_ok)   # yalnız etiket: tavır/ret ulaşır
             _emit_task_done(self, answer, tools=tool_call_count)
             return CANCEL_LINE if answer == CANCEL_LINE or stopped else ""
         if not skip_critic:   # R11-3: düzeltme (iç) turu geçmişe/belleğe yazmaz; düzeltilen cevabı dış tur BİR KEZ yazar
             _after_lucy_reply(answer, test=_ct_turn)
             _lane.mark_answer_composed(answer)   # the final answer exists (history row follows) but is not spoken yet: the live voice reads this
             _turn_trail.record(save_message("assistant", f"{_claudetest.TAG} {answer}" if _ct_turn else answer), turn_calls)
-            remember_reply(answer, raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn, answers_him=_hold_ok)
+            remember_reply(answer, raw=raw_answer, acted=_acted_ok, test=_ct_turn, answers_him=_hold_ok)
         _emit_task_done(self, answer, tools=tool_call_count)
         return CANCEL_LINE if heard else answer
 

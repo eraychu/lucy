@@ -49,6 +49,30 @@ def skip_text(done: list, name, args) -> str | None:
     return NOT_RUN.format(prev=broken[0], status=broken[1]) if broken else None
 
 
+def legacy_parallel(batch, arguments, jarvis, redline_on) -> bool:
+    """The pre-redline group path: several calls all free to run without approval while the redline is off."""
+    return (len(batch) > 1 and not redline_on()
+            and all(not jarvis._needs_approval(tc.function.name, args) for tc, args in zip(batch, arguments)))
+
+
+def legacy_results(batch, arguments, run, jarvis):
+    """Run an approved parallel batch: external reads first, then risky calls; results keep the model's order."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from core.brain_policy import RISKY_AFTER_UNTRUSTED, UNTRUSTED_SOURCE_TOOLS
+    from core.turn import lane
+
+    reads = [tc for tc in batch if tc.function.name in UNTRUSTED_SOURCE_TOOLS]
+    rest = [tc for tc in batch if tc.function.name not in UNTRUSTED_SOURCE_TOOLS]
+    waves = ([reads, rest] if reads and any(tc.function.name in RISKY_AFTER_UNTRUSTED for tc in rest)
+             else [batch])
+    pooled, by_tc = lane.pooled(run, jarvis), {}   # tur kimliği havuzda
+    with ThreadPoolExecutor(max_workers=min(4, len(batch))) as pool:
+        for wave in waves:
+            by_tc.update(zip(map(id, wave), pool.map(pooled, wave)))
+    return (by_tc[id(tc)] for tc in batch)
+
+
 def mixed_results(batch, arguments, run, jarvis):
     """Yield one ordered (call id, result) per call. No work crosses a write, approval or unknown effect.
 
@@ -59,6 +83,7 @@ def mixed_results(batch, arguments, run, jarvis):
     from contextlib import ExitStack
 
     from core.turn import lane
+    from core.turn import telemetry
 
     done, start = [], 0
     pool = None
@@ -84,6 +109,11 @@ def mixed_results(batch, arguments, run, jarvis):
             tc = batch[start]
             name = tc.function.name
             skip = skip_text(done, name, arguments[start])
+            if skip:
+                call_hash = telemetry.tool_hash(name, arguments[start])
+                telemetry.emit("tool_skipped", tool=name, tool_hash=call_hash, call_hash=call_hash,
+                               reason="halt", status="skipped")
+                telemetry.count("skipped")
             result = (tc.id, skip) if skip else run(tc)
             done.append((name, result[1]))
             yield result

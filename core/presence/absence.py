@@ -37,6 +37,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 import time
 import uuid
@@ -119,13 +120,10 @@ def _call_errors() -> tuple:
     errs: list = [TimeoutError, OSError, ValueError, TypeError, KeyError, LookupError, RuntimeError, AttributeError]
     for mod, name in (("openai", "OpenAIError"), ("anthropic", "AnthropicError"), ("httpx", "HTTPError")):
         try:
-            errs.append(getattr(__import__(mod), name))
-        except (ImportError, AttributeError):
+            errs.append(getattr(sys.modules.get(mod), name))
+        except AttributeError:
             continue
     return tuple(errs)
-
-
-_CALL_ERRORS = _call_errors()
 
 
 def _now(now: float | None) -> float:
@@ -521,7 +519,7 @@ def _decide(batch: list, decide_fn: Decider | None) -> list[dict]:
     if fn is not None:
         try:
             raw = _as_json(fn([_model_view(r) for r in batch]))
-        except _CALL_ERRORS as exc:
+        except _call_errors() as exc:
             _log("warning", f"dönüş kararı modeli çalışmadı ({type(exc).__name__}: {str(exc)[:80]}) → yapısal yedek")
             raw = None
         rows = raw.get("kararlar") if isinstance(raw, dict) else raw
@@ -628,7 +626,7 @@ def note_spoken(text: str, told_fn: ToldChecker | None = None) -> list[str]:
         return []
     try:
         raw = _as_json(fn(söz, adaylar))
-    except _CALL_ERRORS as exc:
+    except _call_errors() as exc:
         _log("warning", f"söylenme denetimi çalışmadı ({type(exc).__name__}: {str(exc)[:80]})")
         return []
     ids = raw.get("anlatilan") if isinstance(raw, dict) else raw
