@@ -4,6 +4,8 @@ import io
 import os
 import queue
 import re
+import shutil
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -739,6 +741,8 @@ class _BrowserActor:
         self._engine_mode = ""
         self._engine_fallback = ""
         self._opera_managed = False
+        self._tempdir = None
+        self._owns_tempdir = False
         atexit.register(self.close)
 
     def _ensure_worker(self):
@@ -754,6 +758,25 @@ class _BrowserActor:
         self._engine_fallback = ""
         self._opera_managed = False
 
+    def _cleanup_temp_profile(self):
+        profile_dir = getattr(self, "_tempdir", None)
+        owned = bool(getattr(self, "_owns_tempdir", False))
+        self._tempdir = None
+        self._owns_tempdir = False
+        if not owned or not profile_dir:
+            return
+        for attempt in range(3):
+            try:
+                shutil.rmtree(profile_dir)
+                return
+            except FileNotFoundError:
+                return
+            except Exception:  # noqa: BLE001 — cleanup is best-effort and retried once the browser exits
+                if attempt == 2:
+                    _swallowed()
+                else:
+                    time.sleep(0.05)
+
     def _launch_managed_context(self):
         self._page = None
         self._tabs = {}
@@ -766,6 +789,41 @@ class _BrowserActor:
             self._guard_page = None
         self._read_state = None
         self._reset_engine()
+        self._cleanup_temp_profile()
+        if not self._headed:
+            ctx = None
+            try:
+                profile_dir = tempfile.mkdtemp(prefix="lucy-browser-bg-")
+                self._tempdir = profile_dir
+                self._owns_tempdir = True
+                ctx = self._pw.chromium.launch_persistent_context(
+                    user_data_dir=profile_dir,
+                    headless=True,
+                    chromium_sandbox=True,
+                    timeout=12000,
+                )
+                try:
+                    startup_pages = [p for p in ctx.pages if not p.is_closed()]
+                except Exception:  # noqa: BLE001 — startup page capture is best-effort
+                    startup_pages = []
+                try:
+                    ctx.set_default_timeout(12000)
+                except Exception:  # noqa: BLE001 — default timeout is best-effort
+                    _swallowed()
+                page = ctx.new_page()
+            except Exception as exc:  # noqa: BLE001 — playwright launch/new_page raises its own Error
+                _close_quietly(ctx)
+                self._cleanup_temp_profile()
+                self._reset_engine()
+                raise RuntimeError(f"Arka plan tarayıcısı başlatılamadı: {exc}") from exc
+            self._context = ctx
+            self._page = page
+            self._startup_pages = startup_pages
+            self._engine = "Chromium"
+            self._engine_mode = "headless"
+            self._engine_fallback = ""
+            self._opera_managed = False
+            return
         failures = []
         for engine in _opera_preference_order():
             info = _OPERA_ENGINES[engine]
@@ -866,8 +924,19 @@ class _BrowserActor:
                     _close_quietly(ctx)
                     self._launch_managed_context()
             if self._page is None or self._page.is_closed():
-                pages = [p for p in self._context.pages if not p.is_closed()]
-                self._page = pages[0] if pages else self._context.new_page()
+                try:
+                    pages = [p for p in self._context.pages if not p.is_closed()]
+                    self._page = pages[0] if pages else self._context.new_page()
+                except Exception:
+                    ctx = self._context
+                    self._context = None
+                    self._page = None
+                    self._tabs = {}
+                    self._startup_pages = []
+                    self._reset_engine()
+                    _close_quietly(ctx)
+                    self._cleanup_temp_profile()
+                    raise
         new_page = self._page
         if new_page is not previous and previous is not None:
             self._page = previous
@@ -1329,15 +1398,10 @@ class _BrowserActor:
         if self._pw is None:
             self._pw = sync_playwright().start()
         if self._headless is None:
-            last_err = None
-            for opts in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
-                try:
-                    self._headless = self._pw.chromium.launch(headless=True, timeout=12000, **opts)
-                    break
-                except Exception as exc:  # noqa: BLE001 — a missing channel raises playwright's own Error
-                    last_err = exc
-            if self._headless is None:
-                raise RuntimeError(f"Arka plan tarayıcısı başlatılamadı: {last_err}")
+            try:
+                self._headless = self._pw.chromium.launch(headless=True, timeout=12000)
+            except Exception as exc:  # noqa: BLE001 — playwright launch raises its own Error
+                raise RuntimeError(f"Arka plan tarayıcısı başlatılamadı: {exc}") from exc
         return self._headless
 
     def _render(self, url: str, classify_fn):
@@ -1677,21 +1741,27 @@ class _BrowserActor:
             page.go_back(wait_until="domcontentloaded", timeout=10000)
 
     def _shutdown_sync(self):
-        self._drop_guard()
-        for obj, method in ((self._context, "close"), (self._headless, "close"), (self._pw, "stop")):
-            if obj is not None:
-                try:
-                    getattr(obj, method)()
-                except Exception:
-                    _swallowed()
-        self._page = None
-        self._context = None
-        self._headless = None
-        self._pw = None
-        self._tabs = {}
-        self._startup_pages = []
-        self._read_state = None
-        self._reset_engine()
+        try:
+            self._drop_guard()
+        except Exception:  # noqa: BLE001 — keep tearing down even if guard disposal fails
+            _swallowed()
+        try:
+            for obj, method in ((self._context, "close"), (self._headless, "close"), (self._pw, "stop")):
+                if obj is not None:
+                    try:
+                        getattr(obj, method)()
+                    except Exception:
+                        _swallowed()
+        finally:
+            self._page = None
+            self._context = None
+            self._headless = None
+            self._pw = None
+            self._tabs = {}
+            self._startup_pages = []
+            self._read_state = None
+            self._reset_engine()
+            self._cleanup_temp_profile()
 
     def _loop(self):
         while True:
@@ -1744,12 +1814,17 @@ class _BrowserActor:
         return res
 
     def close(self):
-        if self._thread is not None and self._thread.is_alive():
+        thread = self._thread
+        if thread is not None and thread.is_alive():
             try:
                 self._cmd_q.put(None)
-                self._thread.join(timeout=4.0)
+                thread.join(timeout=4.0)
             except Exception:
                 _swallowed()
+            if thread.is_alive():
+                return
+        if self._context is None:
+            self._cleanup_temp_profile()
 
 
 _ACTOR = _BrowserActor()
