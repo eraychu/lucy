@@ -4,6 +4,8 @@ import io
 import os
 import queue
 import re
+import shutil
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -711,6 +713,13 @@ def _close_quietly(obj) -> None:
         _swallowed()
 
 
+_CANCELED_MSG = "[İŞLEM İPTAL EDİLDİ — sayfa/sekmeler değiştirilmedi.]"
+_CANCELED_SIDE_EFFECT_MSG = (
+    "[İŞLEM İPTAL EDİLDİ — yan etki kısmen oluşmuş olabilir (yeni sekme açıldı, sekme seçildi/kapandı "
+    "veya sayfa değişti). Yeniden denemeden önce browser_workspace_tabs ve browser_state ile durumu doğrulayın.]"
+)
+
+
 class _BrowserActor:
     def __init__(self, headed: bool = True):
         self._headed = headed   # False = the headless background actor (no window)
@@ -725,10 +734,15 @@ class _BrowserActor:
         self._guard_handle = None
         self._guard_page = None
         self._dom_next_id = 1
+        self._tabs = {}
+        self._next_tab = 1
+        self._startup_pages = []
         self._engine = None
         self._engine_mode = ""
         self._engine_fallback = ""
         self._opera_managed = False
+        self._tempdir = None
+        self._owns_tempdir = False
         atexit.register(self.close)
 
     def _ensure_worker(self):
@@ -744,9 +758,72 @@ class _BrowserActor:
         self._engine_fallback = ""
         self._opera_managed = False
 
+    def _cleanup_temp_profile(self):
+        profile_dir = getattr(self, "_tempdir", None)
+        owned = bool(getattr(self, "_owns_tempdir", False))
+        self._tempdir = None
+        self._owns_tempdir = False
+        if not owned or not profile_dir:
+            return
+        for attempt in range(3):
+            try:
+                shutil.rmtree(profile_dir)
+                return
+            except FileNotFoundError:
+                return
+            except Exception:  # noqa: BLE001 — cleanup is best-effort and retried once the browser exits
+                if attempt == 2:
+                    _swallowed()
+                else:
+                    time.sleep(0.05)
+
     def _launch_managed_context(self):
         self._page = None
+        self._tabs = {}
+        self._startup_pages = []
+        drop = getattr(self, "_drop_guard", None)
+        if callable(drop):
+            drop()
+        else:
+            self._guard_handle = None
+            self._guard_page = None
+        self._read_state = None
         self._reset_engine()
+        self._cleanup_temp_profile()
+        if not self._headed:
+            ctx = None
+            try:
+                profile_dir = tempfile.mkdtemp(prefix="lucy-browser-bg-")
+                self._tempdir = profile_dir
+                self._owns_tempdir = True
+                ctx = self._pw.chromium.launch_persistent_context(
+                    user_data_dir=profile_dir,
+                    headless=True,
+                    chromium_sandbox=True,
+                    timeout=12000,
+                )
+                try:
+                    startup_pages = [p for p in ctx.pages if not p.is_closed()]
+                except Exception:  # noqa: BLE001 — startup page capture is best-effort
+                    startup_pages = []
+                try:
+                    ctx.set_default_timeout(12000)
+                except Exception:  # noqa: BLE001 — default timeout is best-effort
+                    _swallowed()
+                page = ctx.new_page()
+            except Exception as exc:  # noqa: BLE001 — playwright launch/new_page raises its own Error
+                _close_quietly(ctx)
+                self._cleanup_temp_profile()
+                self._reset_engine()
+                raise RuntimeError(f"Arka plan tarayıcısı başlatılamadı: {exc}") from exc
+            self._context = ctx
+            self._page = page
+            self._startup_pages = startup_pages
+            self._engine = "Chromium"
+            self._engine_mode = "headless"
+            self._engine_fallback = ""
+            self._opera_managed = False
+            return
         failures = []
         for engine in _opera_preference_order():
             info = _OPERA_ENGINES[engine]
@@ -766,6 +843,10 @@ class _BrowserActor:
                     timeout=12000,
                 )
                 try:
+                    startup_pages = [p for p in ctx.pages if not p.is_closed()]
+                except Exception:  # noqa: BLE001 — startup page capture is best-effort
+                    startup_pages = []
+                try:
                     ctx.set_default_timeout(12000)
                 except Exception:  # noqa: BLE001 — default timeout is best-effort
                     _swallowed()
@@ -776,6 +857,7 @@ class _BrowserActor:
                 continue
             self._context = ctx
             self._page = page
+            self._startup_pages = startup_pages
             self._engine = info["label"]
             self._engine_mode = "headless"
             self._engine_fallback = "; ".join(failures)
@@ -824,6 +906,7 @@ class _BrowserActor:
         raise RuntimeError(f"Tarayıcı başlatılamadı: {last_err}")
 
     def _ensure_page(self):
+        previous = self._page
         if self._pw is None:
             self._pw = sync_playwright().start()
         if self._context is None:
@@ -841,12 +924,31 @@ class _BrowserActor:
                     _close_quietly(ctx)
                     self._launch_managed_context()
             if self._page is None or self._page.is_closed():
-                pages = [p for p in self._context.pages if not p.is_closed()]
-                self._page = pages[0] if pages else self._context.new_page()
+                try:
+                    pages = [p for p in self._context.pages if not p.is_closed()]
+                    self._page = pages[0] if pages else self._context.new_page()
+                except Exception:
+                    ctx = self._context
+                    self._context = None
+                    self._page = None
+                    self._tabs = {}
+                    self._startup_pages = []
+                    self._reset_engine()
+                    _close_quietly(ctx)
+                    self._cleanup_temp_profile()
+                    raise
+        new_page = self._page
+        if new_page is not previous and previous is not None:
+            self._page = previous
+            select = getattr(self, "_select_managed_page", None)
+            if callable(select):
+                select(new_page)
+            else:
+                self._page = new_page
         return self._page
 
     def _drop_guard(self):
-        handle = self._guard_handle
+        handle = getattr(self, "_guard_handle", None)
         self._guard_handle = None
         self._guard_page = None
         if handle is not None:
@@ -854,6 +956,105 @@ class _BrowserActor:
                 handle.dispose()
             except Exception:  # noqa: BLE001 — page/context may already be gone
                 _swallowed()
+
+    def _managed_tabs(self):
+        tabs = getattr(self, "_tabs", None)
+        if not isinstance(tabs, dict):
+            tabs = {}
+            self._tabs = tabs
+        try:
+            next_tab = max(1, int(getattr(self, "_next_tab", 1)))
+        except (TypeError, ValueError):
+            next_tab = 1
+        ctx = getattr(self, "_context", None)
+        pages = []
+        if ctx is not None:
+            try:
+                raw_pages = list(ctx.pages)
+            except Exception:  # noqa: BLE001 — context may already be gone
+                raw_pages = []
+            startup = getattr(self, "_startup_pages", ()) or ()
+            for page in raw_pages:
+                if page is None or any(page is s for s in startup):
+                    continue
+                try:
+                    if page.is_closed():
+                        continue
+                except Exception:  # noqa: BLE001 — a gone page is not managed
+                    continue
+                if not any(page is p for p in pages):
+                    pages.append(page)
+        removed_current = False
+        for tab_id, page in list(tabs.items()):
+            if page is None or not any(page is live for live in pages):
+                tabs.pop(tab_id, None)
+                if page is not None and page is getattr(self, "_page", None):
+                    removed_current = True
+        current = getattr(self, "_page", None)
+        if current is not None:
+            try:
+                current_closed = bool(current.is_closed())
+            except Exception:  # noqa: BLE001 — unreadable current page is treated as gone
+                current_closed = True
+            if removed_current or current_closed:
+                self._select_managed_page(None)
+        for page in pages:
+            if any(existing is page for existing in tabs.values()):
+                continue
+            tabs[next_tab] = page
+            next_tab += 1
+        self._next_tab = next_tab
+        return dict(tabs)
+
+    def _select_managed_page(self, page):
+        previous = getattr(self, "_page", None)
+        if page is previous:
+            return
+        drop = getattr(self, "_drop_guard", None)
+        if callable(drop):
+            drop()
+        else:
+            self._guard_handle = None
+            self._guard_page = None
+        self._read_state = None
+        try:
+            self._dom_next_id = int(getattr(self, "_dom_next_id", 1)) + 1
+        except (TypeError, ValueError):
+            self._dom_next_id = 2
+        self._page = page
+        forget_dom()
+
+    def _live_page(self):
+        page = getattr(self, "_page", None)
+        if page is None:
+            return None
+        try:
+            if page.is_closed():
+                return None
+        except Exception:  # noqa: BLE001 — treat an unreadable page as closed
+            return None
+        return page
+
+    def _tab_summary(self, page):
+        try:
+            raw_url = getattr(page, "url", "")
+            if callable(raw_url):
+                raw_url = raw_url()
+        except Exception:  # noqa: BLE001
+            raw_url = ""
+        try:
+            raw_title = getattr(page, "title", "")
+            if callable(raw_title):
+                raw_title = raw_title()
+        except Exception:  # noqa: BLE001
+            raw_title = ""
+        title = " ".join(str(raw_title or "").split())
+        url = " ".join(str(raw_url or "").split())
+        if len(title) > 120:
+            title = title[:119] + "…"
+        if len(url) > 200:
+            url = url[:199] + "…"
+        return title, url
 
     def _ensure_guard(self, page):
         if self._guard_handle is not None and self._guard_page is page:
@@ -1197,15 +1398,10 @@ class _BrowserActor:
         if self._pw is None:
             self._pw = sync_playwright().start()
         if self._headless is None:
-            last_err = None
-            for opts in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
-                try:
-                    self._headless = self._pw.chromium.launch(headless=True, timeout=12000, **opts)
-                    break
-                except Exception as exc:  # noqa: BLE001 — a missing channel raises playwright's own Error
-                    last_err = exc
-            if self._headless is None:
-                raise RuntimeError(f"Arka plan tarayıcısı başlatılamadı: {last_err}")
+            try:
+                self._headless = self._pw.chromium.launch(headless=True, timeout=12000)
+            except Exception as exc:  # noqa: BLE001 — playwright launch raises its own Error
+                raise RuntimeError(f"Arka plan tarayıcısı başlatılamadı: {exc}") from exc
         return self._headless
 
     def _render(self, url: str, classify_fn):
@@ -1318,8 +1514,71 @@ class _BrowserActor:
             return self._read_open_page(kwargs.get("classify_fn"))
         if action == "download":
             return self._download(kwargs)
+        if action == "tabs":
+            handler = getattr(self, "_handle_tabs", None)
+            if callable(handler):
+                return handler(kwargs)
+            return _BrowserActor._handle_tabs(self, kwargs)
 
-        page = self._ensure_page()
+        cancel_event = kwargs.get("cancel_event")
+        managed = getattr(self, "_managed_tabs", None)
+        if action == "open" and bool(kwargs.get("new_tab")):
+            url = str(kwargs.get("url") or "").strip()
+            if not url:
+                return _hata("URL belirtilmedi")
+            if not url.startswith(("http://", "https://", "data:", "file://")):
+                url = "https://" + url
+            if _cancel_requested(cancel_event):
+                return _CANCELED_MSG
+            self._ensure_page()
+            if _cancel_requested(cancel_event):
+                return _CANCELED_MSG
+            if callable(managed):
+                managed()
+            if _cancel_requested(cancel_event):
+                return _CANCELED_MSG
+            ctx = getattr(self, "_context", None)
+            if ctx is None:
+                return _hata("açık tarayıcı sayfası yok (önce browser_open)")
+            try:
+                page = ctx.new_page()
+            except Exception as exc:  # noqa: BLE001 — report creation failure cleanly
+                return _hata(f"Yeni sekme açılamadı: {exc}")
+            if _cancel_requested(cancel_event):
+                if callable(managed):
+                    managed()
+                return _CANCELED_SIDE_EFFECT_MSG
+            kwargs = dict(kwargs)
+            kwargs["url"] = url
+            if callable(managed):
+                managed()
+            select = getattr(self, "_select_managed_page", None)
+            if callable(select):
+                select(page)
+            else:
+                self._page = page
+            if _cancel_requested(cancel_event):
+                return _CANCELED_SIDE_EFFECT_MSG
+        elif action == "open":
+            if _cancel_requested(cancel_event):
+                return _CANCELED_MSG
+            page = self._ensure_page()
+            if callable(managed):
+                managed()
+            if _cancel_requested(cancel_event):
+                return _CANCELED_SIDE_EFFECT_MSG
+        elif action == "state" or action in _OBSERVE_MS:
+            page = getattr(self, "_page", None)
+            if page is None:
+                return _hata("açık tarayıcı sayfası yok (önce browser_open)")
+            try:
+                closed = page.is_closed()
+            except Exception:  # noqa: BLE001 — treat an unreadable page as closed
+                closed = True
+            if closed:
+                return _hata("açık tarayıcı sayfası yok (önce browser_open)")
+        else:
+            return _hata(f"Bilinmeyen tarayıcı işlemi: {action}")
 
         if action == "state":
             return self._format_state(
@@ -1329,13 +1588,17 @@ class _BrowserActor:
                 timeout_ms=kwargs.get("timeout_ms"),
                 cancel_event=kwargs.get("cancel_event"),
             )
-        if action not in _OBSERVE_MS:
-            return _hata(f"Bilinmeyen tarayıcı işlemi: {action}")
+        if _cancel_requested(cancel_event):
+            return _CANCELED_MSG
         cap = 800 if action == "type" and kwargs.get("press_enter") else _OBSERVE_MS[action]
         with _watch_requests(page) as pending:
+            if _cancel_requested(cancel_event):
+                return _CANCELED_MSG
             error = self._interact(page, action, kwargs)
             if error:
                 return error
+            if _cancel_requested(cancel_event):
+                return _CANCELED_SIDE_EFFECT_MSG
             quiet = _page_quiet(page, pending, cap)
         state = self._format_state(page)
         if action == "click" or (action == "type" and kwargs.get("press_enter")):
@@ -1344,6 +1607,104 @@ class _BrowserActor:
         if not quiet:
             state += "\n[Sayfa hâlâ değişiyor olabilir. Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile bak.]"
         return state
+
+    def _handle_tabs(self, kwargs):
+        operation = str(kwargs.get("operation") or "list").strip().lower()
+        cancel_event = kwargs.get("cancel_event")
+        if operation not in ("list", "select", "close"):
+            return _hata(f"Bilinmeyen sekme işlemi: {operation}")
+        if _cancel_requested(cancel_event):
+            return _CANCELED_MSG
+        managed = getattr(self, "_managed_tabs", None)
+        tabs = managed() if callable(managed) else _BrowserActor._managed_tabs(self)
+        summary_fn = getattr(self, "_tab_summary", None)
+
+        def _summary(page):
+            if callable(summary_fn):
+                return summary_fn(page)
+            return _BrowserActor._tab_summary(self, page)
+
+        if operation == "list":
+            if not tabs:
+                return "Açık sekme yok."
+            lines = ["Açık sekmeler:"]
+            current = getattr(self, "_page", None)
+            for tid in sorted(tabs):
+                page = tabs[tid]
+                try:
+                    if page.is_closed():
+                        continue
+                except Exception:  # noqa: BLE001
+                    continue
+                title, url = _summary(page)
+                label = title or "(başlık yok)"
+                if page is current:
+                    label += " (etkin)"
+                suffix = f" — {url}" if url else ""
+                lines.append(f"[{tid}] {label}{suffix}")
+            if len(lines) == 1:
+                return "Açık sekme yok."
+            return "\n".join(lines)
+
+        raw_id = kwargs.get("tab_id")
+        if raw_id is None or (isinstance(raw_id, str) and not raw_id.strip()):
+            return _hata("tab_id gerekli")
+        if isinstance(raw_id, bool) or not isinstance(raw_id, int):
+            return _hata(f"geçersiz tab_id: {raw_id}")
+        tid = raw_id
+        page = tabs.get(tid)
+        if page is None:
+            return _hata(f"sekme bulunamadı: {tid}")
+        try:
+            closed = page.is_closed()
+        except Exception:  # noqa: BLE001
+            closed = True
+        if closed:
+            managed = getattr(self, "_managed_tabs", None)
+            if callable(managed):
+                managed()
+            else:
+                _BrowserActor._managed_tabs(self)
+            return _hata(f"sekme bulunamadı: {tid}")
+        title, url = _summary(page)
+        label = title or "(başlık yok)"
+        suffix = f" — {url}" if url else ""
+        if operation == "select":
+            if _cancel_requested(cancel_event):
+                return _CANCELED_MSG
+            select = getattr(self, "_select_managed_page", None)
+            if callable(select):
+                select(page)
+            else:
+                _BrowserActor._select_managed_page(self, page)
+            if _cancel_requested(cancel_event):
+                return _CANCELED_SIDE_EFFECT_MSG
+            return f"Sekme {tid} seçildi: {label}{suffix}"
+
+        if _cancel_requested(cancel_event):
+            return _CANCELED_MSG
+        was_current = getattr(self, "_page", None) is page
+        try:
+            page.close()
+        except Exception as exc:  # noqa: BLE001
+            return _hata(f"Sekme kapatılamadı: {exc}")
+        tabs_state = getattr(self, "_tabs", None)
+        if isinstance(tabs_state, dict):
+            tabs_state.pop(tid, None)
+        if was_current:
+            select = getattr(self, "_select_managed_page", None)
+            if callable(select):
+                select(None)
+            else:
+                _BrowserActor._select_managed_page(self, None)
+        managed = getattr(self, "_managed_tabs", None)
+        if callable(managed):
+            managed()
+        else:
+            _BrowserActor._managed_tabs(self)
+        if _cancel_requested(cancel_event):
+            return _CANCELED_SIDE_EFFECT_MSG
+        return f"Sekme {tid} kapatıldı: {label}{suffix}"
 
     def _interact(self, page, action, kwargs):
         if action == "open":
@@ -1380,18 +1741,27 @@ class _BrowserActor:
             page.go_back(wait_until="domcontentloaded", timeout=10000)
 
     def _shutdown_sync(self):
-        self._drop_guard()
-        for obj, method in ((self._context, "close"), (self._headless, "close"), (self._pw, "stop")):
-            if obj is not None:
-                try:
-                    getattr(obj, method)()
-                except Exception:
-                    _swallowed()
-        self._page = None
-        self._context = None
-        self._headless = None
-        self._pw = None
-        self._reset_engine()
+        try:
+            self._drop_guard()
+        except Exception:  # noqa: BLE001 — keep tearing down even if guard disposal fails
+            _swallowed()
+        try:
+            for obj, method in ((self._context, "close"), (self._headless, "close"), (self._pw, "stop")):
+                if obj is not None:
+                    try:
+                        getattr(obj, method)()
+                    except Exception:
+                        _swallowed()
+        finally:
+            self._page = None
+            self._context = None
+            self._headless = None
+            self._pw = None
+            self._tabs = {}
+            self._startup_pages = []
+            self._read_state = None
+            self._reset_engine()
+            self._cleanup_temp_profile()
 
     def _loop(self):
         while True:
@@ -1444,12 +1814,17 @@ class _BrowserActor:
         return res
 
     def close(self):
-        if self._thread is not None and self._thread.is_alive():
+        thread = self._thread
+        if thread is not None and thread.is_alive():
             try:
                 self._cmd_q.put(None)
-                self._thread.join(timeout=4.0)
+                thread.join(timeout=4.0)
             except Exception:
                 _swallowed()
+            if thread.is_alive():
+                return
+        if self._context is None:
+            self._cleanup_temp_profile()
 
 
 _ACTOR = _BrowserActor()
@@ -1458,8 +1833,16 @@ _ACTOR = _BrowserActor()
 _BG_ACTOR = _BrowserActor(headed=False)
 
 
-def browser_open(url: str) -> str:
-    return _ACTOR.call("open", url=url)
+def browser_open(url: str, new_tab: bool = False, cancel_event=None) -> str:
+    if _cancel_requested(cancel_event):
+        return _CANCELED_MSG
+    return _ACTOR.call("open", url=url, new_tab=bool(new_tab), cancel_event=cancel_event)
+
+
+def browser_workspace_tabs(operation: str = "list", tab_id=None, cancel_event=None) -> str:
+    if _cancel_requested(cancel_event):
+        return _CANCELED_MSG
+    return _ACTOR.call("tabs", operation=operation, tab_id=tab_id, cancel_event=cancel_event)
 
 
 def browser_state(wait_text: str = "", wait_url: str = "", timeout_ms=None, cancel_event=None) -> str:

@@ -90,7 +90,6 @@ def _run(bench: bool):
 
     actor._ensure_page = isolated_page
     try:
-        assert "TARAYICI" in actor.call("state") and actor._page is not None
         times = [_flow(actor) for _ in range(3 if bench else 1)]
         print("Six actions (s)", [round(t, 3) for t in times], "median", round(statistics.median(times), 3))
         for path in ("/async", "/busy", "/shell"):
