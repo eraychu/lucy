@@ -49,8 +49,24 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "browser_state",
-            "description": "Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur.",
-            "parameters": {"type": "object", "properties": {}},
+            "description": "Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur. İsteğe bağlı wait_text ve/veya wait_url ile yalnızca gözlem yaparak eşleşmeyi bekler; eylem yapmaz, yeniden denemez.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "wait_text": {
+                        "type": "string",
+                        "description": "Görünür metinde birebir (büyük/küçük harf duyarlı) geçmesi beklenen literal metin. Boşsa metin koşulu yok.",
+                    },
+                    "wait_url": {
+                        "type": "string",
+                        "description": "Tam URL ya da '/' ile başlayan tam yol+query+hash; birebir eşleşme. Boşsa URL koşulu yok.",
+                    },
+                    "timeout_ms": {
+                        "type": "integer",
+                        "description": "Koşul bekleme üst sınırı (100-15000 ms, varsayılan 3000).",
+                    },
+                },
+            },
         },
     },
     {

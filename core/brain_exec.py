@@ -1209,7 +1209,7 @@ class ToolExecutorMixin:
                   veri(look.get("fp") or "-")]
         return birlestir(*parts)
 
-    def _dispatch_legacy(self, name, arguments, question=""):
+    def _dispatch_legacy(self, name, arguments, question="", *, cancel_event=None):
         """Eski araç dalları (R3'te kayıt yürütücülerine taşınıp silinir). Yalnız `_dispatch_tool`'dan ve R2 kayıt
         yürütücülerinden (`core/arac/*`; aynı gövde, tek uygulama) çağrılır."""
         if name == "set_behavior_mode":
@@ -1394,7 +1394,14 @@ class ToolExecutorMixin:
                 if name == "browser_open":
                     return browser_open(str(arguments.get("url", "")))
                 if name == "browser_state":
-                    return browser_state()
+                    args = arguments or {}
+                    return browser_state(
+                        wait_text=str(args.get("wait_text") or ""),
+                        wait_url=str(args.get("wait_url") or ""),
+                        timeout_ms=args.get("timeout_ms"),
+                        cancel_event=(cancel_event if cancel_event is not None
+                                      else getattr(self, "_turn_cancel", None)),
+                    )
                 if name == "browser_click":
                     return browser_click(
                         element_id=arguments.get("element_id"),
@@ -1419,8 +1426,6 @@ class ToolExecutorMixin:
 
         if False and name == "browser_open":
             return browser_open(str(arguments.get("url", "")))
-        if name == "browser_state":
-            return browser_state()
         if name == "browser_click":
             return browser_click(
                 element_id=arguments.get("element_id"),

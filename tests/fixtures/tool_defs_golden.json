@@ -1,7 +1,7 @@
 {
  "_doc": "Pre-migration bytes of the tool schemas (arac_kaydi R1/R2 golden; default flags).",
  "sha256": {
-  "BUILTIN_TOOL_DEFINITIONS": "721ebb35bfcf3708074c7eb08ce41935167d5da39ad2af59ce9b54d4abf0bb72",
+  "BUILTIN_TOOL_DEFINITIONS": "a507222fb15e25413ff8ed4b96c216b972dc62d9fc3f23519769fa32758a4a3f",
   "SEE_SCREEN_DEF": "ddc197321ab5f57ed1b6da604687a7e3d9c2ddfe7f4458b1a7ae320fbbf6b036",
   "EXTRA_AUTONOMOUS_DEFS": "4c50cefce13deff1ab29f99476449b3ff753d02f1c3b069ae51f03be7085bc9c",
   "gorev": "8ab857a3f1d24fd441ace4b3220b0084eeed350db3796ae4167bd00881573bc6"
@@ -50,10 +50,23 @@
     "type": "function",
     "function": {
      "name": "browser_state",
-     "description": "Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur.",
+     "description": "Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur. İsteğe bağlı wait_text ve/veya wait_url ile yalnızca gözlem yaparak eşleşmeyi bekler; eylem yapmaz, yeniden denemez.",
      "parameters": {
       "type": "object",
-      "properties": {}
+      "properties": {
+       "wait_text": {
+        "type": "string",
+        "description": "Görünür metinde birebir (büyük/küçük harf duyarlı) geçmesi beklenen literal metin. Boşsa metin koşulu yok."
+       },
+       "wait_url": {
+        "type": "string",
+        "description": "Tam URL ya da '/' ile başlayan tam yol+query+hash; birebir eşleşme. Boşsa URL koşulu yok."
+       },
+       "timeout_ms": {
+        "type": "integer",
+        "description": "Koşul bekleme üst sınırı (100-15000 ms, varsayılan 3000)."
+       }
+      }
      }
     }
    },

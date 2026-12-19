@@ -6,6 +6,7 @@ import queue
 import re
 import threading
 import time
+import urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -323,6 +324,7 @@ _GUARD_INIT_JS = r"""
         return {
             title: document.title || '',
             url: url,
+            docId: String((window.performance && window.performance.timeOrigin) || 0),
             items: items,
             frames: frames,
             text: bodyText.slice(0, 4800),
@@ -439,6 +441,80 @@ _HEADED_ACTIONS = frozenset({"open", "state", "click", "type", "scroll", "back"}
 
 # Upper bounds from the old unconditional sleeps. A moving page may never go idle.
 _OBSERVE_MS = {"open": 500, "click": 600, "type": 250, "scroll": 350, "back": 400}
+_WAIT_POLL_MS = 100
+_WAIT_STABLE_MS = 180
+_WAIT_DEFAULT_MS = 3000
+_WAIT_MIN_MS = 100
+_WAIT_MAX_MS = 15000
+
+
+def _cancel_requested(cancel_event) -> bool:
+    if cancel_event is None:
+        return False
+    try:
+        return bool(cancel_event.is_set())
+    except Exception:  # noqa: BLE001 — cancellation flag is best-effort
+        _swallowed()
+        return False
+
+
+def _wait_pause(seconds: float, cancel_event) -> bool:
+    if seconds <= 0:
+        return _cancel_requested(cancel_event)
+    if cancel_event is not None:
+        try:
+            wait = getattr(cancel_event, "wait", None)
+            if callable(wait):
+                return bool(wait(seconds)) or _cancel_requested(cancel_event)
+        except Exception:  # noqa: BLE001 — fall back to a short polling sleep
+            _swallowed()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if _cancel_requested(cancel_event):
+            return True
+        time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+    return _cancel_requested(cancel_event)
+
+
+def _wait_timeout_ms(value) -> int:
+    if value is None or value == "":
+        return _WAIT_DEFAULT_MS
+    try:
+        return max(_WAIT_MIN_MS, min(_WAIT_MAX_MS, int(value)))
+    except (TypeError, ValueError):
+        return _WAIT_DEFAULT_MS
+
+
+def _wait_url_matches(actual: str, expected: str) -> bool:
+    if not expected:
+        return True
+    actual = str(actual or "")
+    if expected.startswith(("http://", "https://")):
+        return actual == expected
+    if expected.startswith("/"):
+        try:
+            parsed = urllib.parse.urlsplit(actual)
+        except ValueError:
+            return False
+        current = parsed.path or ""
+        if parsed.query:
+            current += "?" + parsed.query
+        if parsed.fragment:
+            current += "#" + parsed.fragment
+        return current == expected
+    return actual == expected
+
+
+def _wait_condition_matches(data: dict, wait_text: str, wait_url: str) -> bool:
+    if wait_text and wait_text not in str(data.get("text") or ""):
+        return False
+    return _wait_url_matches(str(data.get("url") or ""), wait_url)
+
+
+def _short_error(text) -> str:
+    return " ".join(str(text or "").split())[:160]
+
+
 _QUIET_JS = """
 () => new Promise(resolve => {
     const finish = (stable) => {
@@ -512,7 +588,8 @@ class _GuardRejected(Exception):
 
 def _hata(message: str) -> str:
     text = str(message or "işlem güvenli değil").strip().rstrip(".")
-    return f"HATA: {text}. Sayfa değişmiş olabilir; browser_state ile güncel durumu doğrulayıp yeniden deneyin."
+    return (f"HATA: {text}. Sayfa değişmiş olabilir; yeniden denemeden önce browser_state ile durumu "
+            f"yeniden gözlemleyip önceki etkinin gerçekleşip gerçekleşmediğini doğrulayın.")
 
 
 class _Proof:
@@ -826,13 +903,7 @@ class _BrowserActor:
                 except Exception:  # noqa: BLE001 — page/context may already be gone
                     _swallowed()
 
-    def _format_state(self, page):
-        try:
-            page.wait_for_load_state("domcontentloaded", timeout=4000)
-        except Exception:
-            _swallowed()
-        data = self._snapshot_dom(page)
-        _remember_dom(data)
+    def _render_state(self, data):
         title = data.get("title", "")
         url = data.get("url", "")
         items = data.get("items", [])
@@ -867,6 +938,97 @@ class _BrowserActor:
         if text:
             lines.append(f"\n[GÖRÜNÜR METİN ÖZETİ]:\n{text}")
         return "\n".join(lines)
+
+    def _format_state(self, page, wait_text="", wait_url="", timeout_ms=None, cancel_event=None):
+        wait_text = str(wait_text or "")
+        wait_url = str(wait_url or "")
+        if wait_text or wait_url:
+            return self._wait_state(page, wait_text, wait_url, timeout_ms, cancel_event)
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=4000)
+        except Exception:
+            _swallowed()
+        data = self._snapshot_dom(page)
+        _remember_dom(data)
+        return self._render_state(data)
+
+    def _wait_state(self, page, wait_text, wait_url, timeout_ms, cancel_event):
+        timeout_ms = _wait_timeout_ms(timeout_ms)
+        started = time.monotonic()
+        deadline = started + timeout_ms / 1000.0
+        poll_s = _WAIT_POLL_MS / 1000.0
+        stable_s = _WAIT_STABLE_MS / 1000.0
+        last_data = None
+        last_error = ""
+        premise_url = None
+        premise_doc = None
+        while True:
+            if _cancel_requested(cancel_event):
+                outcome, detail = "İPTAL EDİLDİ", "eşleşme doğrulanmadı"
+                break
+            if page.is_closed():
+                outcome, detail = "BELİRSİZ", "sayfa kapandı"
+                break
+            if time.monotonic() >= deadline:
+                if last_error:
+                    outcome, detail = "BELİRSİZ", f"son gözlem alınamadı ({_short_error(last_error)})"
+                else:
+                    outcome, detail = "ZAMAN AŞIMI", "eşleşmedi"
+                break
+            try:
+                data = self._snapshot_dom(page)
+            except Exception as exc:  # noqa: BLE001 — page may navigate/close during a read-only poll
+                _swallowed()
+                last_error = f"{type(exc).__name__}: {exc}"
+                premise_url = None
+                premise_doc = None
+                if page.is_closed():
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    continue
+                _wait_pause(min(poll_s, remaining), cancel_event)
+                continue
+            last_error = ""
+            last_data = data
+            matched = _wait_condition_matches(data, wait_text, wait_url)
+            url_now = str(data.get("url") or "")
+            doc_now = str(data.get("docId") or "")
+            if matched and premise_url == url_now and premise_doc == doc_now:
+                if _cancel_requested(cancel_event):
+                    outcome, detail = "İPTAL EDİLDİ", "eşleşme doğrulanmadı"
+                    break
+                if time.monotonic() >= deadline:
+                    outcome, detail = "ZAMAN AŞIMI", "eşleşmedi"
+                    break
+                outcome, detail = "EŞLEŞTİ", "koşul iki ardışık gözlemde doğrulandı"
+                break
+            premise_url = url_now if matched else None
+            premise_doc = doc_now if matched else None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                continue
+            _wait_pause(min(stable_s if matched else poll_s, remaining), cancel_event)
+
+        elapsed_ms = max(0, int(round((time.monotonic() - started) * 1000.0)))
+        base = self._render_state(last_data) if last_data is not None else ""
+        if last_data is not None:
+            _remember_dom(last_data)
+        if outcome == "EŞLEŞTİ":
+            line = (f"[GÖZLEM BEKLEMESİ: EŞLEŞTİ — {detail}; salt okuma, eylem yapılmadı. "
+                    f"| {elapsed_ms} ms]")
+        elif outcome == "İPTAL EDİLDİ":
+            line = (f"[GÖZLEM BEKLEMESİ: İPTAL EDİLDİ — {detail}; salt okuma, eylem yapılmadı. "
+                    f"Durumu browser_state ile doğrulayın. | {elapsed_ms} ms]")
+        elif outcome == "ZAMAN AŞIMI":
+            line = (f"[GÖZLEM BEKLEMESİ: ZAMAN AŞIMI — {detail}; salt okuma, eylem yapılmadı. "
+                    f"Sonuç belirsizse eylemi tekrarlamadan browser_state ile güncel durumu doğrulayın. "
+                    f"| {elapsed_ms} ms]")
+        else:
+            line = (f"[GÖZLEM BEKLEMESİ: BELİRSİZ — {detail}; koşul doğrulanamadı; salt okuma, "
+                    f"eylem yapılmadı. Sonucu doğrulamadan eylemi tekrarlamayın; browser_state ile güncel "
+                    f"durumu doğrulayın. | {elapsed_ms} ms]")
+        return f"{base}\n{line}" if base else line
 
     def _ensure_headless(self):
         """Lucy's private headless browser for `render_page` (no window, no focus theft, no profile: K28)."""
@@ -998,7 +1160,13 @@ class _BrowserActor:
         page = self._ensure_page()
 
         if action == "state":
-            return self._format_state(page)
+            return self._format_state(
+                page,
+                wait_text=kwargs.get("wait_text", ""),
+                wait_url=kwargs.get("wait_url", ""),
+                timeout_ms=kwargs.get("timeout_ms"),
+                cancel_event=kwargs.get("cancel_event"),
+            )
         if action not in _OBSERVE_MS:
             return _hata(f"Bilinmeyen tarayıcı işlemi: {action}")
         cap = 800 if action == "type" and kwargs.get("press_enter") else _OBSERVE_MS[action]
@@ -1008,6 +1176,9 @@ class _BrowserActor:
                 return error
             quiet = _page_quiet(page, pending, cap)
         state = self._format_state(page)
+        if action == "click" or (action == "type" and kwargs.get("press_enter")):
+            state += ("\n[GÖZLEM: Bu çıktı eylemden sonraki sayfa durumudur; eylemin etkisini doğrulamaz. "
+                      "Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile yeniden gözlemleyin.]")
         if not quiet:
             state += "\n[Sayfa hâlâ değişiyor olabilir. Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile bak.]"
         return state
@@ -1128,8 +1299,12 @@ def browser_open(url: str) -> str:
     return _ACTOR.call("open", url=url)
 
 
-def browser_state() -> str:
-    return _ACTOR.call("state")
+def browser_state(wait_text: str = "", wait_url: str = "", timeout_ms=None, cancel_event=None) -> str:
+    if _cancel_requested(cancel_event):
+        return ("[GÖZLEM BEKLEMESİ: İPTAL EDİLDİ — bekleme başlatılmadı, sayfa değiştirilmedi; "
+                "salt okuma çağrısıydı, eylem yapılmadı.]")
+    return _ACTOR.call("state", wait_text=wait_text, wait_url=wait_url,
+                       timeout_ms=timeout_ms, cancel_event=cancel_event)
 
 
 def browser_click(element_id=None, text: str = "") -> str:

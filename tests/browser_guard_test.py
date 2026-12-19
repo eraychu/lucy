@@ -80,6 +80,12 @@ HTML = r"""<!doctype html>
     record('async', 'delayed');
     document.getElementById('status').textContent = 'Done';
   }, 350)">Delayed</button>
+  <button id="delayednav" onclick="setTimeout(function () {
+    location.href = '/next?src=delay#frag';
+  }, 350)">Delayed link</button>
+  <button id="redirect" onclick="setTimeout(function () {
+    location.href = '/redirect';
+  }, 150)">Redirect</button>
 </div>
 <div class="row" id="status">Waiting</div>
 <div class="row"><a id="dl" href="/download">Download</a></div>
@@ -242,6 +248,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/next":
             STATE.hit("/next")
             self._send(200, "text/html; charset=utf-8", NEXT_HTML.encode("utf-8"))
+        elif path == "/redirect":
+            STATE.hit("/redirect")
+            self._send(302, "text/plain", b"", {"Location": "/next?src=redir#frag"})
         elif path == "/download":
             STATE.hit("/download")
             self._send(200, "application/octet-stream", b"download-body",
@@ -812,6 +821,215 @@ def delayed_update_after_return_requires_reobserve(actor):
         late = actor.call("state")
         assert "Done" in str(late), f"explicit re-observe after late update did not see Done: {late!r}"
     assert len([e for e in snap["events"] if e["kind"] == "async"]) == 1, "guard retried the action"
+
+
+@case
+def observation_wait_text_and_url_exact_match(actor):
+    state = open_home(actor)
+    delayed_id = id_for(state, "Delayed")
+    reset_server()
+    clicked, _ = timed_call(actor, "click", element_id=delayed_id)
+    waited, wait_ms = timed_call(actor, "state", wait_text="Done", timeout_ms=2500)
+    snap = server_snapshot()
+    assert "GÖZLEM BEKLEMESİ: EŞLEŞTİ" in str(waited), f"text wait did not report match: {waited!r}"
+    assert "Done" in str(waited) and "URL: " + BASE + "/" in str(waited), \
+        f"matched state missing final URL/text: {waited!r}"
+    assert "GÖZLEM BEKLEMESİ" not in str(clicked), f"plain action output got wait status: {clicked!r}"
+    events = [(e["kind"], e["target"]) for e in snap["events"]]
+    assert events == [("async", "delayed")], f"wait duplicated or lost delayed effect: {events}"
+    assert wait_ms >= 0 and wait_ms < 2500, f"text wait timing out of bounds: {wait_ms}ms"
+    plain = actor.call("state")
+    assert "GÖZLEM BEKLEMESİ" not in plain and "Done" in plain, f"plain reobserve changed: {plain!r}"
+    assert len([e for e in server_snapshot()["events"] if e["kind"] == "async"]) == 1, \
+        "plain reobserve re-ran an action"
+
+    state = open_home(actor)
+    link_id = id_for(state, "Delayed link")
+    reset_server()
+    timed_call(actor, "click", element_id=link_id)
+    nav, nav_ms = timed_call(actor, "state", wait_url="/next?src=delay#frag",
+                             wait_text="Next page", timeout_ms=3000)
+    assert "GÖZLEM BEKLEMESİ: EŞLEŞTİ" in str(nav), f"URL wait did not match: {nav!r}"
+    assert "Next page" in str(nav), f"matched navigation state missing page text: {nav!r}"
+    assert "URL: " + BASE + "/next?src=delay#frag" in str(nav), \
+        f"matched URL is not exact query+fragment: {nav!r}"
+    assert nav_ms < 3000, f"navigation wait timing out of bounds: {nav_ms}ms"
+    hits = server_snapshot()["hits"]
+    assert hits.get("/next") == 1, f"navigation wait retried navigation: {hits}"
+    assert (B._wait_url_matches(BASE + "/next?src=delay#frag", "/next?src=delay#frag")
+            and B._wait_url_matches(BASE + "/next?src=delay#frag", BASE + "/next?src=delay#frag")
+            and B._wait_url_matches(BASE + "/next", "/next")
+            and B._wait_url_matches(BASE + "/next", ""))
+    assert not B._wait_url_matches(BASE + "/next?src=delay#frag", "/next")
+    assert not B._wait_url_matches(BASE + "/next?src=delay#frag", "/next?src=delay")
+    assert not B._wait_url_matches(BASE + "/next?x=1", BASE + "/next")
+    assert not B._wait_url_matches(BASE + "/next/", "/next")
+
+
+@case
+def observation_wait_survives_redirect_context_loss(actor):
+    state = open_home(actor)
+    redirect_id = id_for(state, "Redirect")
+    reset_server()
+    timed_call(actor, "click", element_id=redirect_id)
+    waited, wait_ms = timed_call(actor, "state", wait_url="/next?src=redir#frag",
+                                 wait_text="Next page", timeout_ms=3500)
+    assert "GÖZLEM BEKLEMESİ: EŞLEŞTİ" in str(waited), f"redirect wait failed: {waited!r}"
+    assert "URL: " + BASE + "/next?src=redir#frag" in str(waited), \
+        f"redirect final URL mismatch: {waited!r}"
+    assert "Next page" in str(waited), f"redirect final text missing: {waited!r}"
+    assert wait_ms < 3500, f"redirect wait timing out of bounds: {wait_ms}ms"
+    hits = server_snapshot()["hits"]
+    assert hits.get("/redirect") == 1 and hits.get("/next") == 1, \
+        f"redirect chain hit server unexpectedly: {hits}"
+    wrong, wrong_ms = timed_call(actor, "state", wait_url="/next?src=redir",
+                                 wait_text="NeverThere", timeout_ms=220)
+    assert "GÖZLEM BEKLEMESİ: ZAMAN AŞIMI" in str(wrong), \
+        f"URL prefix/fragment mismatch falsely matched: {wrong!r}"
+    assert "EŞLEŞTİ" not in str(wrong) and 180 <= wrong_ms < 1500, \
+        f"timeout wait behaved unexpectedly: {wrong_ms}ms {wrong!r}"
+    assert "NeverThere" not in json.dumps(B.last_dom(), ensure_ascii=False)
+
+
+@case
+def observation_wait_timeout_cancel_and_closed_page(actor):
+    state = open_home(actor)
+    delayed_id = id_for(state, "Delayed")
+    reset_server()
+    timed_call(actor, "click", element_id=delayed_id)
+    missed, missed_ms = timed_call(actor, "state", wait_text="NeverThere", timeout_ms=260)
+    assert "GÖZLEM BEKLEMESİ: ZAMAN AŞIMI" in str(missed), f"missing condition matched: {missed!r}"
+    assert "EŞLEŞTİ" not in str(missed), f"timeout output claims match: {missed!r}"
+    assert "browser_state" in str(missed), f"timeout advice missing verification hint: {missed!r}"
+    assert 220 <= missed_ms < 2000, f"wait timeout bounds failed: {missed_ms}ms"
+    assert wait_event("async", "delayed", 1.2), "delayed fixture effect never ran after timeout wait"
+    assert len([e for e in server_snapshot()["events"] if e["kind"] == "async"]) == 1, \
+        "timeout wait duplicated or cancelled delayed effect unexpectedly"
+    dom_text = json.dumps(B.last_dom(), ensure_ascii=False)
+    assert "NeverThere" not in dom_text, "wait condition leaked into last_dom"
+    assert set(B.last_dom()) == {"url", "title", "items", "frames"}, \
+        f"last_dom shape changed: {sorted(B.last_dom())}"
+
+    event = threading.Event()
+    event.set()
+    calls = []
+    original_actor = B._ACTOR
+
+    class RecordingActor:
+        def call(self, action, **kwargs):
+            calls.append((action, kwargs))
+            return "should not enqueue"
+
+    try:
+        B._ACTOR = RecordingActor()
+        pre = B.browser_state(wait_text="Done", cancel_event=event)
+    finally:
+        B._ACTOR = original_actor
+    assert "İPTAL EDİLDİ" in pre and "bekleme başlatılmadı" in pre, \
+        f"pre-cancelled wait did not short-circuit: {pre!r}"
+    assert calls == [], f"pre-cancelled wait still enqueued actor work: {calls}"
+
+    reset_server()
+    timer = threading.Timer(0.25, event.set)
+    timer.start()
+    try:
+        cancelled, cancel_ms = timed_call(actor, "state", wait_text="NeverThere",
+                                          timeout_ms=5000, cancel_event=event)
+    finally:
+        timer.cancel()
+    assert "GÖZLEM BEKLEMESİ: İPTAL EDİLDİ" in str(cancelled), \
+        f"in-flight wait cancellation not reported: {cancelled!r}"
+    assert "EŞLEŞTİ" not in str(cancelled) and cancel_ms < 1800, \
+        f"cancelled wait did not return promptly: {cancel_ms}ms"
+    assert server_snapshot()["events"] == [], "cancelled wait caused a server effect"
+
+    class ClosingPage:
+        def __init__(self):
+            self.closed = False
+
+        def is_closed(self):
+            return self.closed
+
+    page = ClosingPage()
+    original_snapshot = actor._snapshot_dom
+    snap_data = {"url": BASE + "/", "title": "Guard Test", "items": [], "frames": []}
+
+    def snapshot_then_close(_page):
+        page.closed = True
+        return dict(snap_data)
+
+    actor._snapshot_dom = snapshot_then_close
+    try:
+        closed = actor._wait_state(page, "NeverThere", "", 1000, None)
+    finally:
+        actor._snapshot_dom = original_snapshot
+    assert "GÖZLEM BEKLEMESİ: BELİRSİZ" in closed and "sayfa kapandı" in closed, \
+        f"closed page wait did not report uncertainty: {closed!r}"
+    assert "EŞLEŞTİ" not in closed and "Guard Test" in closed, \
+        f"closed page output lost last observed state or falsely matched: {closed!r}"
+
+    class AlreadyClosedPage:
+        def is_closed(self):
+            return True
+
+    closed_empty = actor._wait_state(AlreadyClosedPage(), "Done", "", 1000, None)
+    assert "GÖZLEM BEKLEMESİ: BELİRSİZ" in closed_empty and "sayfa kapandı" in closed_empty, \
+        f"already-closed page wait did not report uncertainty: {closed_empty!r}"
+    assert "EŞLEŞTİ" not in closed_empty
+
+
+@case
+def observation_wait_cancel_event_plumbing(actor):
+    from core.arac import tarayici
+    from core import brain_exec
+    from unittest.mock import patch
+
+    event = threading.Event()
+    seen = {}
+
+    class FakeBeyin:
+        def _dispatch_legacy(self, name, arguments, question="", **kwargs):
+            seen["legacy"] = (name, dict(arguments), question, kwargs)
+            return "legacy-ok"
+
+    class FakeBaglam:
+        beyin = FakeBeyin()
+        question = "q"
+        cancel_event = event
+
+    result = tarayici._eski("browser_state")({"wait_text": "Done"}, FakeBaglam())
+    assert result == "legacy-ok", f"adapter did not return legacy result: {result!r}"
+    name, args, question, kwargs = seen["legacy"]
+    assert (name, args, question) == ("browser_state", {"wait_text": "Done"}, "q")
+    assert kwargs.get("cancel_event") is event, f"adapter dropped cancel_event: {kwargs}"
+
+    captured = {}
+
+    class FakeExecutor:
+        _browser_lock = threading.Lock()
+        _turn_cancel = event
+
+    def fake_browser_state(**kwargs):
+        captured.update(kwargs)
+        return "state-ok"
+
+    with patch.object(brain_exec, "browser_state", fake_browser_state):
+        out = brain_exec.ToolExecutorMixin._dispatch_legacy(
+            FakeExecutor(), "browser_state",
+            {"wait_text": "Done", "wait_url": "/next", "timeout_ms": 450},
+            "q", cancel_event=event)
+    assert out == "state-ok", f"dispatch did not return state result: {out!r}"
+    assert captured == {"wait_text": "Done", "wait_url": "/next", "timeout_ms": 450,
+                        "cancel_event": event}, f"dispatch did not forward wait args: {captured}"
+
+    event2 = threading.Event()
+    FakeExecutor._turn_cancel = event2
+    captured.clear()
+    with patch.object(brain_exec, "browser_state", fake_browser_state):
+        brain_exec.ToolExecutorMixin._dispatch_legacy(
+            FakeExecutor(), "browser_state", {"timeout_ms": "500"}, "q")
+    assert captured == {"wait_text": "", "wait_url": "", "timeout_ms": "500",
+                        "cancel_event": event2}, f"dispatch fallback cancel_event wrong: {captured}"
 
 
 def main():

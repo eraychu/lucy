@@ -18,6 +18,8 @@ def _eski(ad: str):
     """R2: the legacy branch of `ToolExecutorMixin._dispatch_legacy` (same body; reached only via the
     gated `_dispatch_tool`)."""
     def yurut(args: dict, b) -> str:
+        if ad == "browser_state" and getattr(b, "cancel_event", None) is not None:
+            return b.beyin._dispatch_legacy(ad, args, b.question, cancel_event=b.cancel_event)
         return b.beyin._dispatch_legacy(ad, args, b.question)
     return yurut
 
@@ -41,8 +43,20 @@ ARACLAR = (
     ),
     Arac(
         ad='browser_state',
-        tarif="Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur.",
-        sema={'type': 'object', 'properties': {}},
+        tarif=("Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur. "
+               "İsteğe bağlı wait_text ve/veya wait_url ile yalnızca gözlem yaparak eşleşmeyi bekler; eylem yapmaz, "
+               'yeniden denemez.'),
+        sema={'type': 'object',
+              'properties': {
+                  'wait_text': {'type': 'string',
+                                'description': "Görünür metinde birebir (büyük/küçük harf duyarlı) geçmesi beklenen "
+                                               'literal metin. Boşsa metin koşulu yok.'},
+                  'wait_url': {'type': 'string',
+                               'description': "Tam URL ya da '/' ile başlayan tam yol+query+hash; birebir eşleşme. "
+                                              'Boşsa URL koşulu yok.'},
+                  'timeout_ms': {'type': 'integer',
+                                 'description': 'Koşul bekleme üst sınırı (100-15000 ms, varsayılan 3000).'},
+              }},
         yurut=_eski('browser_state'),
         etki='okuma',
         aileler=('tarayici',),
