@@ -28,15 +28,57 @@ def _tab(a: dict) -> str:
     return "okuma" if str(a.get("eylem") or "") == "durum" else "gezinme"
 
 
+def _ac(args: dict, b) -> str:
+    """browser_open adapter: absent `new_tab` stays on the legacy route; an explicit `new_tab`
+    (true or false) runs the actor under the executor browser lock so cancellation is forwarded."""
+    if "new_tab" not in args:
+        return _eski("browser_open")(args, b)
+    from tools import browser as _browser
+
+    kwargs = {
+        "url": str(args.get("url", "")),
+        "new_tab": bool(args.get("new_tab")),
+        "cancel_event": getattr(b, "cancel_event", None),
+    }
+    lock = getattr(b.beyin, "_browser_lock", None)
+    if lock is None:
+        return _browser.browser_open(**kwargs)
+    with lock:
+        return _browser.browser_open(**kwargs)
+
+
+def _sekme_etki(a: dict) -> str:
+    return "okuma" if str(a.get("operation") or "list").strip().lower() == "list" else "gezinme"
+
+
+def _sekme_yurut(args: dict, b) -> str:
+    from tools import browser as _browser
+
+    kwargs = {
+        "operation": str(args.get("operation") or "list"),
+        "tab_id": args.get("tab_id"),
+        "cancel_event": getattr(b, "cancel_event", None),
+    }
+    lock = getattr(b.beyin, "_browser_lock", None)
+    if lock is None:
+        return _browser.browser_workspace_tabs(**kwargs)
+    with lock:
+        return _browser.browser_workspace_tabs(**kwargs)
+
+
 ARACLAR = (
     Arac(
         ad='browser_open',
         tarif='Gerçek Chromium/Edge tarayıcı penceresinde URL açar ve sayfadaki numaralı [1], [2]... öğeleri döndürür.',
         sema={'type': 'object',
-              'properties': {'url': {'type': 'string',
-                                     'description': "Açılacak web adresi (ör: 'https://github.com')."}},
+              'properties': {
+                  'url': {'type': 'string',
+                          'description': "Açılacak web adresi (ör: 'https://github.com')."},
+                  'new_tab': {'type': 'boolean',
+                              'description': 'true ise URL yeni sekmede açılır; varsayılan false (mevcut sekme).'},
+              },
               'required': ['url']},
-        yurut=_eski('browser_open'),
+        yurut=_ac,
         etki='gezinme',
         aileler=('tarayici',),
         kanallar=_BEYIN, grup='yerlesik', sira=10,
@@ -61,6 +103,24 @@ ARACLAR = (
         etki='okuma',
         aileler=('tarayici',),
         kanallar=_BEYIN_ALT, grup='yerlesik', sira=20,
+    ),
+    Arac(
+        ad='browser_workspace_tabs',
+        tarif=('Tarayıcıdaki açık sekmeleri listeler, seçer veya kapatır. Listede her sekme [numara], başlık, '
+               'etkin işareti ve URL ile döner; select/close için bu numarayı tab_id olarak ver.'),
+        sema={'type': 'object',
+              'properties': {
+                  'operation': {'type': 'string',
+                                'enum': ['list', 'select', 'close'],
+                                'description': 'İşlem: list (varsayılan), select veya close.'},
+                  'tab_id': {'type': 'integer',
+                             'description': 'select/close için sekme numarası (list çıktısındaki [numara]).'},
+              }},
+        yurut=_sekme_yurut,
+        etki=_sekme_etki,
+        etki_ust='gezinme',
+        aileler=('tarayici',),
+        kanallar=_BEYIN, grup='yerlesik', sira=25,
     ),
     Arac(
         ad='browser_click',
