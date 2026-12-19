@@ -72,9 +72,13 @@ class BrowserWorkspaceTest(unittest.TestCase):
     def test_registered_metadata_shape(self):
         from core.arac.tarayici import ARACLAR
         by = {tool.ad: tool for tool in ARACLAR}
-        tabs, opened = (by[n].sema["properties"] for n in ("browser_workspace_tabs", "browser_open"))
-        self.assertEqual(tabs["operation"]["enum"], ["list", "select", "close"])
-        self.assertEqual(tabs["tab_id"]["type"], "integer"); self.assertEqual(opened["new_tab"]["type"], "boolean")
+        tabs, opened, new_tab = (by[n].sema for n in
+                                 ("browser_workspace_tabs", "browser_open", "browser_workspace_open"))
+        self.assertEqual(tabs["properties"]["operation"]["enum"], ["list", "select", "close"])
+        self.assertEqual(tabs["properties"]["tab_id"]["type"], "integer")
+        self.assertEqual(set(opened["properties"]), {"url"})  # legacy schema stays byte-identical
+        self.assertEqual(new_tab["properties"]["url"]["type"], "string")
+        self.assertEqual(new_tab["required"], ["url"])
 
 if __name__ == "__main__":
     unittest.main()
