@@ -11,17 +11,22 @@ class TestActor(_BrowserActor):
         self._context = self._pw.chromium.launch_persistent_context(
             user_data_dir=tempdir, headless=True, chromium_sandbox=True)
 
+class _SummaryPage:
+    def __init__(self, title, url):
+        self.title = title
+        self.url = url
+
 def _url(marker):
-    html = (f"<title>Same Title</title><p id='m'>untouched-{marker}</p><a href='#{marker}'>Anchor {marker}</a>"
+    html = (f"<title>Tab {marker}</title><p id='m'>untouched-{marker}</p><a href='#{marker}'>Anchor {marker}</a>"
             f"<button onclick=\"document.getElementById('m').textContent='clicked-'+'{marker}'\">Button {marker}</button>")
     return "data:text/html," + quote(html)
 
 def _tab_ids(listing):
-    return {m: int(i) for i, m in re.findall(r"^\[(\d+)\].*?untouched-([AB])", listing, re.M)}
+    return {m: int(i) for i, m in re.findall(r"^\[(\d+)\].*?Tab ([AB])\b", listing, re.M)}
 
 def _active(listing):
     line = next((x for x in listing.splitlines() if "(etkin)" in x), "")
-    found = re.search(r"untouched-([AB])", line)
+    found = re.search(r"Tab ([AB])\b", line)
     return found and found.group(1)
 
 class BrowserWorkspaceTest(unittest.TestCase):
@@ -68,6 +73,17 @@ class BrowserWorkspaceTest(unittest.TestCase):
         self.assertNotIn("B", _tab_ids(remaining)); self.assertIsNone(_active(remaining))
         self.assertIn("seçildi", self.actor.call("tabs", operation="select", tab_id=ids["A"]))
         self.assertIn("untouched-A", self.actor.call("state"))
+
+    def test_tab_summary_omits_secret_url_parts(self):
+        pages = [
+            _SummaryPage("HTTP", "https://synthetic-user:synthetic-pass@example.test:8443/private/path"
+                                 "?token=synthetic-token#synthetic-fragment"),
+            _SummaryPage("Data", "data:text/html,synthetic-secret-payload"),
+        ]
+        self.assertEqual(
+            [self.actor._tab_summary(page) for page in pages],
+            [("HTTP", "https://example.test:8443"), ("Data", "data:")],
+        )
 
     def test_registered_metadata_shape(self):
         from core.arac.tarayici import ARACLAR
