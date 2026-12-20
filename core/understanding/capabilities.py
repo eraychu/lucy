@@ -93,8 +93,8 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("oyun", "Eray'ın bir oyunu Lucy'ye devretmesi: oyunu onun oynamasını istemesi (\"şu oyunu sen oyna\", \"ben "
        "gelene kadar oyna\", \"oyunu sana bırakıyorum\"); oyunu yalnız açmak ya da kapatmak değil", "tool",
        {"get_active_context"},
-       "Oyunu devralmak için `play_session` (action=start, window=oyun penceresi); pencerelere `window_control` list ile "
-       "bak. Oturum kendi döngüsünde sürer; 'oynuyorum' yalnız araç oturumun başladığını doğrularsa."),
+       "Yalnız sunulan oyun araçlarını kullan. Yerel Boing için doğrudan `visual_play` ile taktiği seç. "
+       "Başka oyun penceresini devralmak için `play_session` sunulmalı. Oturum başlamadan oynadığını söyleme."),
     _y("anlatim", "izlenen videoyu sürekli anlatmak/yorumlamak ya da bunu bırakmak", "tool",
        {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
        "Sürekli anlatım için `start_video_commentary` (mode=\"anlatim\"); anlatım yalnız `watch_context`/`see_screen` "
@@ -102,8 +102,7 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("dosya", "dosya/klasör okumak, yazmak, düzenlemek, listelemek, taşımak; not almak, bir şeyi yazıya geçirmek",
        "tool",
        {"list_dir", "read_file", "write_file", "edit_file", "search_files", "run_powershell"},
-       "Dosya işlerinde `list_dir`/`read_file`/`write_file`/`edit_file`/`search_files` kullan; `browser_*` ve "
-       "`see_screen` çağırma."),
+       "Dosya yolları biliniyorsa doğrudan oku veya yaz. Sadece dosya işinde tarayıcı ya da ekran gerekmez."),
     # run_powershell: kalıcı silme onunla yapılır (araç istemi "Remove-Item"); Adım 4 Görev 8 kapsam denetimi aile
     # araç kümesine bakar (çekirdek araç kümesine zaten giriyordu — modelin gördüğü araçlar değişmez).
     _y("silme", "dosya ya da klasör silmek", "tool", {"delete_file", "list_dir", "search_files", "run_powershell"},
@@ -113,9 +112,10 @@ CATALOG: dict[str, Yetenek] = dict([
        "dönerse tahmin etme, Eray'a sor."),
     _y("web", "internette güncel bilgi aramak (haber, kur, hava, skor, fiyat, yeni çıkan şeyler)", "tool",
        {"web_search"}, "Güncel bilgi için `web_search` kullan; tarayıcı otomasyonuna gerek yok."),
-    _y("tarayici", "bir sitede gezinmek, tıklamak, form doldurmak, giriş yapmak, indirmek", "tool",
+    _y("tarayici", "verilen adresleri okumak, karşılaştırmak, bir sitede gezinmek, tıklamak, form doldurmak, giriş yapmak, indirmek", "tool",
        {"browser_open", "browser_state", "browser_click", "browser_type", "browser_scroll", "browser_back",
         "browser_close", "browser_tab", "page_state", "screen_click"},
+       "Verilen birden çok adresi okumak için tek `browser_compare` çağrısı yeterli. "
        "`browser_open`, tıklama, yazma ve kaydırma güncel sayfayı da döndürür. Sonuçtaki numaralarla devam et. "
        "`browser_state` yalnız yeniden bakmak gerektiğinde."),
     _y("zamanlama", "hatırlatma, alarm, ileri bir zamana iş kurmak", "tool",
