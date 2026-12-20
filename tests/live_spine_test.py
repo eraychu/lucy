@@ -202,6 +202,285 @@ def test_parse_policy_json() -> None:
     assert thought == "ok"
 
 
+def test_strict_policy_json_contract() -> None:
+    def parse(raw: str):
+        return parse_policy_json(raw, policy_id=11, world_epoch=5, goal_text="strict goal")
+
+    def assert_invalid(raw: str) -> None:
+        pol, done, summary, thought = parse(raw)
+        assert pol is None and not done and summary == "", (raw, pol, done, summary, thought)
+        assert thought == raw.strip()[:180], (raw, thought)
+
+    full = {
+        "thought": "strict full policy",
+        "done": False,
+        "done_after": True,
+        "summary": "summary text",
+        "behavior": "action_chunk",
+        "target_anchor_id": "3",
+        "target_label": "Tree",
+        "target_bbox_norm": [0.1, 0.2, 0.3, 0.4],
+        "move_keys": ["W", "space"],
+        "on_stuck_keys": ["space"],
+        "action_chunk": [
+            {"key": "e"},
+            {"key": "e", "sec": 0.1},
+            {"hold": "w", "sec": 0.5},
+            {"move": [25, 0]},
+            {"text": "hello", "enter": True},
+            {"wait": 0.2},
+        ],
+        "hold_button": "left",
+        "click_button": "RIGHT",
+        "double_click": True,
+        "type_text": "hi",
+        "press_enter": True,
+        "yaw_rate_px": 99,
+        "pitch_rate_px": -99,
+        "aim_at_norm": [0.5, 0.5],
+        "turn_yaw_deg": 200,
+        "turn_pitch_deg": -80,
+        "stop_condition": "anchor_reached",
+        "timeout_s": 4.0,
+        "mode": "camera_3d",
+        "memory": {"lesson": "ignored by policy parser"},
+    }
+    pol, done, summary, thought = parse(json.dumps(full))
+    assert not done and pol is not None
+    assert pol.behavior == ServoBehavior.ACTION_CHUNK
+    assert pol.target_anchor_id == "3" and pol.target_label == "Tree"
+    assert pol.target_bbox_norm == (0.1, 0.2, 0.3, 0.4)
+    assert pol.move_keys == ("w", "space") and pol.on_stuck_keys == ("space",)
+    assert pol.action_chunk == tuple(full["action_chunk"])
+    assert pol.hold_button == "left" and pol.click_button == "right"
+    assert pol.double_click is True and pol.press_enter is True and pol.done_after is True
+    assert pol.type_text == "hi" and pol.aim_at_norm == (0.5, 0.5)
+    assert pol.yaw_rate_px == 35.0 and pol.pitch_rate_px == -25.0
+    assert pol.turn_yaw_deg == 135.0 and pol.turn_pitch_deg == -60.0
+    assert pol.stop_condition == "anchor_reached" and pol.timeout_s == 4.0
+    assert summary == "summary text" and thought == "strict full policy"
+
+    pol, done, summary, thought = parse(
+        '```json\r\n{"thought":"idle legacy","behavior":"idle","timeout_s":0.3}\r\n```'
+    )
+    assert not done and pol is not None and pol.behavior == ServoBehavior.IDLE
+    assert pol.click_button == "left" and pol.stop_condition == "timeout"
+    assert pol.move_keys == () and pol.on_stuck_keys == () and pol.action_chunk == ()
+    assert pol.target_anchor_id is None and pol.target_label is None and pol.target_bbox_norm is None
+    assert pol.hold_button is None and pol.type_text is None and pol.aim_at_norm is None
+    assert pol.timeout_s == 0.3 and summary == "" and thought == "idle legacy"
+
+    pol, done, summary, thought = parse("```\n{\"thought\":\"bare fence\"}\n```")
+    assert not done and pol is not None and pol.behavior == ServoBehavior.IDLE
+    assert pol.timeout_s == 3.0 and thought == "bare fence"
+
+    pol, done, summary, thought = parse(json.dumps({
+        "behavior": "idle",
+        "target_anchor_id": None,
+        "target_label": None,
+        "target_bbox_norm": None,
+        "hold_button": None,
+        "type_text": None,
+        "aim_at_norm": None,
+        "action_chunk": [],
+        "move_keys": [],
+        "on_stuck_keys": [],
+        "turn_pitch_deg": 45.0,
+        "timeout_s": 12.0,
+    }))
+    assert not done and pol is not None and pol.turn_pitch_deg == 45.0 and pol.timeout_s == 12.0
+
+    pol, done, summary, thought = parse(
+        json.dumps({"thought": "t", "done": True, "summary": "s"})
+    )
+    assert pol is None and done and summary == "s" and thought == "t"
+    pol, done, summary, thought = parse(json.dumps({"thought": "only thought", "done": True}))
+    assert pol is None and done and summary == "only thought" and thought == "only thought"
+
+    track = parse(json.dumps({
+        "behavior": "track_approach",
+        "timeout_s": 1.0,
+        "target_anchor_id": None,
+        "mode": "camera_3d",
+    }))
+    assert not track[1] and track[0] is not None
+    assert track[0].behavior == ServoBehavior.TRACK_AND_APPROACH and track[0].move_keys == ()
+
+    interact = parse(json.dumps({
+        "behavior": "interact_hold",
+        "hold_button": "left",
+        "timeout_s": 0.3,
+        "memory": {"subgoals": "x"},
+    }))
+    assert not interact[1] and interact[0] is not None
+    assert interact[0].hold_button == "left" and interact[0].timeout_s == 0.3
+
+    invalid_inputs = [
+        "",
+        "   ",
+        "[]",
+        "42",
+        '"hello"',
+        '{"behavior":"idle"',
+        'Here is the policy: {"behavior":"idle"}',
+        '{"behavior":"idle"} thanks',
+        '{"behavior":"idle"}{"behavior":"idle"}',
+        '```json\n{"behavior":"idle"}',
+        'Here\n```json\n{"behavior":"idle"}\n```',
+        '```json\n{"behavior":"idle"}\n```\nDone',
+        '```python\n{"behavior":"idle"}\n```',
+        '```json\n{"a":1}\n```\n```json\n{"b":2}\n```',
+        '{"behavior":"idle","behavior":"explore_scan"}',
+        '{"behavior":"idle","memory":{"lesson":"a","lesson":"b"}}',
+        '{"behavior":"idle","timeout_s":NaN}',
+        '{"behavior":"idle","timeout_s":Infinity}',
+        '{"behavior":"idle","timeout_s":-Infinity}',
+        '{"behavior":"idle","memory":{"lesson":1e999}}',
+        '{"behavior":"dance"}',
+        '{"behavior":""}',
+        '{"behavior":null}',
+        '{"behavior":1}',
+        '{"behavior":true}',
+        '{"thought":null}',
+        '{"thought":5}',
+        '{"summary":null}',
+        '{"summary":5}',
+        '{"done":true,"summary":5}',
+        '{"done":true,"summary":null}',
+        '{"done":"true"}',
+        '{"done":1}',
+        '{"done_after":1}',
+        '{"double_click":"false"}',
+        '{"press_enter":1}',
+        '{"target_bbox_norm":"[0.1,0.2,0.3,0.4]"}',
+        '{"target_bbox_norm":[0.1,0.2,0.3]}',
+        '{"target_bbox_norm":[0.1,0.2,0.3,0.4,0.5]}',
+        '{"target_bbox_norm":[false,0.2,0.3,0.4]}',
+        '{"target_bbox_norm":["0.1",0.2,0.3,0.4]}',
+        '{"target_bbox_norm":[-0.1,0.2,0.3,0.4]}',
+        '{"target_bbox_norm":[0.1,0.2,1.1,0.4]}',
+        '{"target_bbox_norm":[0.6,0.2,0.4,0.4]}',
+        '{"target_bbox_norm":[0.2,0.2,0.2,0.4]}',
+        '{"target_bbox_norm":[0.2,0.2,0.4,0.2]}',
+        '{"target_bbox_norm":{"x1":0.1,"y1":0.2,"x2":0.3,"y2":0.4}}',
+        '{"aim_at_norm":"[0.5,0.5]"}',
+        '{"aim_at_norm":[0.5]}',
+        '{"aim_at_norm":[0.5,0.5,0.5]}',
+        '{"aim_at_norm":[true,0.5]}',
+        '{"aim_at_norm":["0.5",0.5]}',
+        '{"aim_at_norm":[-0.1,0.5]}',
+        '{"aim_at_norm":[0.5,1.1]}',
+        '{"move_keys":"w"}',
+        '{"move_keys":null}',
+        '{"move_keys":[1]}',
+        '{"move_keys":[null]}',
+        '{"move_keys":[""]}',
+        '{"move_keys":[" "]}',
+        '{"move_keys":["notakey"]}',
+        '{"move_keys":["foo+bar"]}',
+        '{"move_keys":["win"]}',
+        '{"move_keys":["escape"]}',
+        '{"move_keys":["esc"]}',
+        '{"move_keys":["w","a","s","d","space"]}',
+        '{"on_stuck_keys":"space"}',
+        '{"on_stuck_keys":["space","w","a"]}',
+        '{"on_stuck_keys":["win"]}',
+        '{"on_stuck_keys":["escape"]}',
+        '{"click_button":"side"}',
+        '{"click_button":""}',
+        '{"click_button":null}',
+        '{"click_button":1}',
+        '{"hold_button":"side"}',
+        '{"hold_button":""}',
+        '{"hold_button":1}',
+        '{"hold_button":false}',
+        '{"type_text":5}',
+        '{"type_text":true}',
+        '{"type_text":["x"]}',
+        '{"yaw_rate_px":null}',
+        '{"yaw_rate_px":"10"}',
+        '{"yaw_rate_px":true}',
+        '{"pitch_rate_px":[10]}',
+        '{"turn_yaw_deg":1e999}',
+        '{"turn_pitch_deg":null}',
+        '{"stop_condition":"forever"}',
+        '{"stop_condition":null}',
+        '{"stop_condition":1}',
+        '{"stop_condition":""}',
+        '{"timeout_s":null}',
+        '{"timeout_s":"3"}',
+        '{"timeout_s":true}',
+        '{"timeout_s":0}',
+        '{"timeout_s":-1}',
+        '{"timeout_s":0.29}',
+        '{"timeout_s":12.1}',
+        '{"behavior":"track_approach"}',
+        '{"behavior":"track_approach","timeout_s":null}',
+        '{"behavior":"track_approach","timeout_s":0}',
+        '{"behavior":"track_approach","timeout_s":"2"}',
+        '{"behavior":"interact_hold","hold_button":"left"}',
+        '{"behavior":"interact_hold","timeout_s":1.0}',
+        '{"behavior":"interact_hold","hold_button":null,"timeout_s":1.0}',
+        '{"behavior":"interact_hold","hold_button":"left","timeout_s":null}',
+        '{"behavior":"action_chunk"}',
+        '{"behavior":"action_chunk","action_chunk":[]}',
+        '{"behavior":"action_chunk","action_chunk":null}',
+        '{"action_chunk":null}',
+        '{"action_chunk":{}}',
+        '{"action_chunk":["key"]}',
+        '{"action_chunk":[1]}',
+        '{"action_chunk":[null]}',
+        '{"action_chunk":[{}]}',
+        '{"action_chunk":[{"jump":1}]}',
+        '{"action_chunk":[{"key":"e","wait":0.1}]}',
+        '{"action_chunk":[{"key":"e","foo":1}]}',
+        '{"action_chunk":[{"move":[1,1],"sec":0.1}]}',
+        '{"action_chunk":[{"text":"x","sec":1}]}',
+        '{"action_chunk":[{"wait":0.1,"enter":true}]}',
+        '{"action_chunk":[{"key":"e","enter":true}]}',
+        '{"action_chunk":[{"key":"e","sec":0}]}',
+        '{"action_chunk":[{"key":"e","sec":-0.1}]}',
+        '{"action_chunk":[{"key":"e","sec":"0.1"}]}',
+        '{"action_chunk":[{"key":"e","sec":true}]}',
+        '{"action_chunk":[{"key":"e","sec":null}]}',
+        '{"action_chunk":[{"key":null}]}',
+        '{"action_chunk":[{"key":1}]}',
+        '{"action_chunk":[{"key":""}]}',
+        '{"action_chunk":[{"key":"win"}]}',
+        '{"action_chunk":[{"key":"esc"}]}',
+        '{"action_chunk":[{"key":"notakey"}]}',
+        '{"action_chunk":[{"hold":null}]}',
+        '{"action_chunk":[{"hold":""}]}',
+        '{"action_chunk":[{"hold":"escape"}]}',
+        '{"action_chunk":[{"hold":"w","sec":0}]}',
+        '{"action_chunk":[{"hold":"w","sec":"0.1"}]}',
+        '{"action_chunk":[{"hold":"w","sec":false}]}',
+        '{"action_chunk":[{"move":[1]}]}',
+        '{"action_chunk":[{"move":[1,2,3]}]}',
+        '{"action_chunk":[{"move":"1,2"}]}',
+        '{"action_chunk":[{"move":[1,"2"]}]}',
+        '{"action_chunk":[{"move":[true,1]}]}',
+        '{"action_chunk":[{"move":null}]}',
+        '{"action_chunk":[{"move":{}}]}',
+        '{"action_chunk":[{"move":[]}]}',
+        '{"action_chunk":[{"text":""}]}',
+        '{"action_chunk":[{"text":5}]}',
+        '{"action_chunk":[{"text":true}]}',
+        '{"action_chunk":[{"text":null}]}',
+        '{"action_chunk":[{"text":"x","enter":"yes"}]}',
+        '{"action_chunk":[{"text":"x","enter":1}]}',
+        '{"action_chunk":[{"text":"x","enter":null}]}',
+        '{"action_chunk":[{"wait":0}]}',
+        '{"action_chunk":[{"wait":-1}]}',
+        '{"action_chunk":[{"wait":"0.1"}]}',
+        '{"action_chunk":[{"wait":true}]}',
+        '{"action_chunk":[{"wait":null}]}',
+        json.dumps({"action_chunk": [{"wait": 0.1}] * 17}),
+    ]
+    for raw in invalid_inputs:
+        assert_invalid(raw)
+
+
 def test_full_three_loop_async_spine_and_live_steering() -> None:
     frame_idx = [0]
 
@@ -1030,6 +1309,7 @@ def main() -> None:
         test_template_tracker_motion_and_pid_aim,
         test_grounding_fusion_and_som_render,
         test_parse_policy_json,
+        test_strict_policy_json_contract,
         test_full_three_loop_async_spine_and_live_steering,
         test_win32input_contract_matches_motor_arbiter,
         test_tool_registry_live_control,

@@ -42,6 +42,17 @@ from core.spine.state import (
 from core.spine.tracker import CameraCalibrator, MotionSensor, PidAim, TemplateTracker, measure_visual_shift
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
+_FENCED_POLICY_RE = re.compile(
+    r"\A```(?:json)?[ \t]*(?:\r?\n)?(.*?)(?:\r?\n)?```\Z",
+    re.DOTALL | re.IGNORECASE,
+)
+_POLICY_MOUSE_BUTTONS = frozenset(("left", "right", "middle"))
+_POLICY_STOP_CONDITIONS = frozenset(("timeout", "target_gone", "mode_flip", "change_spike", "anchor_reached"))
+_POLICY_BEHAVIORS = frozenset(behavior.value for behavior in ServoBehavior)
+_POLICY_ACTION_KEYS = ("key", "hold", "move", "text", "wait")
+_POLICY_MAX_CHUNK_STEPS = 16
+_POLICY_TIMEOUT_MIN = 0.3
+_POLICY_TIMEOUT_MAX = 12.0
 _log = get_logger("spine")
 
 BRAIN_SYSTEM_PROMPT = (
@@ -126,97 +137,321 @@ class SpineReport:
     history: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        out[key] = value
+    return out
+
+
+def _reject_nonfinite_json_constant(token: str) -> None:
+    raise ValueError(f"non-finite JSON constant: {token}")
+
+
+def _parse_finite_json_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite JSON number: {token}")
+    return value
+
+
+def _extract_policy_object(text: str) -> dict[str, Any] | None:
+    """Accept exactly one complete JSON object, optionally wrapped in one ```json fence."""
+    if not text:
+        return None
+    if text.startswith("```") or text.endswith("```"):
+        match = _FENCED_POLICY_RE.fullmatch(text)
+        if match is None:
+            return None
+        payload = match.group(1).strip()
+    else:
+        payload = text
+    if not (payload.startswith("{") and payload.endswith("}")):
+        return None
+    decoder = json.JSONDecoder(
+        object_pairs_hook=_reject_duplicate_json_keys,
+        parse_float=_parse_finite_json_float,
+        parse_constant=_reject_nonfinite_json_constant,
+    )
+    try:
+        data, end = decoder.raw_decode(payload)
+    except (ValueError, RecursionError):
+        return None
+    if payload[end:].strip():
+        return None
+    if type(data) is not dict:
+        return None
+    return data
+
+
+def _policy_bool_field(data: dict[str, Any], name: str, default: bool = False) -> bool:
+    if name not in data:
+        return default
+    value = data[name]
+    if type(value) is not bool:
+        raise ValueError(f"{name} must be a boolean")
+    return value
+
+
+def _policy_number(value: Any, name: str) -> float:
+    if type(value) not in (int, float):
+        raise ValueError(f"{name} must be a number")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a finite number") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number")
+    return number
+
+
+def _policy_number_field(data: dict[str, Any], name: str, default: float = 0.0) -> float:
+    if name not in data:
+        return default
+    return _policy_number(data[name], name)
+
+
+def _policy_coord_list(value: Any, length: int, name: str, *, ordered_box: bool = False) -> tuple[float, ...]:
+    if type(value) is not list or len(value) != length:
+        raise ValueError(f"{name} must be a list of {length} numbers")
+    coords = tuple(_policy_number(item, name) for item in value)
+    if any(coord < 0.0 or coord > 1.0 for coord in coords):
+        raise ValueError(f"{name} coordinates must be in [0, 1]")
+    if ordered_box and not (coords[0] < coords[2] and coords[1] < coords[3]):
+        raise ValueError(f"{name} must satisfy x1 < x2 and y1 < y2")
+    return coords
+
+
+def _policy_key_name(value: Any, name: str) -> str:
+    if type(value) is not str:
+        raise ValueError(f"{name} must contain string key names")
+    from tools.input_hands import resolve_key
+
+    key = resolve_key(value)
+    if key is None:
+        raise ValueError(f"{name} contains an unknown key")
+    if key.name in ("win", "escape"):
+        raise ValueError(f"{name} contains a forbidden key")
+    return key.name
+
+
+def _policy_key_list(data: dict[str, Any], name: str, limit: int) -> tuple[str, ...]:
+    if name not in data:
+        return ()
+    value = data[name]
+    if type(value) is not list:
+        raise ValueError(f"{name} must be a list")
+    if len(value) > limit:
+        raise ValueError(f"{name} has too many keys")
+    return tuple(_policy_key_name(item, name) for item in value)
+
+
+def _policy_button(data: dict[str, Any], name: str, *, default: str | None, nullable: bool = False) -> str | None:
+    if name not in data:
+        return default
+    value = data[name]
+    if value is None and nullable:
+        return None
+    if type(value) is not str:
+        raise ValueError(f"{name} must be a mouse button string")
+    button = value.strip().lower()
+    if button not in _POLICY_MOUSE_BUTTONS:
+        raise ValueError(f"{name} must be left, right, or middle")
+    return button
+
+
+def _policy_optional_text(data: dict[str, Any], name: str) -> str | None:
+    if name not in data or data[name] is None:
+        return None
+    value = data[name]
+    if type(value) is not str:
+        raise ValueError(f"{name} must be a string or null")
+    stripped = value.strip()
+    return stripped or None
+
+
+def _validate_action_chunk_step(step: Any) -> None:
+    if type(step) is not dict or not step:
+        raise ValueError("action_chunk steps must be non-empty objects")
+    present = [name for name in _POLICY_ACTION_KEYS if name in step]
+    if len(present) != 1:
+        raise ValueError("action_chunk step must have exactly one action form")
+    form = present[0]
+    if form in ("key", "hold"):
+        if not set(step).issubset({form, "sec"}):
+            raise ValueError(f"action_chunk {form} step has unknown fields")
+        _policy_key_name(step[form], f"action_chunk.{form}")
+        if "sec" in step:
+            sec = _policy_number(step["sec"], f"action_chunk.{form}.sec")
+            if sec <= 0.0:
+                raise ValueError(f"action_chunk.{form}.sec must be positive")
+    elif form == "move":
+        if set(step) != {"move"}:
+            raise ValueError("action_chunk move step has unknown fields")
+        move = step["move"]
+        if type(move) is not list or len(move) != 2:
+            raise ValueError("action_chunk move must be [dx, dy]")
+        _policy_number(move[0], "action_chunk.move")
+        _policy_number(move[1], "action_chunk.move")
+    elif form == "text":
+        if not set(step).issubset({"text", "enter"}):
+            raise ValueError("action_chunk text step has unknown fields")
+        text = step["text"]
+        if type(text) is not str or not text:
+            raise ValueError("action_chunk text must be a non-empty string")
+        if "enter" in step and type(step["enter"]) is not bool:
+            raise ValueError("action_chunk.enter must be a boolean")
+    else:  # wait
+        if set(step) != {"wait"}:
+            raise ValueError("action_chunk wait step has unknown fields")
+        wait = _policy_number(step["wait"], "action_chunk.wait")
+        if wait <= 0.0:
+            raise ValueError("action_chunk.wait must be positive")
+
+
 def parse_policy_json(raw_text: str, *, policy_id: int, world_epoch: int, goal_text: str) -> tuple[PolicySpec | None, bool, str, str]:
-    """Parse Loop 2 JSON into `(PolicySpec | None, done, summary, thought)`."""
+    """Parse Loop 2 JSON into `(PolicySpec | None, done, summary, thought)`.
+
+    Accepts only one complete JSON object (or one complete fenced json block) and validates all
+    typed fields, coordinates, keys/buttons, action steps, and behavior-required operands.
+    """
     text = str(raw_text or "").strip()
-    m = _JSON_BLOCK_RE.search(text)
-    if not m:
-        return None, False, "", text[:180]
-    try:
-        data = json.loads(m.group(0))
-        if not isinstance(data, dict):
-            return None, False, "", text[:180]
-    except ValueError:
+
+    def invalid() -> tuple[PolicySpec | None, bool, str, str]:
         return None, False, "", text[:180]
 
-    thought = str(data.get("thought") or "")[:240]
-    done = bool(data.get("done"))
-    summary = str(data.get("summary") or "")[:300]
-    if done:
-        return None, True, summary or thought, thought
-
-    raw_beh = str(data.get("behavior") or "idle").strip().lower()
     try:
-        beh = ServoBehavior(raw_beh)
-    except ValueError:
-        beh = ServoBehavior.IDLE
+        data = _extract_policy_object(text)
+        if data is None:
+            return invalid()
 
-    bbox = None
-    raw_box = data.get("target_bbox_norm")
-    if isinstance(raw_box, (list, tuple)) and len(raw_box) == 4:
-        try:
-            b = [max(0.0, min(1.0, float(v))) for v in raw_box]
-            if b[2] > b[0] and b[3] > b[1]:
-                bbox = (b[0], b[1], b[2], b[3])
-        except (TypeError, ValueError):
+        if "thought" in data:
+            if type(data["thought"]) is not str:
+                raise ValueError("thought must be a string")
+            thought = data["thought"][:240]
+        else:
+            thought = ""
+        if "summary" in data:
+            if type(data["summary"]) is not str:
+                raise ValueError("summary must be a string")
+            summary = data["summary"][:300]
+        else:
+            summary = ""
+        done = _policy_bool_field(data, "done")
+
+        raw_behavior = data["behavior"] if "behavior" in data else "idle"
+        if type(raw_behavior) is not str:
+            raise ValueError("behavior must be a string")
+        behavior_name = raw_behavior.strip().lower()
+        if behavior_name not in _POLICY_BEHAVIORS:
+            raise ValueError("unknown behavior")
+        behavior = ServoBehavior(behavior_name)
+
+        if "target_bbox_norm" in data and data["target_bbox_norm"] is not None:
+            bbox = _policy_coord_list(data["target_bbox_norm"], 4, "target_bbox_norm", ordered_box=True)
+        else:
             bbox = None
-
-    move_keys = tuple(str(k).strip().lower() for k in (data.get("move_keys") or []) if str(k).strip())[:4]
-    stuck_keys = tuple(str(k).strip().lower() for k in (data.get("on_stuck_keys") or []) if str(k).strip())[:2]
-    chunk = tuple(s for s in (data.get("action_chunk") or []) if isinstance(s, dict))[:16]
-    hold_btn = str(data.get("hold_button") or "").strip().lower() or None
-    if hold_btn not in ("left", "right", "middle"):
-        hold_btn = None
-    click_btn = str(data.get("click_button") or "left").strip().lower()
-    if click_btn not in ("left", "right", "middle"):
-        click_btn = "left"
-
-    aim_norm = None
-    raw_aim = data.get("aim_at_norm")
-    if isinstance(raw_aim, (list, tuple)) and len(raw_aim) == 2:
-        try:
-            ax = max(0.0, min(1.0, float(raw_aim[0])))
-            ay = max(0.0, min(1.0, float(raw_aim[1])))
-            aim_norm = (ax, ay)
-        except (TypeError, ValueError):
+        if "aim_at_norm" in data and data["aim_at_norm"] is not None:
+            aim_norm = _policy_coord_list(data["aim_at_norm"], 2, "aim_at_norm")
+        else:
             aim_norm = None
 
-    try:
-        turn_yaw_deg = max(-135.0, min(135.0, float(data.get("turn_yaw_deg") or 0.0)))
-    except (TypeError, ValueError):
-        turn_yaw_deg = 0.0
-    try:
-        turn_pitch_deg = max(-60.0, min(60.0, float(data.get("turn_pitch_deg") or 0.0)))
-    except (TypeError, ValueError):
-        turn_pitch_deg = 0.0
+        move_keys = _policy_key_list(data, "move_keys", limit=4)
+        stuck_keys = _policy_key_list(data, "on_stuck_keys", limit=2)
 
-    policy = PolicySpec(
-        policy_id=policy_id,
-        world_epoch=world_epoch,
-        goal_text=goal_text,
-        behavior=beh,
-        target_anchor_id=str(data["target_anchor_id"]).strip() if data.get("target_anchor_id") is not None else None,
-        target_label=str(data["target_label"]).strip() if data.get("target_label") else None,
-        target_bbox_norm=bbox,
-        move_keys=move_keys,
-        hold_button=hold_btn,
-        click_button=click_btn,
-        double_click=bool(data.get("double_click")),
-        type_text=str(data["type_text"])[:300] if data.get("type_text") is not None else None,
-        press_enter=bool(data.get("press_enter")),
-        yaw_rate_px=max(-35.0, min(35.0, float(data.get("yaw_rate_px") or 0.0))),
-        pitch_rate_px=max(-25.0, min(25.0, float(data.get("pitch_rate_px") or 0.0))),
-        aim_at_norm=aim_norm,
-        turn_yaw_deg=turn_yaw_deg,
-        turn_pitch_deg=turn_pitch_deg,
-        done_after=bool(data.get("done_after")),
-        done_summary=summary or thought,
-        on_stuck_keys=stuck_keys,
-        action_chunk=chunk,
-        stop_condition=str(data.get("stop_condition") or "timeout").strip().lower(),
-        timeout_s=max(0.3, min(12.0, float(data.get("timeout_s") or 3.0))),
-    )
-    return policy, False, summary, thought
+        if "action_chunk" in data:
+            raw_chunk = data["action_chunk"]
+            if type(raw_chunk) is not list:
+                raise ValueError("action_chunk must be a list")
+            if len(raw_chunk) > _POLICY_MAX_CHUNK_STEPS:
+                raise ValueError("action_chunk has too many steps")
+            for step in raw_chunk:
+                _validate_action_chunk_step(step)
+            chunk = tuple(raw_chunk)
+        else:
+            chunk = ()
+
+        hold_button = _policy_button(data, "hold_button", default=None, nullable=True)
+        click_button = _policy_button(data, "click_button", default="left")
+        assert click_button is not None
+
+        double_click = _policy_bool_field(data, "double_click")
+        press_enter = _policy_bool_field(data, "press_enter")
+        done_after = _policy_bool_field(data, "done_after")
+
+        if "type_text" in data and data["type_text"] is not None:
+            if type(data["type_text"]) is not str:
+                raise ValueError("type_text must be a string or null")
+            type_text: str | None = data["type_text"][:300]
+        else:
+            type_text = None
+
+        target_anchor_id = _policy_optional_text(data, "target_anchor_id")
+        target_label = _policy_optional_text(data, "target_label")
+
+        yaw_rate_px = max(-35.0, min(35.0, _policy_number_field(data, "yaw_rate_px")))
+        pitch_rate_px = max(-25.0, min(25.0, _policy_number_field(data, "pitch_rate_px")))
+        turn_yaw_deg = max(-135.0, min(135.0, _policy_number_field(data, "turn_yaw_deg")))
+        turn_pitch_deg = max(-60.0, min(60.0, _policy_number_field(data, "turn_pitch_deg")))
+
+        if "stop_condition" in data:
+            raw_stop = data["stop_condition"]
+            if type(raw_stop) is not str:
+                raise ValueError("stop_condition must be a string")
+            stop_condition = raw_stop.strip().lower()
+            if stop_condition not in _POLICY_STOP_CONDITIONS:
+                raise ValueError("unknown stop_condition")
+        else:
+            stop_condition = "timeout"
+
+        if "timeout_s" in data:
+            timeout_s = _policy_number(data["timeout_s"], "timeout_s")
+            if timeout_s < _POLICY_TIMEOUT_MIN or timeout_s > _POLICY_TIMEOUT_MAX:
+                raise ValueError("timeout_s is out of range")
+        else:
+            timeout_s = 3.0
+
+        if done:
+            return None, True, summary or thought, thought
+
+        if behavior is ServoBehavior.INTERACT_HOLD and hold_button is None:
+            return invalid()
+        if behavior in (ServoBehavior.TRACK_AND_APPROACH, ServoBehavior.INTERACT_HOLD) and "timeout_s" not in data:
+            return invalid()
+        if behavior is ServoBehavior.ACTION_CHUNK and not chunk:
+            return invalid()
+
+        policy = PolicySpec(
+            policy_id=policy_id,
+            world_epoch=world_epoch,
+            goal_text=goal_text,
+            behavior=behavior,
+            target_anchor_id=target_anchor_id,
+            target_label=target_label,
+            target_bbox_norm=bbox,
+            move_keys=move_keys,
+            hold_button=hold_button,
+            click_button=click_button,
+            double_click=double_click,
+            type_text=type_text,
+            press_enter=press_enter,
+            yaw_rate_px=yaw_rate_px,
+            pitch_rate_px=pitch_rate_px,
+            aim_at_norm=aim_norm,
+            turn_yaw_deg=turn_yaw_deg,
+            turn_pitch_deg=turn_pitch_deg,
+            done_after=done_after,
+            done_summary=summary or thought,
+            on_stuck_keys=stuck_keys,
+            action_chunk=chunk,
+            stop_condition=stop_condition,
+            timeout_s=timeout_s,
+        )
+        return policy, False, summary, thought
+    except (ValueError, TypeError, OverflowError):
+        return invalid()
 
 
 def parse_memory_json(raw_text: str) -> dict[str, str] | None:
