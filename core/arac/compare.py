@@ -3,7 +3,6 @@ from contextlib import nullcontext
 from urllib.parse import urlsplit
 
 from core.arac.kayit import Arac
-from core.turn.voice_draft import may_dispatch
 
 
 def _valid(url):
@@ -19,6 +18,7 @@ def _valid(url):
 
 
 def _compare(args, b):
+    from core.turn.voice_draft import may_dispatch
     from tools import browser
 
     urls = args.get("urls")

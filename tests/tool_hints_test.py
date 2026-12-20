@@ -213,7 +213,12 @@ def test_tool_policy_is_hint_only():
     a = T.advice("masaüstündeki rapor.txt dosyasını sil")
     assert a["rule"] == "delete_file" and "prefetch" not in a
     h = T.hint_block(a)
-    assert h.startswith("[ARAÇ İPUCU]") and "delete_file" in h and "tüm araçlar açık" in h
+    assert h.startswith("[ARAÇ İPUCU]") and "delete_file" in h and "tüm araçlar açık" not in h
+    plan = {"hint": "`missing`", "tools": {"missing", "active", "blocked"}}
+    defs = [{"function": {"name": name}} for name in ("active", "blocked")]
+    live = T.hint_block(plan, defs, {"blocked"})
+    assert "Önerilen araçlar: active." in live and "deneme: missing." in live and "blocked" not in live
+    assert len(defs) == 2 and len(plan["tools"]) == 3
     extra = sorted(set(a["tools"]) - T.ALWAYS)
     assert h.index(extra[0]) < h.index(extra[-1]) or len(extra) == 1   # sorted: deterministic text
     assert T.hint_block(None) == "" and T.hint_block({"rule": "", "tools": None, "hint": ""}) == ""

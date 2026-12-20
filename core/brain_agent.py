@@ -376,7 +376,7 @@ class AgentLoopMixin:
         on_approval = _tool_guard.approval_channel(on_approval, cancel_event)
         try:
             from core import tool_policy
-            _hint = tool_policy.hint_block(tool_policy.advice(task_prompt))   # a late hint only, never a filter
+            _hint = tool_policy.hint_block(tool_policy.advice(task_prompt), bg_tools, _BG_ZINCIR_ARACLARI)
         except Exception:
             _hint = ""
         sys_prompt = (   # static prefix (cached); time and hint go after the task (dynamic block)

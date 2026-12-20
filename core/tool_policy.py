@@ -172,14 +172,23 @@ def advice(message: str) -> dict | None:
     }
 
 
-def hint_block(plan: dict | None) -> str:
+def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
     """Geç ipucu mesajı (dinamik blok, önbellekli önekten sonra): anlaşılan istek / kural notu + önerilen araçlar
-    (çekirdek dışı, sıralı). Araç listesi bundan etkilenmez: tüm araçlar açık."""
+    (çekirdek dışı, sıralı). Yalnız önerileri daraltır, sunulan şemalara dokunmaz."""
     if not plan:
         return ""
     hint = str(plan.get("hint") or "").strip()
-    extra = sorted(set(plan.get("tools") or ()) - ALWAYS)
+    extra = set(plan.get("tools") or ()) - ALWAYS
+    extra.difference_update(excluded)
+    if definitions is not None:
+        available = {(d.get("function") or {}).get("name") for d in definitions}
+        available.difference_update(excluded)
+        extra.intersection_update(available)
+        missing = sorted(set(re.findall(r"`([a-z][a-z_0-9]*)`", hint)) - available)
+        if missing:
+            hint += " Bu turda sunulmuyor, deneme: " + ", ".join(missing) + "."
     if extra:
-        hint = (f"{hint} " if hint else "") + ("Önerilen araçlar: " + ", ".join(extra)
-                                               + " (tüm araçlar açık; gerekirse başkasını kullan).")
+        hint = (f"{hint} " if hint else "") + "Önerilen araçlar: " + ", ".join(sorted(extra)) + "."
+    if hint:
+        hint += " Yalnız bu turda sunulan araçları kullan. Yeterli ve güncel kanıtı tekrar okuma."
     return f"[ARAÇ İPUCU] {hint}" if hint else ""
