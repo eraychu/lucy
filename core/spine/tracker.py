@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import re
 import time
@@ -21,6 +22,9 @@ from core.jarvis_log import swallowed as _swallowed
 
 _WORK_W, _WORK_H = 320, 180
 _FLOW_W, _FLOW_H = 128, 72
+_FLOW_MASK = np.ones((_FLOW_H, _FLOW_W), dtype=bool)
+_FLOW_MASK[int(_FLOW_H * 0.78):, :] = False  # Exclude bottom 22% HUD/hotbar strip
+_FLOW_MASK[int(_FLOW_H * 0.55):, int(_FLOW_W * 0.65):] = False  # Exclude bottom-right hand/item corner
 
 
 @dataclass(frozen=True)
@@ -178,7 +182,7 @@ class MotionSensor:
             pyr_scale=0.5, levels=2, winsize=9, iterations=2, poly_n=5, poly_sigma=1.1, flags=0,
         )
         mag = np.hypot(flow[..., 0], flow[..., 1])
-        flow_mag = float(mag.mean())
+        flow_mag = float(mag[_FLOW_MASK].mean())
 
         sudden = diff_frac >= self.sudden_diff_thresh or (red_edge - self._prev_red) >= 0.18
         self._prev_gray = gray
@@ -344,18 +348,28 @@ class CameraCalibrator:
     def has_good_texture(self, bgr: np.ndarray) -> bool:
         return _crop_has_texture(_center_gray_crop(bgr))
 
+    def vfov_deg(self) -> float:
+        half_hfov = math.radians(self.HFOV_DEG * 0.5)
+        return math.degrees(2.0 * math.atan(math.tan(half_hfov) / self.aspect))
+
     def norm_to_px(self, dx_norm: float, dy_norm: float) -> tuple[float, float]:
-        return float(dx_norm) * self.px_per_screen_x, float(dy_norm) * self.px_per_screen_y
+        half_hfov = math.radians(self.HFOV_DEG * 0.5)
+        half_vfov = math.radians(self.vfov_deg() * 0.5)
+        dyaw_deg = math.degrees(math.atan(2.0 * float(dx_norm) * math.tan(half_hfov)))
+        dpitch_deg = -math.degrees(math.atan(2.0 * float(dy_norm) * math.tan(half_vfov)))
+        return self.deg_to_px(dyaw_deg, dpitch_deg)
 
     def deg_to_px(self, dyaw_deg: float, dpitch_deg: float) -> tuple[float, float]:
+        # Standard 3D sign: +yaw = right (dx_px > 0), +pitch = UP (dy_px < 0), -pitch = DOWN (dy_px > 0)
         px_per_deg_x = self.px_per_screen_x / self.HFOV_DEG
-        px_per_deg_y = self.px_per_screen_y / (self.HFOV_DEG / self.aspect)
-        return float(dyaw_deg) * px_per_deg_x, float(dpitch_deg) * px_per_deg_y
+        px_per_deg_y = self.px_per_screen_y / max(1e-3, self.vfov_deg())
+        return float(dyaw_deg) * px_per_deg_x, -float(dpitch_deg) * px_per_deg_y
 
     def px_to_deg(self, dx_px: float, dy_px: float) -> tuple[float, float]:
+        # Standard 3D sign: dx_px > 0 => +yaw (right), dy_px < 0 => +pitch (UP), dy_px > 0 => -pitch (DOWN)
         px_per_deg_x = max(1e-3, self.px_per_screen_x / self.HFOV_DEG)
-        px_per_deg_y = max(1e-3, self.px_per_screen_y / (self.HFOV_DEG / self.aspect))
-        return float(dx_px) / px_per_deg_x, float(dy_px) / px_per_deg_y
+        px_per_deg_y = max(1e-3, self.px_per_screen_y / max(1e-3, self.vfov_deg()))
+        return float(dx_px) / px_per_deg_x, -float(dy_px) / px_per_deg_y
 
     def accept_probe(self, before_bgr: np.ndarray, after_bgr: np.ndarray, probe_dx_px: float = 60.0) -> bool:
         norm_sx, _norm_sy, resp = measure_visual_shift(before_bgr, after_bgr)

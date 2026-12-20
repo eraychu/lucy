@@ -248,7 +248,7 @@ def test_full_three_loop_async_spine_and_live_steering() -> None:
     )
 
     def steer_later() -> None:
-        time.sleep(0.45)
+        time.sleep(0.75)
         spine.update_goal("yeni hedef")
 
     threading.Thread(target=steer_later, daemon=True).start()
@@ -762,6 +762,230 @@ def test_bring_front_default_and_failure() -> None:
     mock_focus2.assert_not_called()
 
 
+def test_3d_track_approach_no_pid_or_template_drift() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        cal = CameraCalibrator("no_pid_3d", store_path=Path(td) / "calib.json")
+        idx = [0]
+
+        def drifting_grab() -> FramePacket:
+            idx[0] += 1
+            img = np.full((180, 320, 3), 40, dtype=np.uint8)
+            cy = min(155, 80 + idx[0] * 2)
+            cv2.rectangle(img, (148, cy - 12), (172, cy + 12), (20, 200, 240), -1)
+            return FramePacket(frame_id=idx[0], ts=time.monotonic(), bgr=img, rect=(0, 0, 320, 180), backend="synthetic")
+
+        io = _FakeIO()
+        motor = MotorArbiter(42, backend=io, query=_FakeQuery(fg=42), dry_run=False)
+        calls = [0]
+
+        def brain_walk(_text: str, _b64: str) -> tuple[str, float, str]:
+            calls[0] += 1
+            if calls[0] == 1:
+                return json.dumps({
+                    "thought": "walk straight to centered target",
+                    "behavior": "track_approach",
+                    "target_bbox_norm": [0.45, 0.45, 0.55, 0.55],
+                    "move_keys": ["w"],
+                    "on_stuck_keys": ["space"],
+                    "timeout_s": 0.4,
+                }), 0.0, "fake"
+            return json.dumps({"thought": "done", "done": True, "summary": "ok"}), 0.0, "fake"
+
+        spine = LiveSpine(
+            42,
+            "no pid drift test",
+            cfg=SpineConfig(target_fps=60, brain_heartbeat_s=0.6, max_duration_s=3.0, enable_gpu_grounding=False),
+            stream=WindowStream(42, target_fps=60, synthetic_grab=drifting_grab),
+            motor=motor,
+            grounder=LocalGrounder(enabled=False),
+            brain_call=brain_walk,
+            mode_detector=lambda _r: ControlMode.CAMERA_3D,
+            calibrator=cal,
+        )
+        spine._probed_3d = True
+        rep = spine.run_until_done()
+        assert rep.done, rep
+        rel_events = [e for e in io.events if e[0] == "rel"]
+        assert not rel_events, f"3D track_approach must not continuously pull camera: {rel_events}"
+        assert abs(spine._est_pitch_deg) < 1.0, f"pitch drifted: {spine._est_pitch_deg}"
+
+
+def test_pitch_sign_convention_and_compass_labels() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        cal = CameraCalibrator("pitch_sign", store_path=Path(td) / "calib.json")
+        _dx_up, dy_up = cal.deg_to_px(0.0, 20.0)
+        _dx_dn, dy_dn = cal.deg_to_px(0.0, -20.0)
+        assert dy_up < 0 and dy_dn > 0, (dy_up, dy_dn)
+        ry, rp = cal.px_to_deg(*cal.deg_to_px(30.0, -25.0))
+        assert abs(ry - 30.0) < 1e-4 and abs(rp - (-25.0)) < 1e-4, (ry, rp)
+
+        idx = [0]
+
+        def static_grab() -> FramePacket:
+            idx[0] += 1
+            img = np.full((180, 320, 3), 50, dtype=np.uint8)
+            return FramePacket(frame_id=idx[0], ts=time.monotonic(), bgr=img, rect=(0, 0, 320, 180), backend="synthetic")
+
+        io = _FakeIO()
+        motor = MotorArbiter(42, backend=io, query=_FakeQuery(fg=42), dry_run=False)
+        prompts: list[str] = []
+        stage = [0]
+
+        def brain_seq(user_text: str, _b64: str) -> tuple[str, float, str]:
+            prompts.append(user_text)
+            if "Δpitch=-" in user_text and stage[0] == 1:
+                stage[0] = 2
+                return json.dumps({"thought": "look up", "behavior": "explore_scan", "turn_pitch_deg": 45.0}), 0.0, "fake"
+            if "Δpitch=+" in user_text and stage[0] == 2:
+                return json.dumps({"thought": "done", "done": True, "summary": "ok"}), 0.0, "fake"
+            if stage[0] == 0:
+                stage[0] = 1
+                return json.dumps({"thought": "look down", "behavior": "explore_scan", "turn_pitch_deg": -25.0}), 0.0, "fake"
+            return json.dumps({"thought": "wait", "behavior": "idle", "timeout_s": 0.3}), 0.0, "fake"
+
+        spine = LiveSpine(
+            42,
+            "pitch label test",
+            cfg=SpineConfig(target_fps=60, brain_heartbeat_s=0.35, max_duration_s=4.5, enable_gpu_grounding=False),
+            stream=WindowStream(42, target_fps=60, synthetic_grab=static_grab),
+            motor=motor,
+            grounder=LocalGrounder(enabled=False),
+            brain_call=brain_seq,
+            mode_detector=lambda _r: ControlMode.CAMERA_3D,
+            calibrator=cal,
+        )
+        rep = spine.run_until_done()
+        assert rep.done and len(prompts) >= 3, (rep, len(prompts))
+        assert any("(UFUK)" in p for p in prompts), prompts
+        assert any("(AŞAĞI/YER)" in p and "Δpitch=-" in p for p in prompts), prompts
+        assert any("(YUKARI)" in p and "Δpitch=+" in p for p in prompts), prompts
+
+
+def test_rectilinear_norm_to_px_projection() -> None:
+    import math
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        cal = CameraCalibrator("rect_proj", aspect=16.0 / 9.0, store_path=Path(td) / "calib.json")
+        edge_dx, edge_dy = cal.norm_to_px(0.5, 0.0)
+        assert abs(edge_dx - 0.5 * cal.px_per_screen_x) < 1e-3 and abs(edge_dy) < 1e-3, (edge_dx, edge_dy)
+
+        dx_norm, dy_norm = 0.2, -0.25
+        got_dx, got_dy = cal.norm_to_px(dx_norm, dy_norm)
+        half_hfov = math.radians(cal.HFOV_DEG * 0.5)
+        half_vfov = math.radians(cal.vfov_deg() * 0.5)
+        exp_yaw = math.degrees(math.atan(2.0 * dx_norm * math.tan(half_hfov)))
+        exp_pitch = -math.degrees(math.atan(2.0 * dy_norm * math.tan(half_vfov)))
+        exp_dx, exp_dy = cal.deg_to_px(exp_yaw, exp_pitch)
+        assert abs(got_dx - exp_dx) < 1e-3 and abs(got_dy - exp_dy) < 1e-3, ((got_dx, got_dy), (exp_dx, exp_dy))
+        assert got_dx > 0 and got_dy < 0, (got_dx, got_dy)
+        # Rectilinear projection must differ from naive linear scaling off-center (non-edge)
+        assert abs(got_dx - dx_norm * cal.px_per_screen_x) > 5.0, (got_dx, dx_norm * cal.px_per_screen_x)
+
+
+def test_3d_stuck_arrived_or_blocked_and_interact_early_exit() -> None:
+    # 1. MotionSensor excludes bottom-right hand/HUD corner
+    ms = MotionSensor()
+    f0 = np.full((180, 320, 3), 40, dtype=np.uint8)
+    ms.update(f0)
+    f1 = f0.copy()
+    # Bottom-right hand area (in 128x72: y>=39, x>=83 -> in 320x180: y>=105, x>=215)
+    cv2.rectangle(f1, (240, 120), (305, 170), (240, 240, 240), -1)
+    rd = ms.update(f1)
+    assert rd.flow_mag < 0.05, f"hand/HUD motion leaked into flow_mag: {rd.flow_mag}"
+
+    # 2. TRACK_AND_APPROACH without on_stuck_keys stops on ARRIVED_OR_BLOCKED without pressing space
+    idx = [0]
+
+    def static_grab() -> FramePacket:
+        idx[0] += 1
+        img = np.full((180, 320, 3), 60, dtype=np.uint8)
+        return FramePacket(frame_id=idx[0], ts=time.monotonic(), bgr=img, rect=(0, 0, 320, 180), backend="synthetic")
+
+    io = _FakeIO()
+    prompts: list[str] = []
+    sent_walk = [False]
+
+    def brain_stuck(user_text: str, _b64: str) -> tuple[str, float, str]:
+        prompts.append(user_text)
+        if not sent_walk[0] and "MOD: camera_3d" in user_text:
+            sent_walk[0] = True
+            return json.dumps({
+                "thought": "walk forward",
+                "behavior": "track_approach",
+                "move_keys": ["w"],
+                "on_stuck_keys": [],
+                "timeout_s": 3.0,
+            }), 0.0, "fake"
+        if not sent_walk[0]:
+            return json.dumps({"thought": "wait 3d", "behavior": "idle", "timeout_s": 0.3}), 0.0, "fake"
+        if "ARRIVED_OR_BLOCKED" in user_text:
+            return json.dumps({"thought": "done", "done": True, "summary": "ok"}), 0.0, "fake"
+        return json.dumps({"thought": "waiting", "behavior": "idle", "timeout_s": 0.3}), 0.0, "fake"
+
+    t0 = time.monotonic()
+    spine = LiveSpine(
+        42,
+        "stuck test",
+        cfg=SpineConfig(target_fps=40, brain_heartbeat_s=4.0, max_duration_s=4.0, enable_gpu_grounding=False),
+        stream=WindowStream(42, target_fps=40, synthetic_grab=static_grab),
+        motor=MotorArbiter(42, backend=io, query=_FakeQuery(fg=42), dry_run=False),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain_stuck,
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+    )
+    rep = spine.run_until_done()
+    dt_stuck = time.monotonic() - t0
+    assert rep.done and dt_stuck < 1.8, (rep, dt_stuck)
+    assert any("ARRIVED_OR_BLOCKED" in p for p in prompts[1:]), prompts
+    space_events = [e for e in io.events if e[0] == "key" and e[1] == 0x20]
+    assert not space_events, f"must never auto-press space: {space_events}"
+
+    # 3. INTERACT_HOLD keeps space released and exits early around 1.1s on zero center ROI change
+    io2 = _FakeIO()
+    prompts2: list[str] = []
+    sent_mine = [False]
+
+    def brain_interact(user_text: str, _b64: str) -> tuple[str, float, str]:
+        prompts2.append(user_text)
+        if not sent_mine[0] and "MOD: camera_3d" in user_text:
+            sent_mine[0] = True
+            return json.dumps({
+                "thought": "mine block",
+                "behavior": "interact_hold",
+                "hold_button": "left",
+                "move_keys": ["space"],
+                "timeout_s": 4.5,
+            }), 0.0, "fake"
+        if not sent_mine[0]:
+            return json.dumps({"thought": "wait 3d", "behavior": "idle", "timeout_s": 0.3}), 0.0, "fake"
+        if "INTERACT_NO_EFFECT" in user_text or "etkileşim menzil dışında" in user_text:
+            return json.dumps({"thought": "done", "done": True, "summary": "ok"}), 0.0, "fake"
+        return json.dumps({"thought": "waiting", "behavior": "idle", "timeout_s": 0.3}), 0.0, "fake"
+
+    t1 = time.monotonic()
+    spine2 = LiveSpine(
+        42,
+        "interact early exit test",
+        cfg=SpineConfig(target_fps=40, brain_heartbeat_s=5.0, max_duration_s=5.0, enable_gpu_grounding=False),
+        stream=WindowStream(42, target_fps=40, synthetic_grab=static_grab),
+        motor=MotorArbiter(42, backend=io2, query=_FakeQuery(fg=42), dry_run=False),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain_interact,
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+    )
+    rep2 = spine2.run_until_done()
+    dt_int = time.monotonic() - t1
+    assert rep2.done and dt_int < 2.6, (rep2, dt_int)
+    space_events2 = [e for e in io2.events if e[0] == "key" and e[1] == 0x20]
+    assert not space_events2, f"INTERACT_HOLD must force space released: {space_events2}"
+    assert any("UYARI:" in p and "etkileşim menzil dışında veya etkisiz" in p for p in prompts2[1:]), prompts2
+
+
 def main() -> None:
     tests = [
         test_epoch_preemption_rejects_stale_policy,
@@ -782,6 +1006,10 @@ def main() -> None:
         test_one_shot_aim_fixed_angle_explore_and_pitch_clamp,
         test_compass_memory_and_ineffective_action_warning,
         test_bring_front_default_and_failure,
+        test_3d_track_approach_no_pid_or_template_drift,
+        test_pitch_sign_convention_and_compass_labels,
+        test_rectilinear_norm_to_px_projection,
+        test_3d_stuck_arrived_or_blocked_and_interact_early_exit,
     ]
     for fn in tests:
         fn()

@@ -58,10 +58,13 @@ BRAIN_SYSTEM_PROMPT = (
     "hedefin koordinatını doğrudan gözünle cetvelden oku.\n"
     "- Tek-atış nişan için `behavior`: \"aim_at\" ve `aim_at_norm`: [x, y] (0.0-1.0) kullan — kalibre dönüp durur.\n"
     "- Hedefe dönüp yürümek için `behavior`: \"track_approach\" (`aim_at_norm`: [x, y] veya `target_bbox_norm`/`target_label`, "
-    "`move_keys`: [\"w\"] veya [\"w\",\"shift\"], opsiyonel `on_stuck_keys`: [\"space\"]).\n"
+    "`move_keys`: [\"w\"] veya [\"w\",\"shift\"], opsiyonel `on_stuck_keys`: [\"space\"]). "
+    "3B'de kısa kontrollü yürüyüş yap (`timeout_s`: 1.0–1.5; dar hedefe yaklaşırken uzun kör yürüyüş yapma).\n"
     "- Bir bloğa/nesneye basılı tutarak etkileşmek (kırmak/toplamak/kullanmak) için `behavior`: \"interact_hold\" "
-    "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 3.5-6.0; nişangah zaten hedefteyse `target_bbox_norm`: null bırak).\n"
-    "- Etrafı taramak için sabit açılı `behavior`: \"explore_scan\" (`turn_yaw_deg`: ör. 45 veya -60, opsiyonel `turn_pitch_deg`: -30..30) "
+    "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 3.5-6.0; nişangah zaten hedefteyse `target_bbox_norm`: null bırak). "
+    "Bir blok kırıldığında/nesne düştüğünde yerden toplamak için kısa ileri adım (`track_approach`, `move_keys`: [\"w\"], `timeout_s`: 0.7, `aim_at_norm`: null) at.\n"
+    "- Etrafı taramak için sabit açılı `behavior`: \"explore_scan\" (`turn_yaw_deg`: + sağ, - sol, ör. 45 veya -60; "
+    "opsiyonel `turn_pitch_deg`: + yukarı, - aşağı, -30..30) "
     "kullan; dönüp durur, net kare alırsın.\n"
     "- Kısa sıralı tuş/fare dizisi için `behavior`: \"action_chunk\" (`action_chunk`: [{\"key\":\"e\"}, {\"wait\":0.3}, {\"move\":[120,0]}]).\n"
     "- Kompakt `memory` alanını doldur ki sonraki tura taşınsın: `{\"subgoals\":\"ilerleme\", \"spatial\":\"pusula/yön notu\", \"lesson\":\"kısa ders\"}`.\n"
@@ -317,6 +320,7 @@ class LiveSpine:
         self._chunk_running_id: int = 0
         self._stuck_since: float = 0.0
         self._last_stuck_tap: float = 0.0
+        self._brain_hold_until: float = 0.0
         self._probed_3d: bool = False
         self._aspect_set: bool = False
         self._est_yaw_deg: float = 0.0
@@ -484,17 +488,52 @@ class LiveSpine:
         small = cv2.resize(bgr, (128, 72), interpolation=cv2.INTER_AREA)
         return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
 
+    @staticmethod
+    def _center_roi_gray(bgr: np.ndarray, size: int = 48) -> np.ndarray:
+        img = cv2.resize(bgr, (640, 360), interpolation=cv2.INTER_AREA) if bgr.shape[0] > 360 else bgr
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+        h, w = gray.shape[:2]
+        half = size // 2
+        cy, cx = h // 2, w // 2
+        y1, y2 = max(0, cy - half), min(h, cy + half)
+        x1, x2 = max(0, cx - half), min(w, cx + half)
+        return gray[y1:y2, x1:x2]
+
+    @staticmethod
+    def _pitch_dir_label(pitch_deg: float) -> str:
+        if pitch_deg <= -10.0:
+            return "(AŞAĞI/YER)"
+        if pitch_deg >= 10.0:
+            return "(YUKARI)"
+        return "(UFUK)"
+
     def _begin_policy_track(self, pol: PolicySpec, pkt: FramePacket) -> None:
         self._policy_track = {
             "policy_id": pol.policy_id,
             "behavior": pol.behavior.value,
             "start_gray": self._small_gray(pkt.bgr),
+            "start_center_roi": self._center_roi_gray(pkt.bgr),
+            "max_center_diff": 0.0,
             "max_diff": 0.0,
             "flow_sum": 0.0,
             "ticks": 0,
             "had_move": bool(pol.move_keys),
             "had_hold": bool(pol.hold_button),
         }
+
+    def _update_interact_center_diff(self, bgr: np.ndarray) -> float:
+        tr = self._policy_track
+        if tr is None:
+            return 0.0
+        start_roi = tr.get("start_center_roi")
+        if start_roi is None or start_roi.size == 0:
+            return 0.0
+        cur_roi = self._center_roi_gray(bgr)
+        if cur_roi.shape != start_roi.shape:
+            return float(tr.get("max_center_diff", 0.0))
+        cdiff = float((cv2.absdiff(cur_roi, start_roi) > 18).mean())
+        tr["max_center_diff"] = max(float(tr.get("max_center_diff", 0.0)), cdiff)
+        return float(tr["max_center_diff"])
 
     def _record_policy_track(self, motion) -> None:
         tr = self._policy_track
@@ -627,19 +666,21 @@ class LiveSpine:
                     pol_status = "done"
                     self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
                 else:
-                    pol_status, aim_err, tr_conf, tr_lost = self._exec_policy_tick(pol, pkt, motion)
-                    if pol_status == "done":
-                        end_pkt = self.stream.latest() or pkt
-                        self._finalize_policy_outcome(pol, end_pkt.bgr, pol_elapsed)
+                    pol_status, aim_err, tr_conf, tr_lost = self._exec_policy_tick(pol, pkt, motion, pol_elapsed)
+                    if pol_status in ("done", "arrived_or_blocked", "early_stop"):
+                        if pol_status != "early_stop":
+                            end_pkt = self.stream.latest() or pkt
+                            self._finalize_policy_outcome(pol, end_pkt.bgr, pol_elapsed)
                         self.motor.release_all()
                         self.state.active_policy = None
                         self.state.active_anchor = None
-                        if pol.done_after and not tr_lost and not self._stop.is_set():
+                        if pol_status == "done" and pol.done_after and not tr_lost and not self._stop.is_set():
                             self._done = True
                             self._summary = pol.done_summary or pol.goal_text or "Hedef tamamlandı."
                             self.stop("done")
                             break
-                        self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
+                        if pol_status == "done":
+                            self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
             else:
                 self.motor.set_held_keys(())
                 self.motor.set_held_buttons(())
@@ -690,7 +731,13 @@ class LiveSpine:
             return self.state.active_anchor.bbox_norm
         return pol.target_bbox_norm
 
-    def _exec_policy_tick(self, pol: PolicySpec, pkt: FramePacket, motion) -> tuple[str, tuple[float, float], float, bool]:
+    def _exec_policy_tick(
+        self,
+        pol: PolicySpec,
+        pkt: FramePacket,
+        motion,
+        pol_elapsed: float = 0.0,
+    ) -> tuple[str, tuple[float, float], float, bool]:
         beh = pol.behavior
         mode = self.state.control_mode
         if beh == ServoBehavior.IDLE:
@@ -738,7 +785,7 @@ class LiveSpine:
                     yaw_deg, pitch_deg = pol.turn_yaw_deg, pol.turn_pitch_deg
                 elif pol.yaw_rate_px or pol.pitch_rate_px:
                     yaw_deg = max(-75.0, min(75.0, pol.yaw_rate_px * 2.5))
-                    pitch_deg = max(-30.0, min(30.0, pol.pitch_rate_px * 1.5))
+                    pitch_deg = max(-30.0, min(30.0, -pol.pitch_rate_px * 1.5))
                 elif not pol.move_keys:
                     yaw_deg, pitch_deg = 45.0, 0.0
                 else:
@@ -750,7 +797,8 @@ class LiveSpine:
                 return "done", (0.0, 0.0), 1.0, False
             self.motor.set_held_keys(pol.move_keys)
             self.motor.set_held_buttons(())
-            self._check_stuck(pol, motion)
+            if self._check_stuck(pol, motion) == "arrived_or_blocked":
+                return "arrived_or_blocked", (0.0, 0.0), 0.0, False
             return "active", (0.0, 0.0), 0.0, False
 
         if beh == ServoBehavior.ACTION_CHUNK:
@@ -793,18 +841,58 @@ class LiveSpine:
                 self.motor.release_all()
             return "done", (0.0, 0.0), 1.0, False
 
-        # Optional one-shot calibrated aim before holding move/button keys
-        if (
-            pol.aim_at_norm is not None
-            and pol.policy_id not in self._turned_policy_ids
-            and mode == ControlMode.CAMERA_3D
-        ):
-            self._turned_policy_ids.add(pol.policy_id)
-            ax, ay = pol.aim_at_norm
-            dx_px, dy_px = self._calibrator.norm_to_px(ax - 0.5, ay - 0.5)
-            self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=True)
+        # CAMERA_3D: never run 2D TemplateTracker + PidAim continuous camera pull during walking/interacting.
+        # Perform at most one calibrated _smooth_turn on the first tick, then keep the camera steady.
+        if mode == ControlMode.CAMERA_3D and beh in (ServoBehavior.INTERACT_HOLD, ServoBehavior.TRACK_AND_APPROACH):
+            if pol.policy_id not in self._turned_policy_ids:
+                self._turned_policy_ids.add(pol.policy_id)
+                aim_xy = pol.aim_at_norm
+                if aim_xy is None and (pol.target_bbox_norm is not None or pol.target_anchor_id or pol.target_label):
+                    bbox = self._resolve_target_bbox(pol)
+                    if bbox is not None:
+                        aim_xy = (0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
+                if aim_xy is not None:
+                    dx_px, dy_px = self._calibrator.norm_to_px(aim_xy[0] - 0.5, aim_xy[1] - 0.5)
+                    self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=True)
+                    post_pkt = self.stream.latest() or pkt
+                    if self._policy_track is not None and self._policy_track["policy_id"] == pol.policy_id:
+                        self._policy_track["start_gray"] = self._small_gray(post_pkt.bgr)
+                        self._policy_track["start_center_roi"] = self._center_roi_gray(post_pkt.bgr)
+                        self._policy_track["max_center_diff"] = 0.0
 
-        # INTERACT_HOLD or aim-only TRACK_AND_APPROACH without an explicit target keeps the crosshair steady
+            if beh == ServoBehavior.INTERACT_HOLD:
+                # Always keep space released during INTERACT_HOLD
+                keys = tuple(k for k in pol.move_keys if k != "space")
+                self.motor.set_held_keys(keys)
+                self.motor.set_held_buttons([pol.hold_button] if pol.hold_button else ())
+                if motion is not None:
+                    max_cdiff = self._update_interact_center_diff(pkt.bgr)
+                    if pol_elapsed >= 1.1 and max_cdiff < 0.025:
+                        self.motor.release_all()
+                        self._ineffective_streak += 1
+                        self._last_action_outcome = (
+                            "UYARI: interact_hold etkileşim menzil dışında veya etkisiz — "
+                            "hedefe 1 adım daha yaklaş veya yeniden nişan al"
+                        )
+                        self._policy_track = None
+                        self.state.emit_interrupt(
+                            "INTERACT_NO_EFFECT",
+                            {"center_diff": round(max_cdiff, 4), "elapsed_s": round(pol_elapsed, 2)},
+                        )
+                        return "early_stop", (0.0, 0.0), 1.0, False
+                if motion is not None and pol.stop_condition == "change_spike" and motion.diff_frac >= 0.20:
+                    return "done", (0.0, 0.0), 1.0, False
+                return "active", (0.0, 0.0), 1.0, False
+
+            self.motor.set_held_keys(pol.move_keys)
+            self.motor.set_held_buttons(())
+            if motion is not None and pol.stop_condition == "change_spike" and motion.diff_frac >= 0.20:
+                return "done", (0.0, 0.0), 1.0, False
+            if self._check_stuck(pol, motion) == "arrived_or_blocked":
+                return "arrived_or_blocked", (0.0, 0.0), 1.0, False
+            return "active", (0.0, 0.0), 1.0, False
+
+        # Non-3D: INTERACT_HOLD or aim-only TRACK_AND_APPROACH without an explicit target keeps steady
         if (
             beh in (ServoBehavior.INTERACT_HOLD, ServoBehavior.TRACK_AND_APPROACH)
             and pol.target_bbox_norm is None
@@ -862,23 +950,58 @@ class LiveSpine:
         self._check_stuck(pol, motion)
         return "active", aim_err, conf, lost
 
-    def _check_stuck(self, pol: PolicySpec, motion) -> None:
+    def _check_stuck(self, pol: PolicySpec, motion) -> str | None:
         if not pol.move_keys or motion is None:
             self._stuck_since = 0.0
-            return
+            return None
         now = time.monotonic()
         if motion.flow_mag < 0.25:
             if not self._stuck_since:
                 self._stuck_since = now
-            elif now - self._stuck_since >= 0.85:
+                return None
+            stuck_dur = now - self._stuck_since
+            if self.state.control_mode == ControlMode.CAMERA_3D:
+                if stuck_dur < 0.45:
+                    return None
+                if not pol.on_stuck_keys:
+                    # Never blind-jump in 3D: stop walking and wake Loop 2 immediately.
+                    self._stuck_since = 0.0
+                    self.motor.release_all()
+                    self.state.emit_interrupt(
+                        "ARRIVED_OR_BLOCKED",
+                        {"flow_mag": round(motion.flow_mag, 3), "stuck_s": round(stuck_dur, 2)},
+                    )
+                    return "arrived_or_blocked"
+                if now - self._last_stuck_tap >= 0.9:
+                    self._last_stuck_tap = now
+                    for k in pol.on_stuck_keys:
+                        self.motor.tap_key(k, 0.06)
+                    # Wait >= 0.45s for landing settle before sending a frame to Loop 2.
+                    settle_end = time.monotonic() + 0.45
+                    self._brain_hold_until = settle_end
+                    while time.monotonic() < settle_end and not self._stop.is_set():
+                        if self.motor.check_safety():
+                            break
+                        self._stop.wait(min(0.02, max(0.0, settle_end - time.monotonic())))
+                    self.state.emit_interrupt(
+                        "STUCK_MOTION",
+                        {"flow_mag": round(motion.flow_mag, 3), "stuck_s": round(stuck_dur, 2)},
+                    )
+                    self._stuck_since = time.monotonic()
+                return None
+            if stuck_dur >= 0.85:
                 if pol.on_stuck_keys and now - self._last_stuck_tap >= 0.9:
                     self._last_stuck_tap = now
                     for k in pol.on_stuck_keys:
                         self.motor.tap_key(k, 0.06)
-                self.state.emit_interrupt("STUCK_MOTION", {"flow_mag": round(motion.flow_mag, 3), "stuck_s": round(now - self._stuck_since, 2)})
+                self.state.emit_interrupt(
+                    "STUCK_MOTION",
+                    {"flow_mag": round(motion.flow_mag, 3), "stuck_s": round(stuck_dur, 2)},
+                )
                 self._stuck_since = now  # re-arm
         else:
             self._stuck_since = 0.0
+        return None
 
     # ------------------------------------------------------------------ Loop 1 (2-5 Hz Local GPU Grounding)
     def _loop1(self) -> None:
@@ -929,8 +1052,9 @@ class LiveSpine:
                             else:
                                 match = cands[0]
                             self.state.active_anchor = match
-                            with self._tracker_lock:
-                                self._tracker.seed(pkt.bgr, match.bbox_norm, epoch=req_ep, ts=pkt.ts)
+                            if mode != ControlMode.CAMERA_3D:
+                                with self._tracker_lock:
+                                    self._tracker.seed(pkt.bgr, match.bbox_norm, epoch=req_ep, ts=pkt.ts)
                     self._loop1_ready.set()
                 except (OSError, RuntimeError, ValueError, TypeError):
                     _swallowed()
@@ -950,6 +1074,11 @@ class LiveSpine:
                 break
             if self.cfg.max_usd > 0 and self._cost_usd >= self.cfg.max_usd:
                 self.stop(f"budget_cap_${self._cost_usd:.4f}")
+                break
+
+            while self._brain_hold_until > time.monotonic() and not self._stop.is_set():
+                self._stop.wait(min(0.05, max(0.0, self._brain_hold_until - time.monotonic())))
+            if self._stop.is_set():
                 break
 
             pkt = self.stream.latest()
@@ -982,8 +1111,8 @@ class LiveSpine:
                 f"HEDEF: {self.state.goal_text}\n"
                 f"MOD: {tel.control_mode.value} | EKRAN: {jw}x{jh} | FPS: {tel.fps} | "
                 f"SON OLAY: {intr.reason if intr else 'start'} {intr.metrics if intr else {}}\n"
-                f"PUSULA: yaw={tel.est_yaw_deg:+.1f}° pitch={tel.est_pitch_deg:+.1f}° "
-                f"(kalib={tel.px_per_screen_x:.0f}/{tel.px_per_screen_y:.0f} px/ekran)\n"
+                f"PUSULA: Δyaw={tel.est_yaw_deg:+.1f}° Δpitch={tel.est_pitch_deg:+.1f}° {self._pitch_dir_label(tel.est_pitch_deg)} "
+                f"(oturum göreli, kalib={tel.px_per_screen_x:.0f}/{tel.px_per_screen_y:.0f} px/ekran)\n"
                 f"ÇALIŞMA BELLEĞİ: {mem_line}\n"
                 f"SON EYLEM SONUCU: {outcome_line}\n"
                 f"TELEMETRİ: flow={tel.flow_mag} diff={tel.diff_frac} red_edge={tel.red_edge_frac} "

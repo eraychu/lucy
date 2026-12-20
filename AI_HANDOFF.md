@@ -1,8 +1,22 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-20 (3-gear desktop speed, 3D HUD ruler + online calib, working memory, real Lucy Exam 1 + Exam 2 live results).
+> Last updated: 2026-12-20 (`core/spine` 3D control fixes + daytime live Minecraft 1.21.11 exam `drive-20261220-080105`).
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
+
+## `core/spine` 3D Control Root-Cause Fixes & Daytime Live Minecraft Exam (2026-12-20)
+- **5 surgical ADR-073 fixes (`core/spine/tracker.py`, `core/spine/controller.py`, `tests/live_spine_test.py`):**
+  1. Disabled 2D `TemplateTracker + PidAim` continuous camera pull in `CAMERA_3D` for `TRACK_AND_APPROACH` and `INTERACT_HOLD` (also skipped `_loop1` tracker re-seeding in 3D); one-shot calibrated `_smooth_turn` only, then camera held steady.
+  2. Switched to standard 3D pitch sign (**`+pitch` = UP / sky, `dy_px < 0`; `-pitch` = DOWN / ground, `dy_px > 0`**) in `deg_to_px`, `px_to_deg`, and legacy `EXPLORE_SCAN` `pitch_rate_px`; added explicit Turkish direction label to `PUSULA:` (`(AŞAĞI/YER)` / `(YUKARI)` / `(UFUK)`, session-relative) and `turn_pitch_deg: + yukarı, - aşağı` to `BRAIN_SYSTEM_PROMPT`.
+  3. Replaced linear `CameraCalibrator.norm_to_px` with rectilinear `atan` projection using `vfov_deg()` and added short controlled walk guidance (`timeout_s: 1.0–1.5`) to `BRAIN_SYSTEM_PROMPT`.
+  4. Added bottom-22% HUD + bottom-right hand/item mask (`_FLOW_MASK`) in `MotionSensor`; stopped blind-jumping on 3D `stuck_s >= 0.45s` when `on_stuck_keys` is empty (emits `ARRIVED_OR_BLOCKED`), added `0.45s` landing settle before Loop 2 frames when `on_stuck_keys` is set; forced `space` released in `INTERACT_HOLD` and added `1.1s` center `48x48` ROI early-exit guard (`center_diff < 0.025` → warning + `INTERACT_NO_EFFECT`).
+  5. Added 4 regression tests in `tests/live_spine_test.py`.
+- **Offline gate:** `tests/live_spine_test.py` **22/22 PASS**, `tools/lint.py` **`LINT GEÇTİ`**, `tests/run_all.py -j 4` → **`PASS 420 | FAIL 0 | TIMEOUT 0 | SKIP 1 | toplam 421`** (0 flakes).
+- **Live Exam — Real Open Lucy (`lucy_drive.py start --dev`, `LUCY_DEV_PAID=1`) + Daytime Minecraft 1.21.11 (`0x115092E`, `drive-20261220-080105`):**
+  - **Before:** Daytime (`1000`), Survival, **empty hotbar**, pause menu open (`Oyuna Dön`), oak tree visible left-of-center (`mc_before.png`).
+  - **Camera & safety (PASS):** Step 1 clicked `'Oyuna Dön'` in `cursor` mode and switched cleanly to `camera_3d`. Camera **never dove into ground or sky** (`pitch` stayed within **`-18.5° .. +22.5°`**, vs `+85°` previously); horizon level in `mc_after.png`, Lucy standing right beside/in the oak tree leaves. **24 `[spine]` calls, 0 Bedrock failover on `spine`** (all served by `deploy:deepseek-ai/deepseek-v4.1-flash-1214`, **`$0.00803`** spine cost; note Lucy's outer chat/vision turn still used Bedrock Sonnet). All 8 keys (`LMB/RMB/W/A/S/D/SHIFT/SPACE`) verified **`False`** at exit.
+  - **Wood & calibration result (PARTIAL / HONEST):** Hotbar slot 1 ended with **1 oak sapling, 0 wood logs** (`mc_after.png`). `spine_calib.json` was **NOT written** (neither slot nor repo; stayed on default `650/366 px/ekran`).
+  - **Exact next root cause found from live log:** At `650 px/screen_x`, a `-12.5°` (`~90 px`) turn moved the distant tree only `~0.01–0.03` screen across steps 15–19 (and `-38.7°` on step 4 barely moved the close trunk from `x=0.10` to `x=0.13`), indicating real `px_per_screen_x` on Eray's Minecraft sensitivity is likely `~1800–3000+` (exceeding or hitting the `MAX_PX_X=2500` clamp / probe `norm_sx < 0.02` filter). Next slice: inspect why `update_from_turn`/`measure_visual_shift` didn't persist `spine_calib.json`, raise/adapt `MAX_PX_X` (and larger probe step), and add `[calib]` logging so online EMA locks immediately.
 
 ## 3-Gear Desktop Speed, 3D HUD/Calibration, Working Memory & Real Lucy Live Exams (2026-12-20)
 - **5 packages built & offline-verified (`core/model_policy.py`, `core/llm_gateway.py`, `core/arac/ekran.py`, `core/understanding/capabilities.py`, `core/spine/*`, `core/arac/spine.py`):**
