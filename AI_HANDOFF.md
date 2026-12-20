@@ -1,8 +1,22 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-20 (foreground steering and review).
+> Last updated: 2026-12-20 (real-time visual play, mid-game tactic resume, and browser comparison).
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
+
+## Real-time visual play & daily comparison (2026-12-20)
+- **Visual control & Boing (`3ef6ca4` + follow-up):** Added optional `visual_play` (`core/arac/visual.py`, `core/turn/visual_control.py`, `tools/boing_surface.py`) backed by isolated `boing-gym==0.1.0` / Gymnasium 1.4.0 in `%LOCALAPPDATA%\Lucy\boing-env` (no OS keyboard/mouse input, no hidden state reads). The model chooses the policy (`closing`, `departing`, optional `behind` fallback, `seconds`) and local code tracks ball/paddle from RGB pixels at ~60 Hz (`AxisControl`), with focus-loss/Esc/window-close stop (`surface_closed` event, line-buffered stdin) and `scope_memo` single-match guard.
+- **Mid-game tactic change (same match resume):** On instruction revision (`not may_dispatch()` without cancel), `visual_play` suspends the live subprocess and pending frame in turn-scoped `memo["paused"]` (protected by `_PAUSED_LOCK`, `core/brain.py` `finally` + `atexit` guaranteed cleanup). When the model calls `visual_play` again with updated rules, the same match resumes from the exact score and remaining time.
+- **Measured game evidence (Deploy 1214 only, isolated):**
+  - Visible Boing window (seed `880110114`, 45 s request): **2–0 interim score** (10 points ends a match), 2,700 frames / 45.64 s (~59.2 FPS), 4 model calls, total turn 55.046 s, ~$0.003257 (~$0.21–$0.26/hr extrapolated; 1 hr not measured). Output now clearly separates timer expiry (interim score) from match completion.
+  - Mid-game tactic change (`run_text_mode`, headless Boing, 15 s): `popen_count=1`, paused at frame 70 (~4.4 s) on live revision, resumed same match with model-updated `closing={'target': 'orb', 'offset': -40, 'lead': 2}` to 900 frames (18.86 s, 0–0 interim), `active_paused=0`, 6 calls, $0.004981.
+  - Mid-game chat (`"Bugün keyfin nasıl?"`) answered live and continued the match; `run_voice_mode` synthetic Turkish `"dur"` WAV halted new game actions immediately on speech onset (186 actions sent, 0 after onset; cancel decision at 27.47 s). Physical mic, Qt, and general Minecraft/desktop game control remain unverified.
+- **Daily computer use & tool hints (`5d60164` + follow-up):** `browser_compare` (`core/arac/compare.py`) gathers 2–4 managed pages in one interruptible tool call (Opera GX preference preserved; isolated headless Chromium in tests). `core/tool_policy.py::hint_block` now scopes hints to actually offered, non-excluded tools.
+  - Synthetic two-offer comparison with mid-task criterion switch (delivery → warranty): 20.92 s, 9 calls, $0.004176, verified disk output (`Ada 10 / Ege 4`).
+  - Real installed package metadata check (NumPy 2.5.4 / Pillow 13.0.0 vs Python 3.10): 16.03 s, 7 calls, $0.004165, verified on disk.
+  - `run_voice_mode` synthetic Turkish revision WAV updated criteria (18 → 24 vs 6 months) with single verified write in 42.67 s.
+- **Verification & hygiene:** AI Studio (`gemini-4-neon`) audited `visual.py`, `visual_control.py`, `boing_surface.py`, and `tool_policy.py`; all 6 high/medium concurrency, cleanup, and framing findings were fixed and covered in `tests/visual_actions_test.py`. Clean offline gate (`py -3.12 tests/run_all.py -j 4`, Deploy env cleared): **418 pass, 1 fail (`proc_handles_test` known parallel load flake → 52/52 passed standalone, effective 419/419), 0 timeout, 1 live skip (`pet_visual_test`)**; `py -3.12 tools/lint.py` passed. Temporary worktrees `visual-read20` and `visual-voice20` removed; user edits preserved; no push.
+- **Next:** Generalize visual grounding + bounded control beyond Boing (per-window WGC capture + general desktop/game ROI control) and verify physical mic + Qt live steering.
 
 ## Foreground steering (2026-12-20)
 - Normal hybrid console (`run_text_mode`, full understanding, Deploy only). The worker now shares SpeechHold from detected speech onset or dequeued text through classification. An addressed addition revises pending proposals. Cancel blocks new dispatch, without rolling back work already dispatched. Invalid speech releases the hold. Review and recovery see consumed addressed additions newest first, excluding approval answers, status chat and ambiguous speech. No change to run_voice_mode or Opera GX preferences.
