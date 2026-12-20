@@ -231,6 +231,12 @@ def run_text_mode(jarvis):
     threading.Thread(target=console_reader, daemon=True).start()
 
     def execute_hybrid_task(prompt_text, anlam_box, plan=None):
+        from core.turn.voice_draft import SpeechHold
+
+        # The console worker already uses voice_mode. Share the same dispatch
+        # barrier without starting a speculative draft or changing run_voice_mode.
+        hold = SpeechHold()
+        anlam_box["voice_hold"] = hold
         task_status = {"text": "Hazırlanıyorum"}
         task_done = threading.Event()
         cancel_event = threading.Event()
@@ -306,58 +312,68 @@ def run_text_mode(jarvis):
                 if not mic_active[0]:
                     time.sleep(0.04)
                 continue
-            # Tur 7: araya giren söz sesli yolla AYNI anlaşılır (eskiden yazılı modda dur/bekle/devam kelime kapısı).
-            # Tur 8 N5: konsol çıkış işareti (EOF/Ctrl+C, "exit") anlamadan geçmez; "programı kapat" anlamdan → kapan.
-            if _console_exit(src, said):
-                box_i, act = {"anlam": None, "running": _turn_running(t)}, "kapan"
-            else:
-                box_i, act = _understand_interruption(said, prompt_text, task_status["text"], pause_event.is_set(),
-                                                      worker=t)
-            if act == "hizli":
-                from core.understanding.turn import quick_done, repeat_only, run_quick
-                # CT1: hızlı yoldan yapılamadı → söz ek olur (süren iş ölmez, söz kaybolmaz); an empty result is not "done"
-                if repeat_only(box_i["anlam"]):   # a bare "tekrarla" is the loop's reflex (`run_quick` skips it): her last line again, the job goes on
-                    prev = jarvis.last_reply()
-                    if prev:
-                        print(f"\nLUCY (TEKRAR) > {prev}")
-                        send_chat("assistant", prev, tur="tekrar")
-                    act = "surdur"
+            # Freeze new proposals while the meaning is unresolved. Already
+            # dispatched work may finish. Release before generating a chat reply.
+            hold.begin()
+            try:
+                # Tur 7: araya giren söz sesli yolla AYNI anlaşılır (eskiden yazılı modda dur/bekle/devam kelime kapısı).
+                # Tur 8 N5: konsol çıkış işareti (EOF/Ctrl+C, "exit") anlamadan geçmez; "programı kapat" anlamdan → kapan.
+                if _console_exit(src, said):
+                    box_i, act = {"anlam": None, "running": _turn_running(t)}, "kapan"
                 else:
-                    act = "surdur" if quick_done(run_quick(box_i["anlam"])) else "ekle"
-            if act == "kapan":   # iş durur (defterde durduruldu), sonra program kapanır
-                _stop_task(cancel_event, box_i, neden=f"Eray programı kapattı: «{said}»")
-                pause_event.clear()
-                exit_req[0] = True
-                break
-            # CT1 B5 (ADR-049): yeni hedef eski işi iptal etmez — sesli yolla aynı yardımcı (`_add_to_turn`).
-            ek = _add_to_turn(said, prompt_text, box_i, t, anlam_box) if act == "ekle" else None
-            if ek and ek[0] == "ek":
-                if ek[1:] not in ek_keys:
-                    ek_keys.append(ek[1:])
-                print(f"\n[LUCY] Süren işe eklendi: {said}")
-                continue
-            if ek or act in ("durdur", "yeni_istek"):
-                _stop_task(cancel_event, box_i, neden=f"Eray durdurdu: «{said}»" if act == "durdur"
-                           else f"Eray'ın araya giren yeni isteği: «{said}»")
-                pause_event.clear()
-                if act == "durdur":
-                    _after_stop(box_i["anlam"], said, None)
-                elif ek and ek[0] == "birlesik":
-                    carried.clear()   # birleşik söz yeniden anlaşılır
-                    next_msg[0] = ek[1]
-                    print("\n[LUCY] Ek isteğin bu isteğe katıldı; ikisini birlikte ele alıyorum.")
-                else:
-                    carried.update(text=said, box=box_i)   # yeni tur bu anlamı kullanır (yeniden anlaşılmaz)
-                    next_msg[0] = said
-                    print("\n[LUCY] Mevcut iş bırakıldı, yeni isteğine geçiyorum.")
-                break
-            if act == "duraklat":
-                pause_event.set()
-                print("\n[LUCY] Görev duraklatıldı. Devam etmek için 'devam' yaz/söyle.")
-            elif act == "devam":
-                pause_event.clear()
-                print("\n[LUCY] Göreve devam ediliyor.")
-            elif act == "durum" and not _interruption_change_reply(box_i["anlam"], said, None, box_i["applied"]):
+                    box_i, act = _understand_interruption(said, prompt_text, task_status["text"], pause_event.is_set(),
+                                                          worker=t)
+                if act == "hizli":
+                    from core.understanding.turn import quick_done, repeat_only, run_quick
+                    # CT1: hızlı yoldan yapılamadı → söz ek olur (süren iş ölmez, söz kaybolmaz); an empty result is not "done"
+                    if repeat_only(box_i["anlam"]):   # a bare "tekrarla" is the loop's reflex (`run_quick` skips it): her last line again, the job goes on
+                        prev = jarvis.last_reply()
+                        if prev:
+                            print(f"\nLUCY (TEKRAR) > {prev}")
+                            send_chat("assistant", prev, tur="tekrar")
+                        act = "surdur"
+                    else:
+                        act = "surdur" if quick_done(run_quick(box_i["anlam"])) else "ekle"
+                if act == "kapan":   # iş durur (defterde durduruldu), sonra program kapanır
+                    _stop_task(cancel_event, box_i, neden=f"Eray programı kapattı: «{said}»")
+                    pause_event.clear()
+                    exit_req[0] = True
+                    break
+                # CT1 B5 (ADR-049): yeni hedef eski işi iptal etmez — sesli yolla aynı yardımcı (`_add_to_turn`).
+                ek = _add_to_turn(said, prompt_text, box_i, t, anlam_box) if act == "ekle" else None
+                if ek and ek[0] == "ek":
+                    hold.revise()
+                    if ek[1:] not in ek_keys:
+                        ek_keys.append(ek[1:])
+                    print(f"\n[LUCY] Süren işe eklendi: {said}")
+                    continue
+                if ek or act in ("durdur", "yeni_istek"):
+                    _stop_task(cancel_event, box_i, neden=f"Eray durdurdu: «{said}»" if act == "durdur"
+                               else f"Eray'ın araya giren yeni isteği: «{said}»")
+                    pause_event.clear()
+                    if act == "durdur":
+                        _after_stop(box_i["anlam"], said, None)
+                    elif ek and ek[0] == "birlesik":
+                        carried.clear()   # birleşik söz yeniden anlaşılır
+                        next_msg[0] = ek[1]
+                        print("\n[LUCY] Ek isteğin bu isteğe katıldı; ikisini birlikte ele alıyorum.")
+                    else:
+                        carried.update(text=said, box=box_i)   # yeni tur bu anlamı kullanır (yeniden anlaşılmaz)
+                        next_msg[0] = said
+                        print("\n[LUCY] Mevcut iş bırakıldı, yeni isteğine geçiyorum.")
+                    break
+                if act == "duraklat":
+                    pause_event.set()
+                    print("\n[LUCY] Görev duraklatıldı. Devam etmek için 'devam' yaz/söyle.")
+                elif act == "devam":
+                    pause_event.clear()
+                    print("\n[LUCY] Göreve devam ediliyor.")
+            except BaseException:
+                cancel_event.set()
+                raise
+            finally:
+                hold.release()
+            if act == "durum" and not _interruption_change_reply(box_i["anlam"], said, None, box_i["applied"]):
                 live_text = jarvis.quick_status_reply(said, task_status["text"], anlam_box=box_i)   # his own box: his holds in the line are his only if the words were hers
                 told.append({"key": _tell_job(box_i, said, live_text),   # the running job must know what he said and what she said
                              "text": said, "aloud": bool((live_text or "").strip()), "box": box_i})

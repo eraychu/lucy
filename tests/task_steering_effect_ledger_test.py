@@ -7,6 +7,11 @@ Two offline scenarios with the same synthetic Turkish transcript / mocked model 
 An independent test-owned JSONL ledger records every mocked OS-boundary entry/return. The observer on the real
 `effect_verify.note_skipped` records the cancellation-to-future-dispatch suppression point; no timing threshold is
 asserted, only monotonic ordering, and observed milliseconds are reported.
+
+Both scenarios also inspect the worker's real `anlam_box["voice_hold"]` (the `SpeechHold` kept in the box passed to
+`Jarvis.ask`): inside `_understand_interruption`, before the act is classified, a separate waiter thread blocks on
+`SpeechHold.wait` while `_clear` is unset, and after the interruption is handled the hold is released (the waiter
+returns, before the live chat reply in the chat scenario).
 """
 import builtins
 import importlib.util
@@ -89,6 +94,7 @@ def _run(kind):
     from core import brain as B
     from core.mind import commitments as C, pending as P
     from core.turn import addenda as AD, effect_verify as EV, interruption as I, lane as L
+    from core.turn.voice_draft import SpeechHold
     from mind import dialog_loop as D
 
     L._TURN.state = None
@@ -115,6 +121,8 @@ def _run(kind):
 
     def status_reply(said, status, anlam_box=None):
         live.append(said)
+        h = (cap.get("worker_anlam_box") or {}).get("voice_hold")
+        cap["hold_clear_at_status_reply"] = bool(h is not None and h._clear.is_set())
         chat_handled.set()
         return "İki dosyayı da okuyorum, iş sürüyor."
 
@@ -152,6 +160,7 @@ def _run(kind):
     def ask(msg, *a, **k):
         cap.setdefault("cancel", k.get("cancel_event") or threading.Event())
         cap.setdefault("worker", threading.current_thread())
+        cap.setdefault("worker_anlam_box", k.get("anlam_box"))
         try:
             return B.Jarvis.ask(j, msg, *a, **k)
         finally:
@@ -162,16 +171,47 @@ def _run(kind):
 
     j.ask = ask
     cap["worker_done"], cap["ready_for_exit"] = threading.Event(), threading.Event()
+    cap["hold_blocked_during_understanding"] = []
+    cap["hold_wait_blocked_during_understanding"] = []
+
+    def worker_hold():
+        return (cap.get("worker_anlam_box") or {}).get("voice_hold")
+
     heard, skipped = [], []
     orig_skip = EV.note_skipped
 
     def skip_obs(name, args, reason):
-        if reason == "cancel":
+        if reason in ("cancel", "stale"):
             skipped.append({"t": time.perf_counter(), "name": name, "args": args, "reason": reason})
         return orig_skip(name, args, reason)
 
     def start_und(text, hints=None, running=None):
         heard.append(text)
+        if text != TASK:
+            # Runs inside _understand_interruption, before decide_interruption classifies the act:
+            # prove the real worker box's SpeechHold blocks a speculative draft waiter right now.
+            h = worker_hold()
+            cap["hold_present"] = h is not None
+            cap["hold_is_speech_hold"] = isinstance(h, SpeechHold) if h is not None else False
+            if h is not None:
+                cap["hold_blocked_during_understanding"].append(not h._clear.is_set())
+                done, entered = threading.Event(), threading.Event()
+                cap["hold_wait_done"], cap["hold_wait_entered"] = done, entered
+
+                def _hold_waiter():
+                    entered.set()
+                    cap["hold_wait_result"] = h.wait(cap.get("cancel"))
+                    done.set()
+
+                wt = threading.Thread(target=_hold_waiter, daemon=True)
+                cap["hold_waiter"] = wt
+                wt.start()
+                entered.wait(2)
+                cap["hold_wait_blocked_during_understanding"].append(
+                    not done.is_set() and not h._clear.is_set())
+            else:
+                cap["hold_blocked_during_understanding"].append(False)
+                cap["hold_wait_blocked_during_understanding"].append(False)
         if text == TASK:
             anlam = M.A(hedefler=[M.H("dosya", "oku", "birinci.txt"), M.H("dosya", "oku", "ikinci.txt")])
         elif text == CHAT:
@@ -301,12 +341,19 @@ def _run(kind):
         watcher_thread.join(5)
         if "worker" in cap:
             cap["worker"].join(5)
+        if cap.get("hold_waiter") is not None:
+            cap["hold_wait_done"].wait(2)
+            cap["hold_waiter"].join(2)
     check("feeder_error" not in cap, f"senaryo akışı tamamlandı: {cap.get('feeder_error')}")
     rows = [json.loads(x) for x in ledger_path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    h_end = (cap.get("worker_anlam_box") or {}).get("voice_hold")
     return {"cap": cap, "heard": heard, "skipped": skipped, "rows": rows, "calls": len(model_calls),
             "items": list(C._ITEMS), "out": "".join(tee.text), "live": live, "effect_file": str(ledger_path),
             "gate_release": gate_release_at[0], "first_done": first_done.is_set(),
-            "second_dispatched": second_dispatched.is_set()}
+            "second_dispatched": second_dispatched.is_set(),
+            "hold_clear_at_end": bool(h_end is not None and h_end._clear.is_set()),
+            "hold_waiter_done": bool(cap.get("hold_wait_done") and cap["hold_wait_done"].is_set()),
+            "hold_wait_result": cap.get("hold_wait_result")}
 
 
 def main():
@@ -322,6 +369,13 @@ def main():
     check(chat["first_done"] and chat["second_dispatched"] and len(chat["live"]) == 1,
           "sohbet: ilk çağrı tamamlandı, ikinci dağıtıldı, canlı durum bir kez verildi")
     check(chat["calls"] == 2 and not chat["skipped"], "sohbet: iki model turu, iptal atlaması yok")
+    check(chat["cap"].get("hold_present") and chat["cap"].get("hold_is_speech_hold")
+          and chat["cap"]["hold_blocked_during_understanding"] == [True]
+          and chat["cap"]["hold_wait_blocked_during_understanding"] == [True],
+          "sohbet: _understand_interruption sırasında (sınıflandırmadan önce) işçinin gerçek voice_hold'u bloke")
+    check(chat["cap"].get("hold_clear_at_status_reply") and chat["hold_clear_at_end"]
+          and chat["hold_waiter_done"] and chat["hold_wait_result"] is True,
+          "sohbet: voice_hold canlı durum cevabından önce ve sonunda serbest bırakıldı")
     check("LUCY (CANLI DURUM) > İki dosyayı da okuyorum, iş sürüyor." in chat["out"]
           and "İkisi de hazır." in chat["out"] and "Görev durduruldu" not in chat["out"],
           "sohbet: canlı durum ve nihai cevap basıldı, durdurma bildirimi yok")
@@ -343,6 +397,13 @@ def main():
           "iptal: gerçek effect_verify iptal atlaması ikinci okuma için kaydedildi")
     check("Görev durduruldu." in cancel["out"] and "İkisi de hazır." not in cancel["out"],
           "iptal: durdurma bildirimi var, nihai cevap basılmadı")
+    check(cancel["cap"].get("hold_present") and cancel["cap"].get("hold_is_speech_hold")
+          and cancel["cap"]["hold_blocked_during_understanding"] == [True]
+          and cancel["cap"]["hold_wait_blocked_during_understanding"] == [True],
+          "iptal: _understand_interruption sırasında (sınıflandırmadan önce) işçinin gerçek voice_hold'u bloke")
+    check(cancel["hold_clear_at_end"] and cancel["hold_waiter_done"]
+          and cancel["hold_wait_result"] is False,
+          "iptal: voice_hold iş durunca serbest kaldı, bekleyen taslak false döndü")
     t_sup = cancel["skipped"][0]["t"]
     t_cancel, t_gate, t_done = cancel["cap"]["t_cancel"], cancel["gate_release"], cancel["cap"]["t_worker_done"]
     check(t_cancel <= t_gate <= t_sup <= t_done, "iptal: zaman çizgisi monotonik")
@@ -350,7 +411,7 @@ def main():
     print(f"[ledger] {cancel['effect_file']} entries={len(cancel['rows'])} "
           f"chat_entries={len(chat['rows'])}")
     print(f"[timing] cancel->future-dispatch suppression: {ms(t_cancel, t_sup)} ms "
-          f"(test cancel_event wake -> real note_skipped('cancel') before call #2 dispatch); "
+          f"(test cancel_event wake -> real note_skipped('{cancel['skipped'][0]['reason']}') before call #2 dispatch); "
           f"gate-release->suppression: {ms(t_gate, t_sup)} ms; "
           f"cancel->worker-done: {ms(t_cancel, t_done)} ms; gate-release->worker-done: {ms(t_gate, t_done)} ms")
     print(f"task_steering_effect_ledger_test: {PASS} checks OK")
