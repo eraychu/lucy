@@ -1,5 +1,16 @@
 # AI_HANDOFF — the board
 
+## 2026-12-20 12.19 · `core/spine` v2.1 (`575ed20`) Canlı 2 Basamaklı Minecraft Sınavı
+- **Ortam:** `drive-20261220-121257`, Minecraft 1.21.11 tek oyunculu (`0x8310A8`), `play.enabled=False`, **Deploy DeepSeek 1214 ONLY** (`bedrock/claude lines: 0`).
+- **Ölçülen büyük iyileşmeler (v2 → v2.1):**
+  - **Kural 1 (`0` paralel `live` çağrısı) kanıtlandı:** `parallel live calls during spine: 0` (v2'de 9 çağrı / 28.82 sn idi).
+  - **Bulut hızı (~%30 iyileşme):** `first_ms` medyan **`3058 → 2157 ms`** (min `1351 ms`), `full_ms` medyan **`3377 → 2545 ms`**, `prep_ms` medyan **`10.9 → 4.8 ms`**.
+  - **Dikey bakış & `SpatialMemory` çözüldü:** `pitch` aralığı **`-27.1° .. +65.0°`**. Ağacın alt ve üst gövdesine bakarak **3 odun kırıp topladı** (`v21_stage2_after.png`'de slot 1 = `3`, 4. üst odun tam nişangahta); `SpatialMemory` **`seq=27`** nesne kaydetti (`"ağaç gövdesi"`, `out_of_view` / açılı).
+  - **0 MB 3B VRAM:** `gpu_worker.py` **100/113 örnekte `0`** (`%88.5`; 13 örnek yalnız menü/`CURSOR`). VRAM taban `6685 MB` → min `6656.7`, med `6923.3`, max `7077.4 MB`.
+  - **Güvenlik & canlı yönlendirme:** Basamak 1 ve 2 sonunda **8 girdi kesin `False`**. Basamak 2 komutu canlı çalışan işe `[LUCY] Süren işe eklendi:` olarak aktarıldı.
+- **Dürüst eksikler:** 49 `spine` isteğinde `4` bayat ret (`%8`, 09.25'te `7/22 = %32` idi), `chains_activated=0`, `overlaps=0` (model `chain` üretmedi ve çoğu adımı `<2.2 sn` verdi). 4. odun tam nişangah üstündeyken `+65°` üst pitch sınırı ve 130 sn süre sınırı yüzünden çalışma masası/kürek aşamasına geçilemedi.
+- **Kanıt:** `v21_stage1_before.png`, `v21_stage1_after.png`, `v21_stage2_after.png` (artifact scratch). **Sonraki küçük adım:** üst pitch sınırını `+80°` yap, `chain`/overlap kullanımını teşvik et ve ardından yalnız crafting (tahta → çalışma masası → kürek) sınavını tamamla.
+
 ## 2026-12-20 12.10 · `core/spine` v2 & v2.1 (0 MB VRAM · Makro Zincir · MPC Örtüşme · `CURSOR` Makro)
 - **Live Exam A (`drive-20261220-114433`, Minecraft 1.21.11, `play.enabled=False`, Deploy DeepSeek 1214 ONLY):**
   - **0 Bedrock failover** (`bedrock/claude lines: 0`), **0 bayat ret** (`17/17` accepted, `spine` cost `$0.002348` vs 7/22 rejected in 09.25).
