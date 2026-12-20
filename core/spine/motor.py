@@ -289,8 +289,36 @@ class MotorArbiter:
         reason = self.check_safety()
         if reason:
             return False
+        raw = str(key_name or "").strip()
+        if "+" in raw:
+            from tools.input_hands import parse_combos
+            combos, err = parse_combos(raw)
+            if err or not combos:
+                return False
+            keys = [k for k in combos[0].keys if k.name != "win" and (k.name != "escape" or self.allow_esc_in_game)]
+            if not keys:
+                return False
+            pressed = []
+            try:
+                with self._lock:
+                    for k in keys:
+                        self._send_key(k, down=True)
+                        self._held_keys[k.name] = k
+                        pressed.append(k)
+                time.sleep(max(0.01, min(0.5, float(hold_sec))))
+            finally:
+                with self._lock:
+                    for k in reversed(pressed):
+                        if k.name in self._held_keys:
+                            try:
+                                self._send_key(k, down=False)
+                            except (OSError, RuntimeError, AttributeError):
+                                _swallowed()
+                            self._held_keys.pop(k.name, None)
+            return True
+
         from tools.input_hands import resolve_key
-        k = resolve_key(key_name)
+        k = resolve_key(raw)
         if k is None or k.name == "win" or (k.name == "escape" and not self.allow_esc_in_game):
             return False
         with self._lock:
@@ -499,9 +527,20 @@ class MotorArbiter:
                         io.unit(ord(ch), True)
                         io.unit(ord(ch), False)
                 self.events_sent += 1
-            time.sleep(0.01)
+            time.sleep(0.018)
         if press_enter and not self.check_safety():
             self.tap_key("enter", 0.02)
+        # Re-show cursor if Windows "hide pointer while typing" hid it (prevents false CAMERA_3D flip)
+        if not self.dry_run and not self.stopped:
+            q = self._q()
+            pos = q.cursor_pos() if q is not None and hasattr(q, "cursor_pos") else None
+            if pos is not None:
+                io = self._io()
+                if hasattr(io, "move_abs"):
+                    try:
+                        io.move_abs(pos[0], pos[1])
+                    except (OSError, RuntimeError, AttributeError):
+                        _swallowed()
         return True
 
     def _send_key(self, k: Any, *, down: bool) -> None:

@@ -331,7 +331,7 @@ def test_adaptive_effort_and_length_fallback() -> None:
         )
         rep = spine.run_until_done()
         assert rep.done is True
-        assert all(mt == 2048 for _, mt in calls)
+        assert all(mt >= 2048 for _, mt in calls)
         assert calls[0][0] == "none"   # routine 3D
         assert calls[1][0] == "low"    # after parse_err
         assert calls[2][0] == "low"    # CURSOR or screen_changed=False
@@ -455,6 +455,11 @@ def test_arac_spine_integration_and_personality_bridge() -> None:
     bridge = arac_spine._SpinePersonalityBridge("MockWin", emit_fn=seen_events.append)
     bridge.handle(SpineEvent(kind="say", ts=time.monotonic(), detail="Merhaba"))
     assert len(seen_events) == 1 and seen_events[0].detail == "Merhaba"
+
+    # Regression: real model_policy.price_for returns 3-tuple (in, out, cache)
+    from core import model_policy
+    prices = model_policy.price_for("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")
+    assert len(prices) >= 2 and float(prices[0]) >= 0.0 and float(prices[1]) >= 0.0
 
 
 # ------------------------------------------------------------------ 8. 3D UI block, look pitch clamp, move stuck guard

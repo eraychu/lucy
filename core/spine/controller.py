@@ -477,7 +477,8 @@ class LiveSpine:
         else:
             prov, mname = "deploy", "deepseek-ai/deepseek-v4.1-flash-1214"
             served_str = f"{prov}:{mname}"
-        in_p, out_p = model_policy.price_for(prov, mname)
+        prices = model_policy.price_for(prov, mname)
+        in_p, out_p = float(prices[0]), float(prices[1])
         cost = (pin * in_p + pout * out_p) / 1_000_000.0
         return content, finish, cost, served_str
 

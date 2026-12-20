@@ -76,7 +76,7 @@ class SpineConfig:
     max_steps: int = 40
     model: str = ""
     purpose: str = "spine"
-    max_tokens: int = 2048
+    max_tokens: int = 3072
     wgc_wait_ms: int = 150
     include_popups: bool = False
     dry_run: bool = False
