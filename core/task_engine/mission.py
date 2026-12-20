@@ -165,6 +165,8 @@ class Mission:
     zorluk: str = ""
     # 12-16 long jobs: an open model outage this mission waits on ({tur, neden, t}; empty = none). Additive field.
     model_bekleme: dict = field(default_factory=dict)
+    # 12-20 spine v2: persisted visual-motor play context (working_memory, spatial, verified steps). Additive field.
+    oyun_hafiza: dict = field(default_factory=dict)
     schema_version: int = SCHEMA_VERSION
 
     # ------------------------------------------------------------------ durum

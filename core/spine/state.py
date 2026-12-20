@@ -92,6 +92,15 @@ class InterruptEvent:
 
 
 @dataclass(frozen=True)
+class SpineEvent:
+    """Sparse meaningful milestone/obstacle event emitted to Lucy's personality bridge."""
+    kind: str          # "milestone" | "obstacle" | "goal_steered" | "goal_done"
+    ts: float
+    detail: str
+    metrics: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class FramePacket:
     """One captured window frame (BGR uint8 numpy array) with desktop geometry."""
     frame_id: int
@@ -124,6 +133,10 @@ class ReflexTelemetry:
     px_per_screen_x: float = 650.0
     px_per_screen_y: float = 366.0
     last_action_outcome: str = ""
+    radial_flow: float = 0.0
+    hud_step_change: bool = False
+    target_area_frac: float = 0.0
+    catch_up_ms: float = 0.0
 
 
 class SharedSpineState:

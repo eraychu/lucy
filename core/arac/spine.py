@@ -72,10 +72,94 @@ def _run_inspect(window: str, include_ocr: bool) -> str:
         grounder.close()
 
 
+class _SpinePersonalityBridge:
+    """Non-blocking bridge turning sparse `SpineEvent`s into real Lucy reactions.
+
+    Never steals window focus, never blocks Loop 0, and stays deterministic in offline tests.
+    """
+
+    def __init__(self, window_label: str, *, emit_fn=None) -> None:
+        self.window_label = str(window_label or "")
+        self._emit_fn = emit_fn
+        self._lock = threading.Lock()
+        self.events: list[Any] = []
+
+    def handle(self, ev: Any) -> None:
+        self.events.append(ev)
+        try:
+            from core import agent_events
+            agent_events.emit(
+                "spine_event",
+                kind=str(getattr(ev, "kind", "")),
+                detail=str(getattr(ev, "detail", "")),
+                window=self.window_label,
+                metrics=dict(getattr(ev, "metrics", None) or {}),
+            )
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError):
+            pass
+
+        if self._emit_fn is not None:
+            try:
+                self._emit_fn(ev)
+            except (OSError, RuntimeError, ValueError, TypeError):
+                pass
+            return
+
+        if os.getenv("PYTEST_CURRENT_TEST"):
+            return
+        # Fire-and-forget daemon worker so Loop 0/2 never wait on reaction generation
+        threading.Thread(target=self._speak_reaction, args=(ev,), daemon=True).start()
+
+    def _speak_reaction(self, ev: Any) -> None:
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            from core import live_voice, mind
+            from core.llm_gateway import any_keys
+
+            if not any_keys():
+                return
+            kind = str(getattr(ev, "kind", ""))
+            detail = str(getattr(ev, "detail", ""))
+            ctx = (
+                f"Şu an {self.window_label} penceresinde bir iş/oyun yürütüyorsun. "
+                f"Olay ({kind}): {detail}. Kısa, doğal, kendi kişiliğinle tek cümlelik tepki ver; "
+                f"gerek yoksa [SESSIZ] yaz."
+            )
+            line = live_voice.generate_live_reaction(ctx, forbid_done=(kind != "goal_done"))
+            if not line:
+                return
+            try:
+                import jarvis_bridge
+                jarvis_bridge.send_chat("assistant", line, tur="oyun")
+            except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
+                pass
+            try:
+                import server as _srv
+                spk = getattr(_srv, "debug_speaker", None)
+                if spk is not None and hasattr(spk, "speak"):
+                    spk.speak(line, block=False, interrupt=False)
+            except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
+                pass
+            try:
+                mind.remember(line, "spine")
+            except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
+                pass
+        finally:
+            self._lock.release()
+
+
 def _run_live(args: dict, b) -> str:
     entered = time.monotonic()
     from core.jarvis_log import get_logger
-    from core.spine import LiveSpine, SpineConfig
+    from core.spine import (
+        LiveSpine,
+        SpineConfig,
+        load_play_context,
+        normalize_window_key,
+        save_play_context,
+        sync_mission_progress,
+    )
     from core.turn import addenda, lane, voice_draft
     from core.turn.voice_draft import may_dispatch
 
@@ -101,6 +185,13 @@ def _run_live(args: dict, b) -> str:
     seconds = max(3.0, min(120.0, float(args.get("seconds") or 20.0)))
     max_usd = max(0.01, min(1.5, float(args.get("max_usd") or 0.25)))
     model = str(args.get("model") or "").strip()
+    mission_id = str(args.get("mission_id") or "").strip()
+    win_key = normalize_window_key(label)
+    saved_ctx = None if bool(args.get("reset_memory", False)) else load_play_context(win_key)
+    init_mem = saved_ctx.get("working_memory") if isinstance(saved_ctx, dict) else None
+    init_spatial = saved_ctx.get("spatial") if isinstance(saved_ctx, dict) else None
+    bridge = _SpinePersonalityBridge(label)
+
     cfg = SpineConfig(
         max_duration_s=seconds,
         max_usd=max_usd,
@@ -108,9 +199,20 @@ def _run_live(args: dict, b) -> str:
         include_popups=bool(args.get("include_popups", False)),
     )
     focused = time.monotonic()
-    spine = LiveSpine(hwnd, goal, cfg=cfg)
+    try:
+        spine = LiveSpine(
+            hwnd,
+            goal,
+            cfg=cfg,
+            initial_memory=init_mem,
+            initial_spatial=init_spatial,
+            on_event=bridge.handle,
+        )
+    except TypeError:
+        # Backward compatibility for minimal test doubles patching LiveSpine(hwnd, goal, cfg=...)
+        spine = LiveSpine(hwnd, goal, cfg=cfg)
     get_logger("spine").info(f"init imports_ms={(imported-entered)*1000:.1f} focus_ms={(focused-imported)*1000:.1f} "
-                             f"construct_ms={(time.monotonic()-focused)*1000:.1f}")
+                             f"construct_ms={(time.monotonic()-focused)*1000:.1f} restored_mem={bool(saved_ctx)}")
     with _LOCK:
         prev = _ACTIVE.get("spine")
         if prev is not None:
@@ -168,6 +270,15 @@ def _run_live(args: dict, b) -> str:
     finally:
         stop_watch.set()
         watcher.join(timeout=0.5)
+        try:
+            snap_fn = getattr(spine, "export_memory_snapshot", None)
+            if callable(snap_fn):
+                snap = snap_fn()
+                save_play_context(win_key, window_label=label, goal=goal, snapshot=snap, mission_id=mission_id)
+                if mission_id or snap.get("done") or int(snap.get("effective_interactions") or 0) > 0:
+                    sync_mission_progress(mission_id, label, goal, snap)
+        except (OSError, ValueError, TypeError, RuntimeError):
+            pass
         with _LOCK:
             if _ACTIVE.get("spine") is spine:
                 _ACTIVE["spine"] = None

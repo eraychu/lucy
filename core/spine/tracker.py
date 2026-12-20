@@ -21,10 +21,17 @@ import numpy as np
 from core.jarvis_log import swallowed as _swallowed
 
 _WORK_W, _WORK_H = 320, 180
-_FLOW_W, _FLOW_H = 128, 72
+_FLOW_W, _FLOW_H = 160, 90
 _FLOW_MASK = np.ones((_FLOW_H, _FLOW_W), dtype=bool)
 _FLOW_MASK[int(_FLOW_H * 0.78):, :] = False  # Exclude bottom 22% HUD/hotbar strip
 _FLOW_MASK[int(_FLOW_H * 0.55):, int(_FLOW_W * 0.65):] = False  # Exclude bottom-right hand/item corner
+_FY, _FX = np.mgrid[0:_FLOW_H, 0:_FLOW_W].astype(np.float32)
+_RDX = _FX - (_FLOW_W * 0.5)
+_RDY = _FY - (_FLOW_H * 0.5)
+_RNORM = np.maximum(1e-3, np.hypot(_RDX, _RDY))
+_RADIAL_UX = _RDX / _RNORM
+_RADIAL_UY = _RDY / _RNORM
+_RADIAL_MASK = _FLOW_MASK & (_RNORM >= 8.0)
 
 
 @dataclass(frozen=True)
@@ -201,23 +208,35 @@ class MotionReading:
     flow_mag: float        # mean optical-flow magnitude in flow pixels/frame
     red_edge_frac: float   # redness excess around frame borders [0..1] (pure visual fact)
     sudden_change: bool    # large global frame jump
+    radial_flow: float = 0.0   # outward radial optical flow (+ when walking freely, ~0 when blocked)
+    luma_jump: float = 0.0     # sudden global brightness shift (damage/flash/transition)
+    global_flash: bool = False # True on sudden brightness jump or red-edge spike
 
 
 class MotionSensor:
-    """Cheap optical-flow + frame-diff + border-color sensor (~1.5 ms/frame on CPU)."""
+    """Cheap 160x90 optical-flow + radial-flow + luma-flash sensor (<2 ms/frame on CPU)."""
 
-    def __init__(self, *, sudden_diff_thresh: float = 0.28) -> None:
+    def __init__(self, *, sudden_diff_thresh: float = 0.28, flash_luma_thresh: float = 28.0) -> None:
         self.sudden_diff_thresh = float(sudden_diff_thresh)
+        self.flash_luma_thresh = float(flash_luma_thresh)
+        self._scratch_bgr = np.empty((_FLOW_H, _FLOW_W, 3), dtype=np.uint8)
         self._prev_gray: np.ndarray | None = None
         self._prev_red: float = 0.0
+        self._prev_luma: float = 0.0
 
     def reset(self) -> None:
         self._prev_gray = None
         self._prev_red = 0.0
+        self._prev_luma = 0.0
 
-    def update(self, bgr: np.ndarray) -> MotionReading:
-        small = cv2.resize(bgr, (_FLOW_W, _FLOW_H), interpolation=cv2.INTER_AREA)
+    def update(self, bgr: np.ndarray, *, extra_exclude_mask: np.ndarray | None = None) -> MotionReading:
+        if bgr.shape[1] == _FLOW_W and bgr.shape[0] == _FLOW_H:
+            np.copyto(self._scratch_bgr, bgr)
+        else:
+            cv2.resize(bgr, (_FLOW_W, _FLOW_H), dst=self._scratch_bgr, interpolation=cv2.INTER_AREA)
+        small = self._scratch_bgr
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        mean_luma = float(gray[_FLOW_MASK].mean())
 
         # Border redness excess: R - max(G, B) along top/bottom/left/right 8px border
         b = small[:, :, 0].astype(np.int16)
@@ -233,22 +252,54 @@ class MotionSensor:
         if self._prev_gray is None:
             self._prev_gray = gray
             self._prev_red = red_edge
-            return MotionReading(diff_frac=0.0, flow_mag=0.0, red_edge_frac=red_edge, sudden_change=False)
+            self._prev_luma = mean_luma
+            return MotionReading(
+                diff_frac=0.0,
+                flow_mag=0.0,
+                red_edge_frac=red_edge,
+                sudden_change=False,
+                radial_flow=0.0,
+                luma_jump=0.0,
+                global_flash=False,
+            )
 
         diff = cv2.absdiff(gray, self._prev_gray)
         diff_frac = float((diff > 20).mean())
+        luma_jump = abs(mean_luma - self._prev_luma)
+
+        mask = _FLOW_MASK
+        rmask = _RADIAL_MASK
+        if extra_exclude_mask is not None and extra_exclude_mask.shape == mask.shape:
+            mask = mask & (~extra_exclude_mask)
+            rmask = rmask & (~extra_exclude_mask)
+            if not mask.any():
+                mask = _FLOW_MASK
+                rmask = _RADIAL_MASK
 
         flow = cv2.calcOpticalFlowFarneback(
             self._prev_gray, gray, None,
-            pyr_scale=0.5, levels=2, winsize=9, iterations=2, poly_n=5, poly_sigma=1.1, flags=0,
+            pyr_scale=0.5, levels=2, winsize=7, iterations=1, poly_n=5, poly_sigma=1.1, flags=0,
         )
         mag = np.hypot(flow[..., 0], flow[..., 1])
-        flow_mag = float(mag[_FLOW_MASK].mean())
+        flow_mag = float(mag[mask].mean())
+        radial = (flow[..., 0] * _RADIAL_UX + flow[..., 1] * _RADIAL_UY)[rmask]
+        radial_flow = float(radial.mean()) if radial.size else 0.0
 
-        sudden = diff_frac >= self.sudden_diff_thresh or (red_edge - self._prev_red) >= 0.18
+        red_spike = (red_edge - self._prev_red) >= 0.16
+        global_flash = luma_jump >= self.flash_luma_thresh or red_spike
+        sudden = diff_frac >= self.sudden_diff_thresh or red_spike
         self._prev_gray = gray
         self._prev_red = 0.7 * self._prev_red + 0.3 * red_edge
-        return MotionReading(diff_frac=diff_frac, flow_mag=flow_mag, red_edge_frac=red_edge, sudden_change=sudden)
+        self._prev_luma = 0.7 * self._prev_luma + 0.3 * mean_luma
+        return MotionReading(
+            diff_frac=diff_frac,
+            flow_mag=flow_mag,
+            red_edge_frac=red_edge,
+            sudden_change=sudden,
+            radial_flow=radial_flow,
+            luma_jump=luma_jump,
+            global_flash=global_flash,
+        )
 
 
 class PidAim:
