@@ -169,6 +169,7 @@ class MotorArbiter:
         self.stopped = False
         self.stop_reason = ""
         self.events_sent = 0
+        self.first_input_ts = 0.0
         with _ARB_LOCK:
             _ACTIVE_ARBITERS.add(self)
 
@@ -183,6 +184,8 @@ class MotorArbiter:
         return self._query if self._query is not None else _query()
 
     def _note_own_input(self) -> None:
+        if not self.first_input_ts:
+            self.first_input_ts = time.monotonic()
         if self.dry_run or self._backend is not None:
             return
         try:

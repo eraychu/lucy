@@ -35,6 +35,37 @@ class TrackResult:
     lost: bool
 
 
+class ApproachGuard:
+    """Track the post-turn patch during translation. Never steer the camera."""
+
+    def __init__(self, bgr: np.ndarray):
+        self.prev = self._gray(bgr)
+        mask = np.zeros_like(self.prev)
+        mask[64:116, 132:188] = 255
+        mask[82:99, 152:169] = 0  # fixed reticle
+        self.points = cv2.goodFeaturesToTrack(self.prev, 32, 0.03, 5, mask=mask)
+        self.origin = self.points
+
+    @staticmethod
+    def _gray(bgr: np.ndarray) -> np.ndarray:
+        return cv2.cvtColor(cv2.resize(bgr, (_WORK_W, _WORK_H)), cv2.COLOR_BGR2GRAY)
+
+    def retained(self, bgr: np.ndarray) -> bool:
+        if self.points is None or len(self.points) < 4:
+            return False
+        gray = self._gray(bgr)
+        opts = dict(winSize=(13, 13), maxLevel=2)
+        dst, ok, err = cv2.calcOpticalFlowPyrLK(self.prev, gray, self.points, None, **opts)
+        back, valid, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, dst, None, **opts)
+        keep = ((ok & valid).astype(bool) & (err < 28)
+                & (np.linalg.norm(back - self.points, axis=2) < 1.5)).ravel()
+        if keep.sum() < max(4, len(keep) * 0.5):
+            return False
+        self.prev, self.points, self.origin = gray, dst[keep], self.origin[keep]
+        dx, dy = np.median(self.points - self.origin, axis=0)[0]
+        return bool(abs(dx) < 24 and abs(dy) < 24)
+
+
 class TemplateTracker:
     """Fast local-window normalized cross-correlation tracker with velocity prediction (~1-2 ms/frame)."""
 

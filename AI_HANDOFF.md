@@ -1,5 +1,13 @@
 # AI_HANDOFF — the board
 
+## 2026-12-20 09.25 · Genel bilgisayar ve oyun kullanımı · hız dilimi
+- Eray'ın önceliği farklı 2B/3B oyunlar ve masaüstü. Minecraft yalnız benchmark. Oyuna özel mantık, mod, API yok. Kota düşük, video karelerini Gemini Pro inceledi. Yeni canlı deneme için yeniden hazır al. Ayrıntılar ve kaynaklar docs/spine_autonomy_plan.md son iki bölümde.
+- Uygulananlar: akış süresi, tam komut doğrulama, kısa kamera şeması, menü ve ilk gözlem bekleme, hedefli yürüyüşte optik akış freni, düğme bırakmadan önce karar hazırlama ve yeni kare kontrolü. CURSOR tam şemada kaldı. Sentetik görsel medyan 2,923→1,988 sn. Sıkı doğruluk 7/12→11/12.
+- Canlı sonuç geriledi. Sohbet 87,91 sn, motor ~62,36 sn, 22 çağrı 45,62 sn, 7 ret 14,09 sn. İki erken karar da reddedildi. Yerel aktif kare p95 31 ms. Video kesitlerinde odun sayısı ikiye ulaşıyor, Lucy artışı doğrulayıp bitiremedi. Eray donma nedeniyle Esc ile kesti. Sekiz girdi serbest. Ağaç sınavı yok. İzole test Lucy kapatıldı.
+- Devam: yeni mimari kurmadan 8–11 art arda ret ve son hareketsizliği kayıt üzerinden çöz. Ret nedenlerini ayır, seri yol ile kıyasla, hareketli arka planda hedef doğrulamayı ve genel ilerleme kanıtını test et. Kör hareketi uzatma. Sonra canlı tekrar ve ayrı bir 2B/3B sınav.
+- Kayıt C:/Users/Eraychu/.codex/visualizations/2026/12/20/01a2920c-f920-7433-821c-40b477eed150/wood.mp4, wood.timing, slot-times.png, final.txt. İzole çalışma drive-20261220-092330. Lint geçti. DeepSeek 1214 ortamında tam paket 405 geçti, 15 hata, 1 canlı atlama. Sağlayıcı izolasyonu olmadan 15/15 tekrar ve son live_spine_test geçti. İlk ayrıştırıcı commitinde işçi hook atladı, son birleşik değişiklikler ayrıca denetlendi.
+
+
 > Last updated 2026-12-20 · Minecraft 1.21.11 single-player, daylight, real visible Lucy via live_control, Deploy DeepSeek 1214 only.
 
 ## 3D camera and timing · one real log collected, pauses remain

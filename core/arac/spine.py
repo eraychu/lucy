@@ -73,6 +73,8 @@ def _run_inspect(window: str, include_ocr: bool) -> str:
 
 
 def _run_live(args: dict, b) -> str:
+    entered = time.monotonic()
+    from core.jarvis_log import get_logger
     from core.spine import LiveSpine, SpineConfig
     from core.turn import addenda, lane, voice_draft
     from core.turn.voice_draft import may_dispatch
@@ -84,6 +86,7 @@ def _run_live(args: dict, b) -> str:
     goal = str(args.get("goal") or "").strip()
     if not goal:
         return "YAPILMADI — `goal` (hedef) boş olamaz."
+    imported = time.monotonic()
     hwnd, label, err = _resolve_hwnd(str(args.get("window") or ""))
     if err:
         return f"YAPILMADI — {err}"
@@ -104,7 +107,10 @@ def _run_live(args: dict, b) -> str:
         model=model,
         include_popups=bool(args.get("include_popups", False)),
     )
+    focused = time.monotonic()
     spine = LiveSpine(hwnd, goal, cfg=cfg)
+    get_logger("spine").info(f"init imports_ms={(imported-entered)*1000:.1f} focus_ms={(focused-imported)*1000:.1f} "
+                             f"construct_ms={(time.monotonic()-focused)*1000:.1f}")
     with _LOCK:
         prev = _ACTIVE.get("spine")
         if prev is not None:

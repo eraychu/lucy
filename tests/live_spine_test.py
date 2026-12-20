@@ -270,7 +270,7 @@ def test_strict_policy_json_contract() -> None:
     assert pol.hold_button is None and pol.type_text is None and pol.aim_at_norm is None
     assert pol.timeout_s == 0.3 and summary == "" and thought == "idle legacy"
 
-    pol, done, summary, thought = parse("```\n{\"thought\":\"bare fence\"}\n```")
+    pol, done, summary, thought = parse("```\n{\"behavior\":\"idle\",\"thought\":\"bare fence\"}\n```")
     assert not done and pol is not None and pol.behavior == ServoBehavior.IDLE
     assert pol.timeout_s == 3.0 and thought == "bare fence"
 
@@ -300,6 +300,7 @@ def test_strict_policy_json_contract() -> None:
     track = parse(json.dumps({
         "behavior": "track_approach",
         "timeout_s": 1.0,
+        "aim_at_norm": [0.4, 0.5],
         "target_anchor_id": None,
         "mode": "camera_3d",
     }))
@@ -316,6 +317,8 @@ def test_strict_policy_json_contract() -> None:
     assert interact[0].hold_button == "left" and interact[0].timeout_s == 0.3
 
     invalid_inputs = [
+        '{}', '{"action":"idle"}', '{"behavior":"aim_at"}',
+        '{"behavior":"track_approach","timeout_s":1}', '{"behavior":"explore_scan"}',
         "",
         "   ",
         "[]",
@@ -789,9 +792,15 @@ def test_failover_cost_attribution_and_spine_retry_guard() -> None:
         model="claude-sonnet-4-6",
         usage=SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=0, prompt_cache_hit_tokens=0),
     )
-    with patch("core.llm_gateway.create", return_value=fake_resp), \
+    delta = SimpleNamespace(delta=SimpleNamespace(content='{"done":true}'), finish_reason="stop")
+    stream = [SimpleNamespace(choices=[delta], model=fake_resp.model),
+              SimpleNamespace(choices=[], usage=fake_resp.usage)]
+    with patch("core.llm_gateway.create", return_value=stream), \
          patch("core.llm_gateway.last_served", return_value=("bedrock", "eu.anthropic.claude-sonnet-4-6")):
         _content, usd, used_model = spine._invoke_brain("hi", "AAAA")
+        assert _content and spine._first_text_ms >= 0
+        delta.finish_reason = None
+        assert not spine._invoke_brain("hi", "AAAA")[0]
     assert abs(usd - 3.0) < 1e-6, f"expected Bedrock Sonnet $3.00, got {usd}"
     assert "bedrock" in used_model and "claude-sonnet-4-6" in used_model, used_model
 
@@ -1302,8 +1311,48 @@ def test_3d_stuck_arrived_or_blocked_and_interact_early_exit() -> None:
     assert any("UYARI:" in p and "etkileşim menzil dışında veya etkisiz" in p for p in prompts2[1:]), prompts2
 
 
+def test_approach_guard_and_hold_overlap() -> None:
+    from core.spine.tracker import ApproachGuard
+    rng = np.random.default_rng(4)
+    texture = rng.integers(0, 256, (180, 320, 3), dtype=np.uint8)
+    guard = ApproachGuard(texture)
+    assert guard.retained(np.roll(texture, 2, axis=1))
+    assert not guard.retained(np.zeros_like(texture))
+    hud = np.zeros_like(texture)
+    hud[86:95, 156:165] = 255
+    hud[145:] = texture[145:]
+    assert not ApproachGuard(hud).retained(hud)
+
+    calls: list[str] = []
+    motor = MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=False)
+
+    def grab() -> FramePacket:
+        img = np.zeros_like(texture)
+        if motor.held_state()[1] or len(calls) >= 2:
+            img[70:110, 140:180] = 120 if len(calls) == 1 else 255
+        return FramePacket(1, time.monotonic(), img, (0, 0, 320, 180), "synthetic")
+
+    def brain(prompt: str, _image: str) -> tuple[str, float, str]:
+        calls.append(prompt)
+        if len(calls) == 1:
+            return '{"behavior":"interact_hold","hold_button":"left","timeout_s":1.8}', 0., "fake"
+        if len(calls) == 2:
+            assert motor.held_state()[1] and "Düğme halen" in prompt
+            return '{"behavior":"explore_scan","turn_yaw_deg":30,"memory":{"lesson":"STALE"}}', 0., "fake"
+        assert not motor.held_state()[1] and "STALE" not in prompt
+        return '{"done":true,"summary":"ok"}', 0., "fake"
+
+    spine = LiveSpine(42, "test", cfg=SpineConfig(max_duration_s=4, enable_gpu_grounding=False),
+                      stream=WindowStream(42, synthetic_grab=grab), motor=motor,
+                      brain_call=brain, mode_detector=lambda _: ControlMode.CAMERA_3D)
+    spine._probed_3d = True
+    report = spine.run_until_done()
+    assert report.done and report.loop2_stale_dropped == 1 and motor.rel_totals() == (0, 0), report
+
+
 def main() -> None:
     tests = [
+        test_approach_guard_and_hold_overlap,
         test_epoch_preemption_rejects_stale_policy,
         test_motor_arbiter_focus_esc_and_subpixel_accumulator,
         test_template_tracker_motion_and_pid_aim,
