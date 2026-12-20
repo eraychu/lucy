@@ -1,8 +1,29 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-20 (real-time visual play, mid-game tactic resume, and browser comparison).
+> Last updated: 2026-12-20 (`live_control` live reality test on Notepad + Minecraft 1.21.11, single-gate consolidation, `update_goal` steering, worktree cleanup).
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
+
+## `live_control` live reality test, fixes & single-gate consolidation (2026-12-20, after `b95828c`)
+- **Live Test A — Desktop Notepad (`%TEMP%\lucy_test_a.txt`, `0x1C60EEE`, Deploy 1214):**
+  - `done=true`, `stop_reason=done`, **13.92 s**, **419 WGC frames (30.1 FPS)**, **40 GPU runs (27.0 ms median; cold `--inspect --ocr` 1069.5 / 1324.1 ms)**, **3 brain calls (1 stale dropped, 3569.5 ms median)**, **38 input events**, **$0.001117**. Visually confirmed typed line + Enter (`St 3, Süt 1`, `37 karakter`, no black frame).
+- **Live Test B1 — Minecraft 1.21.11 Survival 30 s (`0x1300846`, Deploy 1214, pre-fix baseline):**
+  - `done=false`, `stop_reason=timeout`, **32.38 s**, **1,048 WGC frames (32.4 FPS)**, **96 GPU runs (36.9 ms median; warm inspect 37.2 ms)**, **6 brain calls (0 stale dropped, 4981.2 ms median)**, **147 input events**, **$0.002134**. Visually confirmed 3D raw relative mouse rotation + broke leaf block (birch sapling in slot 1); all keys `False` at exit.
+  - Real bugs uncovered: (1) `DEPLOY_HANDS_EFFORT["spine"]="low"` made Deploy slow (4.3–6.8 s) and truncated step 4 JSON (`parse_err`); (2) `interact_hold` with a target box allowed crack textures to jitter aim and reset mining progress between calls; (3) `focus_lost` paused instead of stopping after sustained Alt-Tab.
+- **Targeted fixes (`core/llm_gateway.py`, `core/model_policy.py`, `core/spine/controller.py`):**
+  - Set `DEPLOY_HANDS_EFFORT["spine"]="none"`, added `"spine"` to `model_policy` (`brain_only`, `_LOW_LATENCY`), changed `SpineConfig.purpose="spine"`, kept `interact_hold` crosshair steady when no target bbox/label is set (or error <= 0.06 when set), stopped on `focus_lost` >= 0.30 s after having focus, and skipped Loop 2 cloud calls while unfocused.
+- **Live Test B2 — Minecraft 1.21.11 Survival 2-min (`0x1300846`, post-fix):**
+  - Deploy returned transient `500 Internal Server Error` on step 0 and `llm_gateway` failed over automatically to **`claude-sonnet-4-6`** (Bedrock). Note: reported `cost_usd=$0.006706` undercounted actual Bedrock spend because `controller.py::_invoke_brain` used `req_prov="deploy"` after failover.
+  - `stop_reason=esc_pressed` at **108.09 s** (live Esc verified: `GetAsyncKeyState` LMB/RMB/W/A/S/D/SHIFT/SPACE all `False`). **3,688 WGC frames (34.1 FPS)**, **354 GPU runs (36.8 ms median; warm inspect 29.5 ms)**, **30 brain calls (0 `parse_err`, 0 stale dropped, 2341.3 ms median)**, **902 input events**. Visually confirmed a real **Birch Log** collected in hotbar slot 1 / hand (`test_b_2min_after.jpg`).
+  - Remaining real note: `explore_scan` / `action_chunk` yaw/pitch rates can still overshoot in 3D FPS games (looked up at sky / down at ground across steps 23–25).
+- **Single control gate (`live_control`) & mid-task `update_goal`:**
+  - `core/arac/visual.py::KOSUL()` now requires `LUCY_BOING_BENCH=1`; `play_session` and `cua` remain hidden. `live_control` (`sira=1480`) is the sole default real-time visual-motor gate for the brain without touching golden `sira <= 1430`. Updated `oyun`, `uygulama`, `ekran` hints in `core/understanding/capabilities.py`.
+  - Wired `LiveSpine.update_goal(...)` in `core/arac/spine.py::_watch_cancel()` using `voice_draft.current_proposal()` + `addenda.take_revisions()`: addressed `kaynak="ara"` revisions steer the running spine live without killing it; `"durum"`/`"belirsiz"` stay ignored; real cancel still stops immediately.
+- **Worktree cleanup & verification (synthetic offline):**
+  - Removed **9 clean/merged (`ahead=0`, 0 tracked diff) worktrees** + pruned + removed `.tmp_ct1/`. Kept **10 worktrees** with unmerged commits or tracked diffs for Eray's review.
+  - Focused: `live_spine_test` **12/12**, `arac_esdegerlik_test` **14/14** (golden unchanged), `visual_actions_test` **10/10**, `tool_hints_test` OK, `understanding_lane_test` **111/111**, `play_session_test` **46/46**.
+  - Full offline gate: `py -3.12 tests/run_all.py -j 4` → **419 PASS, 1 FAIL (`proc_handles_test` known parallel load flake → rerun standalone), 0 TIMEOUT, 1 SKIP (`pet_visual_test`)**; `py -3.12 tools/lint.py` → **LINT GEÇTİ** (ruff, S110/F401/BLE001 ceilings, 13 mypy targets).
+  - Real physical mic / Qt voice steering + fixing `controller.py` failover cost-provider attribution + tuning 3D `explore_scan` yaw/pitch step clamping remain next.
 
 ## Real-time visual play & daily comparison (2026-12-20)
 - **Visual control & Boing (`3ef6ca4` + follow-up):** Added optional `visual_play` (`core/arac/visual.py`, `core/turn/visual_control.py`, `tools/boing_surface.py`) backed by isolated `boing-gym==0.1.0` / Gymnasium 1.4.0 in `%LOCALAPPDATA%\Lucy\boing-env` (no OS keyboard/mouse input, no hidden state reads). The model chooses the policy (`closing`, `departing`, optional `behind` fallback, `seconds`) and local code tracks ball/paddle from RGB pixels at ~60 Hz (`AxisControl`), with focus-loss/Esc/window-close stop (`surface_closed` event, line-buffered stdin) and `scope_memo` single-match guard.

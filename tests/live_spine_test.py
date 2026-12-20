@@ -332,6 +332,148 @@ def test_redteam_hardening_guards() -> None:
     assert not any(ev[0] == "click_at" for ev in io2.events), "CLICK_ANCHOR must not warp in CAMERA_3D"
 
 
+def test_run_live_cancel_and_update_goal_steering() -> None:
+    from unittest.mock import patch
+    from core.arac import spine as spine_tool
+    from core.turn import addenda, lane, voice_draft
+
+    class _FakeLiveSpine:
+        last_instance = None
+
+        def __init__(self, hwnd, goal, cfg=None):
+            self.hwnd = hwnd
+            self.goal = goal
+            self.cfg = cfg
+            self.updated_goals: list[str] = []
+            self.stopped_reasons: list[str] = []
+            self.done = False
+            self._done_ev = threading.Event()
+            self._stop_ev = threading.Event()
+            _FakeLiveSpine.last_instance = self
+
+        def update_goal(self, new_goal: str) -> None:
+            self.goal = new_goal
+            self.updated_goals.append(new_goal)
+            if "yeni yon" in new_goal:
+                self.done = True
+                self._stop_ev.set()
+
+        def stop(self, reason: str = "stopped") -> None:
+            self.stopped_reasons.append(reason)
+            self._stop_ev.set()
+
+        def run_until_done(self):
+            self._stop_ev.wait(timeout=1.5)
+            self._done_ev.set()
+            return SimpleNamespace(
+                goal=self.goal,
+                model="fake",
+                stop_reason=self.stopped_reasons[0] if self.stopped_reasons else ("done" if self.done else "timeout"),
+                done=self.done,
+                summary="ok" if self.done else "",
+                elapsed_s=0.1,
+                loop0_frames=6,
+                loop0_fps=60.0,
+                loop1_runs=1,
+                loop1_median_ms=10.0,
+                loop2_calls=1,
+                loop2_stale_dropped=0,
+                loop2_median_ms=10.0,
+                cost_usd=0.0,
+                events_sent=0,
+                capture_backend="synthetic",
+                history=[],
+            )
+
+    # 1. Hard cancel stops immediately with stop_reason == "cancelled"
+    cancel_ev = threading.Event()
+    with patch("core.spine.LiveSpine", _FakeLiveSpine), \
+         patch.object(spine_tool, "_resolve_hwnd", return_value=(42, "Fake", "")):
+        def _cancel_later() -> None:
+            time.sleep(0.08)
+            cancel_ev.set()
+
+        threading.Thread(target=_cancel_later, daemon=True).start()
+        out = spine_tool._run_live({"window": "Fake", "goal": "ilk hedef", "seconds": 5}, SimpleNamespace(cancel_event=cancel_ev))
+    assert "durum=cancelled" in out, out
+    assert _FakeLiveSpine.last_instance.stopped_reasons[0] == "cancelled"
+
+    # 2. Addressed mid-task revision calls update_goal without killing the spine; durum/belirsiz ignored
+    addenda.reset_for_tests()
+    hold = voice_draft.SpeechHold()
+    cancel_ev2 = threading.Event()
+    turn_id = "spine-steer-test"
+    with patch("core.spine.LiveSpine", _FakeLiveSpine), \
+         patch.object(spine_tool, "_resolve_hwnd", return_value=(42, "Fake", "")), \
+         patch.object(lane, "turn_task", return_value=turn_id), \
+         voice_draft.proposal(hold, 0, cancel_ev2, None):
+        def _steer_later() -> None:
+            time.sleep(0.06)
+            addenda.push(turn_id, "hava nasil", kaynak="durum")
+            addenda.push(turn_id, "biri konustu", kaynak="belirsiz")
+            time.sleep(0.08)
+            addenda.push(turn_id, "yeni yon sec", kaynak="ara")
+            hold.revise()
+
+        threading.Thread(target=_steer_later, daemon=True).start()
+        out2 = spine_tool._run_live({"window": "Fake", "goal": "ilk hedef", "seconds": 5}, SimpleNamespace(cancel_event=cancel_ev2))
+    inst = _FakeLiveSpine.last_instance
+    assert "tamamlandı=True" in out2 and "durum=done" in out2, out2
+    assert len(inst.updated_goals) == 1 and "yeni yon sec" in inst.updated_goals[0], inst.updated_goals
+    assert not inst.stopped_reasons, inst.stopped_reasons
+    leftover = addenda.drain(turn_id)
+    assert [e["kaynak"] for e in leftover] == ["durum", "belirsiz"], leftover
+    addenda.reset_for_tests()
+
+
+def test_focus_loss_stops_spine_and_releases_keys() -> None:
+    idx = [0]
+
+    def synth_grab() -> FramePacket:
+        idx[0] += 1
+        img = np.full((180, 320, 3), 40, dtype=np.uint8)
+        return FramePacket(frame_id=idx[0], ts=time.monotonic(), bgr=img, rect=(0, 0, 320, 180), backend="synthetic")
+
+    io = _FakeIO()
+    q = _FakeQuery(fg=42, alive=True, esc=False, same=True)
+    stream = WindowStream(42, target_fps=60, synthetic_grab=synth_grab)
+    motor = MotorArbiter(42, backend=io, query=q, dry_run=False)
+    grounder = LocalGrounder(enabled=False)
+
+    def hold_brain(_text: str, _b64: str) -> tuple[str, float, str]:
+        return json.dumps({
+            "thought": "hold w",
+            "done": False,
+            "behavior": "interact_hold",
+            "move_keys": ["w"],
+            "hold_button": "left",
+            "timeout_s": 5.0,
+        }), 0.0, "fake"
+
+    cfg = SpineConfig(target_fps=60, ground_hz=5.0, brain_heartbeat_s=2.0, max_duration_s=4.0, enable_gpu_grounding=False)
+    spine = LiveSpine(42, "focus test", cfg=cfg, stream=stream, motor=motor, grounder=grounder, brain_call=hold_brain,
+                      mode_detector=lambda _r: ControlMode.CAMERA_3D)
+
+    def lose_focus_later() -> None:
+        time.sleep(0.15)
+        q.fg = 999
+
+    threading.Thread(target=lose_focus_later, daemon=True).start()
+    rep = spine.run_until_done()
+    assert rep.stop_reason == "focus_lost", f"expected focus_lost, got {rep.stop_reason}"
+    assert motor.held_state() == ((), ())
+
+
+def test_single_live_control_gate_registry() -> None:
+    from core.arac import kayit
+
+    names = set(kayit.adlar("beyin"))
+    assert "live_control" in names
+    assert "visual_play" not in names
+    assert "play_session" not in names
+    assert "cua" not in names
+
+
 def main() -> None:
     tests = [
         test_epoch_preemption_rejects_stale_policy,
@@ -343,6 +485,9 @@ def main() -> None:
         test_win32input_contract_matches_motor_arbiter,
         test_tool_registry_live_control,
         test_redteam_hardening_guards,
+        test_run_live_cancel_and_update_goal_steering,
+        test_focus_loss_stops_spine_and_releases_keys,
+        test_single_live_control_gate_registry,
     ]
     for fn in tests:
         fn()

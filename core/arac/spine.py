@@ -65,6 +65,7 @@ def _run_inspect(window: str, include_ocr: bool) -> str:
 
 def _run_live(args: dict, b) -> str:
     from core.spine import LiveSpine, SpineConfig
+    from core.turn import addenda, lane, voice_draft
     from core.turn.voice_draft import may_dispatch
 
     cancel = getattr(b, "cancel_event", None)
@@ -97,14 +98,45 @@ def _run_live(args: dict, b) -> str:
     with _LOCK:
         _ACTIVE["spine"] = spine
 
-    # Mirror turn cancel into spine stop
+    # Capture caller-thread ContextVar/turn identity before spawning the watcher thread.
+    turn_task = lane.turn_task(threading.current_thread())
+    prop = voice_draft.current_proposal()
+    applied_revisions: list[str] = []
+    seen_rev = prop[1] if prop is not None else 0
+
     stop_watch = threading.Event()
 
     def _watch_cancel() -> None:
+        nonlocal seen_rev
         while not stop_watch.is_set():
-            if (cancel and cancel.is_set()) or not may_dispatch():
+            if cancel and cancel.is_set():
                 spine.stop("cancelled")
                 break
+            if prop is not None:
+                hold, _orig_rev, p_cancel, p_pause = prop
+                if p_cancel and p_cancel.is_set():
+                    spine.stop("cancelled")
+                    break
+                if hold.revision != seen_rev:
+                    if not hold.wait(cancel or p_cancel, p_pause):
+                        spine.stop("cancelled")
+                        break
+                    seen_rev = hold.revision
+                    new_revs = addenda.take_revisions(turn_task)
+                    if new_revs:
+                        applied_revisions.extend(new_revs)
+                        spine.update_goal(addenda.review_goal(goal, applied_revisions))
+                    else:
+                        spine.stop("cancelled")
+                        break
+            else:
+                new_revs = addenda.take_revisions(turn_task)
+                if new_revs:
+                    applied_revisions.extend(new_revs)
+                    spine.update_goal(addenda.review_goal(goal, applied_revisions))
+                elif not may_dispatch():
+                    spine.stop("cancelled")
+                    break
             stop_watch.wait(0.05)
 
     watcher = threading.Thread(target=_watch_cancel, daemon=True)

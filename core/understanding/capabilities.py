@@ -81,20 +81,22 @@ CATALOG: dict[str, Yetenek] = dict([
        {"open_target", "close_app", "browser_close", "browser_tab", "get_active_context", "page_state",
         "screen_click"},
        "Açmak için `open_target`. Bir sekmeyi/videoyu kapatmak için `browser_tab` (eylem='kapat'); uygulamanın TAMAMI "
-       "için `close_app` (run_powershell Stop-Process ya da tıklama DEĞİL). Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme."),
+       "için `close_app` (run_powershell Stop-Process ya da tıklama DEĞİL). Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme. "
+       "Açık bir uygulama penceresini görsel olarak canlı kullanmak/tıklamak gerekirse `live_control` kullan."),
     _y("medya", "çalan müziği/videoyu oynatmak, duraklatmak, sonraki/önceki, çalan şeyin (müzik, video, oyun) ya da bilgisayarın ses düzeyi (kapatmak değil)", "tool",
        {"media_control"},
        "Medya işleri için `media_control` kullan; pencere/ekran araçlarıyla dolaşma."),
     _y("ekran", "ekranda ne olduğuna bakmak, ekrandaki yazıyı/hatayı okumak; Eray ekrandaki bir şeyi (ayar, seçenek, menü) gösterip ona göre cevap istiyorsa o şeye bakmak", "tool", {"see_screen", "watch_context"},
        "Ekran için `see_screen` (gerekirse monitor=2), izlenen içerik için `watch_context`. Gördüğün dışında uydurma; "
-       "göremiyorsan bunu söyle."),
+       "göremiyorsan bunu söyle. Bir penceredeki öğeleri numaralı GPU çapalarıyla canlı incelemek için `live_control` "
+       "(action='inspect') kullanılabilir."),
     # 2026-12-13 (QUARANTINE_RC F4): handing her a game is its own goal, not a screen look (a screen family taints the turn
     # with the automatic look and puts `play_session` outside the understood scope). `play_session` and `window_control` join via `aileler`.
     _y("oyun", "Eray'ın bir oyunu Lucy'ye devretmesi: oyunu onun oynamasını istemesi (\"şu oyunu sen oyna\", \"ben "
        "gelene kadar oyna\", \"oyunu sana bırakıyorum\"); oyunu yalnız açmak ya da kapatmak değil", "tool",
        {"get_active_context"},
-       "Yalnız sunulan oyun araçlarını kullan. Yerel Boing için doğrudan `visual_play` ile taktiği seç. "
-       "Başka oyun penceresini devralmak için `play_session` sunulmalı. Oturum başlamadan oynadığını söyleme."),
+       "Oyunu canlı görmek ve oynamak için birincil kapı olarak `live_control` kullan (gerekirse `action='inspect'`, "
+       "oynamak için `action='run'`, durdurmak için `action='stop'`). Oturum başlamadan oynadığını söyleme."),
     _y("anlatim", "izlenen videoyu sürekli anlatmak/yorumlamak ya da bunu bırakmak", "tool",
        {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
        "Sürekli anlatım için `start_video_commentary` (mode=\"anlatim\"); anlatım yalnız `watch_context`/`see_screen` "

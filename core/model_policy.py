@@ -46,7 +46,7 @@ CLAUDE_HAIKU = "claude-haiku-5-5"
 # `config/agents.json` `roles` overrides a purpose's role; a purpose written in `purposes` is "written".
 ROLES: dict[str, str] = {
     "chat": "brain", "live": "brain", "gunluk": "brain",
-    "vision": "brain_only", "play": "brain_only", "yasam_kapi": "brain_only",
+    "vision": "brain_only", "play": "brain_only", "spine": "brain_only", "yasam_kapi": "brain_only",
     # the hands executor runs on the cheap chain (DeepSeek 1214 -> 1017 ...): Eray 2026-12-16, her hands never spend her
     # talking brain's wallet (Bedrock Sonnet / AWS credit)
     "eller": "cheap", "eller_derin": "cheap",
@@ -203,6 +203,7 @@ _ANTHROPIC_PROFILES: dict[str, dict] = {
     # seçimi, yoksa `play.effort`; yalnız adaptive düşünmede çalışır). Gecikme `between_tools`'u isterse
     # config/agents.json anthropic_profiles.play ile değişir.
     "play": {"thinking": {"type": "adaptive"}, "effort": "low"},
+    "spine": _LOW_LATENCY,
     # The hands executor (core/hands/executor.py): low effort (computer use: low beats thinking-off on tokens and
     # latency); after a failed check it switches to `eller_derin` for the rest of the job.
     "eller": {"thinking": {"type": "adaptive"}, "effort": "low"},

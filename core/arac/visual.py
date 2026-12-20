@@ -85,7 +85,9 @@ atexit.register(_close_all_paused)
 
 
 def KOSUL():  # noqa: N802
-    return _PY.is_file() and (_ENV / "Lib/site-packages/boing_gym/env.py").is_file()
+    return (os.environ.get("LUCY_BOING_BENCH") == "1"
+            and _PY.is_file()
+            and (_ENV / "Lib/site-packages/boing_gym/env.py").is_file())
 
 
 def _read(stream, frames, surface_closed, stopping=None):

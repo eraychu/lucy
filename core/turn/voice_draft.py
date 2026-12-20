@@ -23,6 +23,10 @@ def proposal(hold, revision, cancel, pause):
         _proposal.reset(token)
 
 
+def current_proposal():
+    return _proposal.get()
+
+
 def may_dispatch():
     pending = _proposal.get()
     if pending is None:

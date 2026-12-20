@@ -79,6 +79,29 @@ def drain(turn_task: str) -> list[dict]:
         return _BOXES.pop(str(turn_task or ""), [])
 
 
+def take_revisions(turn_task: str) -> list[str]:
+    """Pop only addressed mid-task revisions (`kaynak == 'ara'` and clear addressee), keeping other notes."""
+    key = str(turn_task or "")
+    if not key:
+        return []
+    revs: list[str] = []
+    with _LOCK:
+        items = _BOXES.get(key)
+        if not items:
+            return []
+        keep: list[dict] = []
+        for e in items:
+            if e.get("kaynak") == "ara" and not is_unclear(e):
+                revs.append(str(e["text"]))
+            else:
+                keep.append(e)
+        if keep:
+            _BOXES[key] = keep
+        else:
+            _BOXES.pop(key, None)
+    return revs
+
+
 def leftover(turn_task: str) -> list[dict]:
     """Tur bitti: beynin tüketmediği ekler (kutu temizlenir). Döngü bunları sonraki tur yapar. "durum" notları burada
     GELMEZ (review 2026-12-08 SHOULD 1): bir `ekle` sözü aynı turun anahtarını `ek_keys`e yazdıysa, notlar da bu anahtardan

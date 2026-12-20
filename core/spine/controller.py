@@ -54,7 +54,7 @@ BRAIN_SYSTEM_PROMPT = (
     "- `camera_3d` modunda hedefe nişan alıp yürümek için `behavior`: \"track_approach\" (`target_bbox_norm` veya "
     "`target_label`, `move_keys`: [\"w\"] veya [\"w\",\"shift\"], opsiyonel `on_stuck_keys`: [\"space\"])."
     " Bir bloğa/nesneye basılı tutarak etkileşmek (kırmak/toplamak/kullanmak) için `behavior`: \"interact_hold\" "
-    "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 1.5-4.0). Etrafı taramak için `behavior`: \"explore_scan\" "
+    "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 3.5-6.0; nişangah zaten bloğun üzerindeyse kamerayı titretmemek için `target_bbox_norm`: null bırak). Etrafı taramak için `behavior`: \"explore_scan\" "
     "(`yaw_rate_px`: -20..20, opsiyonel `move_keys`: [\"w\"]). Kısa sıralı tuş/fare dizisi için "
     "`behavior`: \"action_chunk\" (`action_chunk`: [{\"key\":\"e\"}, {\"wait\":0.3}, {\"move\":[120,0]}]).\n"
     "- Hedef tamamen gerçekleştiyse `done`: true ve `summary` ile kısa Türkçe özet dön.\n"
@@ -78,7 +78,7 @@ class SpineConfig:
     max_usd: float = 0.50
     max_brain_calls: int = 30
     model: str = ""                 # "" = default brain/cheap; e.g. "deploy:deepseek-ai/deepseek-v4.1-flash-1214" or "bedrock:eu.anthropic.claude-sonnet-4-6"
-    purpose: str = "play"
+    purpose: str = "spine"
     enable_gpu_grounding: bool = True
     enable_ocr_in_cursor: bool = False
     include_popups: bool = False
@@ -322,6 +322,8 @@ class LiveSpine:
     def _loop0(self) -> None:
         dt = 1.0 / max(1, int(self.cfg.target_fps))
         last_frame_id = 0
+        had_focus = False
+        focus_lost_since = 0.0
         while not self._stop.is_set():
             tick0 = time.monotonic()
             if self.stream.is_closed:
@@ -333,9 +335,18 @@ class LiveSpine:
                     self.state.emit_interrupt("ESC_STOP" if safety == "esc_pressed" else safety.upper(), bump_epoch=True)
                     self.stop(safety)
                     break
-                # focus_lost: keys already released; pause until refocused or stop if prolonged
+                # focus_lost: keys already released; stop if focus stays lost >= 0.30s after having focus
+                if safety == "focus_lost" and had_focus:
+                    if not focus_lost_since:
+                        focus_lost_since = tick0
+                    elif tick0 - focus_lost_since >= 0.30:
+                        self.state.emit_interrupt("FOCUS_LOST", bump_epoch=True)
+                        self.stop("focus_lost")
+                        break
                 self._stop.wait(0.05)
                 continue
+            had_focus = True
+            focus_lost_since = 0.0
 
             pkt = self.stream.latest()
             if pkt is None:
@@ -515,6 +526,18 @@ class LiveSpine:
                 self.motor.release_all()
             return "done", (0.0, 0.0), 1.0, False
 
+        # INTERACT_HOLD without an explicit target keeps the crosshair steady (no crack-texture drift)
+        if beh == ServoBehavior.INTERACT_HOLD and pol.target_bbox_norm is None and pol.target_label is None:
+            self.motor.set_held_keys(pol.move_keys)
+            if pol.hold_button:
+                self.motor.set_held_buttons([pol.hold_button])
+            else:
+                self.motor.set_held_buttons(())
+            if motion is not None and pol.stop_condition == "change_spike" and motion.diff_frac >= 0.20:
+                return "done", (0.0, 0.0), 1.0, False
+            self._check_stuck(pol, motion)
+            return "active", (0.0, 0.0), 1.0, False
+
         # TRACK_AND_APPROACH or INTERACT_HOLD: seed/update visual tracker + PID aim + holds
         if self._seeded_policy_id != pol.policy_id:
             bbox = self._resolve_target_bbox(pol)
@@ -535,9 +558,10 @@ class LiveSpine:
             tcy = 0.5 * (tr.bbox_norm[1] + tr.bbox_norm[3])
             aim_err = (tcx - 0.5, tcy - 0.5)
             if mode == ControlMode.CAMERA_3D:
-                dx, dy = self._pid.step((tcx, tcy))
-                if dx or dy:
-                    self.motor.move_relative(dx, dy)
+                if beh != ServoBehavior.INTERACT_HOLD or abs(tcx - 0.5) > 0.06 or abs(tcy - 0.5) > 0.06:
+                    dx, dy = self._pid.step((tcx, tcy))
+                    if dx or dy:
+                        self.motor.move_relative(dx, dy)
         elif lost and pol.stop_condition == "target_gone":
             self.state.emit_interrupt("TARGET_LOST", {"policy_id": pol.policy_id})
             return "done", aim_err, conf, True
@@ -646,6 +670,9 @@ class LiveSpine:
 
             pkt = self.stream.latest()
             if pkt is None:
+                continue
+            if not self.motor.is_focused() and (time.monotonic() - self._t_start) > 0.5:
+                self._stop.wait(0.1)
                 continue
 
             req_epoch = self.state.world_epoch
