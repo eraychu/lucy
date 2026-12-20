@@ -103,6 +103,7 @@ ARACLAR = (
                              'window': {'type': 'string', 'description': _PENCERE_OKU}}},
         yurut=_eski('inspect_ui_tree'),
         etki='okuma',
+        aileler=('uygulama',),
         kanallar=_BEYIN_TAM, grup='otonom', sira=40,
     ),
     Arac(
@@ -118,6 +119,7 @@ ARACLAR = (
               'required': ['target_name']},
         yurut=_eski('click_ui_element'),
         etki='gui',
+        aileler=('uygulama',),
         kanallar=_BEYIN_TAM, grup='otonom', sira=50,
     ),
     Arac(
@@ -133,6 +135,7 @@ ARACLAR = (
               'required': ['target_name', 'text']},
         yurut=_eski('type_into_ui_element'),
         etki='gui',
+        aileler=('uygulama',),
         kanallar=_BEYIN_TAM, grup='otonom', sira=60,
     ),
     Arac(

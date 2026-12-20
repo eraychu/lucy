@@ -10,9 +10,14 @@ Zero game-specific heuristics (ADR-073):
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
 import time
 import cv2
 import numpy as np
+
+from core.jarvis_log import swallowed as _swallowed
 
 _WORK_W, _WORK_H = 320, 180
 _FLOW_W, _FLOW_H = 128, 72
@@ -211,3 +216,182 @@ class PidAim:
         dx = max(-self.max_step, min(self.max_step, self.kp_x * ex + self.kd * dex))
         dy = max(-self.max_step, min(self.max_step, self.kp_y * ey + self.kd * dey))
         return dx, dy
+
+
+_CALIB_W, _CALIB_H = 320, 180
+_CALIB_X1, _CALIB_X2 = int(_CALIB_W * 0.2), int(_CALIB_W * 0.8)
+_CALIB_Y1, _CALIB_Y2 = int(_CALIB_H * 0.2), int(_CALIB_H * 0.8)
+_CALIB_HANNING = cv2.createHanningWindow((_CALIB_X2 - _CALIB_X1, _CALIB_Y2 - _CALIB_Y1), cv2.CV_64F)
+_KEY_SANITIZE_RE = re.compile(r"[^a-z0-9._-]+")
+
+
+def _center_gray_crop(bgr: np.ndarray) -> np.ndarray | None:
+    if bgr is None or bgr.size == 0:
+        return None
+    small = cv2.resize(bgr, (_CALIB_W, _CALIB_H), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
+    return gray[_CALIB_Y1:_CALIB_Y2, _CALIB_X1:_CALIB_X2]
+
+
+def _crop_has_texture(crop: np.ndarray | None) -> bool:
+    if crop is None or crop.size == 0:
+        return False
+    if float(crop.std()) < 12.0:
+        return False
+    return float(cv2.Laplacian(crop, cv2.CV_32F).var()) >= 20.0
+
+
+def measure_visual_shift(before_bgr: np.ndarray, after_bgr: np.ndarray) -> tuple[float, float, float]:
+    """Measure normalized camera rotation `(norm_sx, norm_sy, response)` between two BGR frames.
+
+    Sign convention: rotating camera right (`dx > 0`) shifts image content left, so this returns
+    positive `norm_sx`. Pitching camera down (`dy > 0`) returns positive `norm_sy`.
+    Low-texture / flat frames return `(0.0, 0.0, 0.0)`.
+    """
+    crop_a = _center_gray_crop(before_bgr)
+    crop_b = _center_gray_crop(after_bgr)
+    if not _crop_has_texture(crop_a) or crop_b is None or crop_b.shape != crop_a.shape:
+        return 0.0, 0.0, 0.0
+    (sx, sy), resp = cv2.phaseCorrelate(np.float64(crop_a), np.float64(crop_b), _CALIB_HANNING)
+    if not (np.isfinite(sx) and np.isfinite(sy) and np.isfinite(resp)):
+        return 0.0, 0.0, 0.0
+    return float(-sx / _CALIB_W), float(-sy / _CALIB_H), float(resp)
+
+
+class CameraCalibrator:
+    """Safe, online self-calibrating relative-mouse-to-screen gain (zero game-specific code)."""
+
+    DEFAULT_PX_X = 650.0
+    MIN_PX_X = 250.0
+    MAX_PX_X = 2500.0
+    MIN_PX_Y = 150.0
+    MAX_PX_Y = 2000.0
+    HFOV_DEG = 90.0
+
+    def __init__(
+        self,
+        key: str = "default",
+        *,
+        aspect: float = 16.0 / 9.0,
+        store_path: Path | None = None,
+    ) -> None:
+        self.key = _KEY_SANITIZE_RE.sub("_", str(key or "default").strip().lower()).strip("_")[:48] or "default"
+        self.aspect = max(0.5, min(4.0, float(aspect or (16.0 / 9.0))))
+        if store_path is not None:
+            self._store_path = Path(store_path)
+        else:
+            from core import data_paths
+            self._store_path = data_paths.data_file("JARVIS_SPINE_CALIB_FILE", "spine_calib.json")
+
+        self.px_per_screen_x: float = self.DEFAULT_PX_X
+        self.px_per_screen_y: float = self._clamp_y(self.DEFAULT_PX_X / self.aspect)
+        self.samples: int = 0
+        self.y_calibrated: bool = False
+        self._load()
+
+    def _clamp_x(self, v: float) -> float:
+        return max(self.MIN_PX_X, min(self.MAX_PX_X, float(v)))
+
+    def _clamp_y(self, v: float) -> float:
+        return max(self.MIN_PX_Y, min(self.MAX_PX_Y, float(v)))
+
+    def set_aspect(self, w: int, h: int) -> None:
+        if w > 0 and h > 0:
+            self.aspect = max(0.5, min(4.0, float(w) / float(h)))
+            if not self.y_calibrated:
+                self.px_per_screen_y = self._clamp_y(self.px_per_screen_x / self.aspect)
+
+    def _load(self) -> None:
+        try:
+            if not self._store_path.is_file():
+                return
+            data = json.loads(self._store_path.read_text(encoding="utf-8"))
+            entry = data.get(self.key) if isinstance(data, dict) else None
+            if not isinstance(entry, dict):
+                return
+            gx = float(entry.get("px_per_screen_x", 0.0))
+            gy = float(entry.get("px_per_screen_y", 0.0))
+            if self.MIN_PX_X <= gx <= self.MAX_PX_X:
+                self.px_per_screen_x = gx
+            if self.MIN_PX_Y <= gy <= self.MAX_PX_Y:
+                self.px_per_screen_y = gy
+            self.samples = max(0, int(entry.get("samples") or 0))
+            self.y_calibrated = bool(entry.get("y_calibrated"))
+        except (OSError, ValueError, TypeError):
+            _swallowed()
+
+    def save(self) -> None:
+        try:
+            from core import data_paths
+            data: dict = {}
+            if self._store_path.is_file():
+                try:
+                    loaded = json.loads(self._store_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        data = loaded
+                except (OSError, ValueError):
+                    data = {}
+            data[self.key] = {
+                "px_per_screen_x": round(self.px_per_screen_x, 2),
+                "px_per_screen_y": round(self.px_per_screen_y, 2),
+                "samples": int(self.samples),
+                "y_calibrated": bool(self.y_calibrated),
+            }
+            data_paths.atomic_write_json(self._store_path, data, indent=2)
+        except (OSError, ValueError, TypeError):
+            _swallowed()
+
+    def has_good_texture(self, bgr: np.ndarray) -> bool:
+        return _crop_has_texture(_center_gray_crop(bgr))
+
+    def norm_to_px(self, dx_norm: float, dy_norm: float) -> tuple[float, float]:
+        return float(dx_norm) * self.px_per_screen_x, float(dy_norm) * self.px_per_screen_y
+
+    def deg_to_px(self, dyaw_deg: float, dpitch_deg: float) -> tuple[float, float]:
+        px_per_deg_x = self.px_per_screen_x / self.HFOV_DEG
+        px_per_deg_y = self.px_per_screen_y / (self.HFOV_DEG / self.aspect)
+        return float(dyaw_deg) * px_per_deg_x, float(dpitch_deg) * px_per_deg_y
+
+    def px_to_deg(self, dx_px: float, dy_px: float) -> tuple[float, float]:
+        px_per_deg_x = max(1e-3, self.px_per_screen_x / self.HFOV_DEG)
+        px_per_deg_y = max(1e-3, self.px_per_screen_y / (self.HFOV_DEG / self.aspect))
+        return float(dx_px) / px_per_deg_x, float(dy_px) / px_per_deg_y
+
+    def accept_probe(self, before_bgr: np.ndarray, after_bgr: np.ndarray, probe_dx_px: float = 60.0) -> bool:
+        norm_sx, _norm_sy, resp = measure_visual_shift(before_bgr, after_bgr)
+        if resp < 0.30 or abs(norm_sx) < 0.02 or (norm_sx * probe_dx_px) <= 0.0:
+            return False
+        implied_x = abs(probe_dx_px) / abs(norm_sx)
+        if not (self.MIN_PX_X <= implied_x <= self.MAX_PX_X):
+            return False
+        self.px_per_screen_x = implied_x
+        self.px_per_screen_y = self._clamp_y(implied_x / self.aspect)
+        self.samples = 1
+        self.save()
+        return True
+
+    def update_from_turn(self, before_bgr: np.ndarray, after_bgr: np.ndarray, sent_dx: float, sent_dy: float) -> bool:
+        norm_sx, norm_sy, resp = measure_visual_shift(before_bgr, after_bgr)
+        if resp < 0.25:
+            return False
+        alpha = 0.30 if self.samples < 3 else 0.18
+        updated_x = False
+        updated_y = False
+        if abs(sent_dx) >= 25.0 and (norm_sx * sent_dx) > 0.0 and 0.02 <= abs(norm_sx) <= 0.45:
+            implied_x = abs(sent_dx) / abs(norm_sx)
+            if self.MIN_PX_X <= implied_x <= self.MAX_PX_X:
+                self.px_per_screen_x = self._clamp_x((1.0 - alpha) * self.px_per_screen_x + alpha * implied_x)
+                updated_x = True
+        if abs(sent_dy) >= 20.0 and (norm_sy * sent_dy) > 0.0 and 0.02 <= abs(norm_sy) <= 0.45:
+            implied_y = abs(sent_dy) / abs(norm_sy)
+            if self.MIN_PX_Y <= implied_y <= self.MAX_PX_Y:
+                self.px_per_screen_y = self._clamp_y((1.0 - alpha) * self.px_per_screen_y + alpha * implied_y)
+                self.y_calibrated = True
+                updated_y = True
+        if updated_x and not updated_y and not self.y_calibrated:
+            self.px_per_screen_y = self._clamp_y(self.px_per_screen_x / self.aspect)
+        if updated_x or updated_y:
+            self.samples += 1
+            self.save()
+            return True
+        return False

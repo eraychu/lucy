@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.spine import (  # noqa: E402
+    CameraCalibrator,
     ControlMode,
     FramePacket,
     LiveSpine,
@@ -42,6 +43,8 @@ from core.spine import (  # noqa: E402
     WindowStream,
     format_anchor_table,
     fuse_anchors,
+    measure_visual_shift,
+    parse_memory_json,
     parse_policy_json,
     render_som_jpeg,
 )
@@ -245,7 +248,7 @@ def test_full_three_loop_async_spine_and_live_steering() -> None:
     )
 
     def steer_later() -> None:
-        time.sleep(0.25)
+        time.sleep(0.45)
         spine.update_goal("yeni hedef")
 
     threading.Thread(target=steer_later, daemon=True).start()
@@ -266,7 +269,9 @@ def test_win32input_contract_matches_motor_arbiter() -> None:
 
 def test_tool_registry_live_control() -> None:
     from core.arac import kayit
+    from core.spine import encode_b64
 
+    assert encode_b64(b"ok") == "b2s="
     a = kayit.get("live_control")
     assert a is not None and a.etki == "gorev"
     res = a.yurut({"action": "status"}, SimpleNamespace(cancel_event=None))
@@ -388,7 +393,8 @@ def test_run_live_cancel_and_update_goal_steering() -> None:
     # 1. Hard cancel stops immediately with stop_reason == "cancelled"
     cancel_ev = threading.Event()
     with patch("core.spine.LiveSpine", _FakeLiveSpine), \
-         patch.object(spine_tool, "_resolve_hwnd", return_value=(42, "Fake", "")):
+         patch.object(spine_tool, "_resolve_hwnd", return_value=(42, "Fake", "")), \
+         patch("tools.hands.focus_window", return_value=(SimpleNamespace(hwnd=42), True, "")):
         def _cancel_later() -> None:
             time.sleep(0.08)
             cancel_ev.set()
@@ -405,6 +411,7 @@ def test_run_live_cancel_and_update_goal_steering() -> None:
     turn_id = "spine-steer-test"
     with patch("core.spine.LiveSpine", _FakeLiveSpine), \
          patch.object(spine_tool, "_resolve_hwnd", return_value=(42, "Fake", "")), \
+         patch("tools.hands.focus_window", return_value=(SimpleNamespace(hwnd=42), True, "")), \
          patch.object(lane, "turn_task", return_value=turn_id), \
          voice_draft.proposal(hold, 0, cancel_ev2, None):
         def _steer_later() -> None:
@@ -474,6 +481,287 @@ def test_single_live_control_gate_registry() -> None:
     assert "cua" not in names
 
 
+def test_failover_cost_attribution_and_spine_retry_guard() -> None:
+    from unittest.mock import patch
+    from core import llm_gateway, model_policy
+
+    # 1. Role is "cheap" and build_chain("spine") excludes Claude unless explicitly requested
+    assert model_policy.role_of("spine") == "cheap"
+    with patch.object(llm_gateway, "has_keys", return_value=True), \
+         patch.object(model_policy, "brain_pairs", return_value=[("bedrock", "eu.anthropic.claude-sonnet-4-6")]), \
+         patch.object(model_policy, "cheap_pairs", return_value=[("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")]):
+        ch = llm_gateway.build_chain("spine")
+        assert all(not model_policy.is_claude_provider(p) for p, _m in ch), f"Claude leaked into spine chain: {ch}"
+        assert ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214") in ch
+
+    # 2. _invoke_brain prices using ACTUAL served (provider, model), never req_prov
+    spine = LiveSpine(
+        42,
+        "cost test",
+        cfg=SpineConfig(model="deploy:deepseek-ai/deepseek-v4.1-flash-1214", enable_gpu_grounding=False),
+        stream=WindowStream(42, synthetic_grab=lambda: None),
+        motor=MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=True),
+        grounder=LocalGrounder(enabled=False),
+    )
+    fake_resp = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content='{"done":true}'))],
+        model="claude-sonnet-4-6",
+        usage=SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=0, prompt_cache_hit_tokens=0),
+    )
+    with patch("core.llm_gateway.create", return_value=fake_resp), \
+         patch("core.llm_gateway.last_served", return_value=("bedrock", "eu.anthropic.claude-sonnet-4-6")):
+        _content, usd, used_model = spine._invoke_brain("hi", "AAAA")
+    assert abs(usd - 3.0) < 1e-6, f"expected Bedrock Sonnet $3.00, got {usd}"
+    assert "bedrock" in used_model and "claude-sonnet-4-6" in used_model, used_model
+
+    # 3. create("spine") retries transient HTTP 500 up to 2 times before succeeding
+    class _Fake500(RuntimeError):
+        status_code = 500
+
+    attempts = [0]
+
+    def _flaky_create(**_kw):
+        attempts[0] += 1
+        if attempts[0] < 3:
+            raise _Fake500("Internal Server Error")
+        return fake_resp
+
+    fake_slot = SimpleNamespace(
+        provider="deploy",
+        key_id="0",
+        client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=_flaky_create))),
+        cooldown=0.0,
+        errors=0,
+        calls=0,
+        disabled=False,
+    )
+    with patch.object(llm_gateway, "_SPINE_RETRY_DELAYS", (0.0, 0.0)), \
+         patch.object(llm_gateway, "_offline_gate", return_value=None), \
+         patch.object(llm_gateway, "fuse_check", return_value=None), \
+         patch.object(llm_gateway, "budget_gate", return_value=None), \
+         patch.object(llm_gateway, "build_chain", return_value=[("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")]), \
+         patch.object(llm_gateway, "_healthy_first", side_effect=lambda c: c), \
+         patch.object(llm_gateway, "_provider_allowed", return_value=True), \
+         patch.object(llm_gateway, "has_keys", return_value=True), \
+         patch.object(llm_gateway, "_pick", return_value=fake_slot), \
+         patch.object(llm_gateway, "_record", return_value=None), \
+         patch.object(llm_gateway, "_note_served", return_value=None):
+        resp = llm_gateway.create("spine", messages=[{"role": "user", "content": "hi"}])
+    assert resp is fake_resp and attempts[0] == 3, f"expected 3 attempts (2 retries), got {attempts[0]}"
+    assert llm_gateway.last_served() == ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")
+
+
+def test_cursor_done_after_and_focus_settle() -> None:
+    io = _FakeIO()
+    q = _FakeQuery(fg=42, alive=True, esc=False, same=True)
+    motor = MotorArbiter(42, backend=io, query=q, dry_run=False)
+    t0 = time.monotonic()
+    assert motor.click_desktop(50, 50, focus_settle_s=0.14)
+    assert time.monotonic() - t0 >= 0.12, "focus_settle_s did not sleep"
+
+    idx = [0]
+
+    def synth_grab() -> FramePacket:
+        idx[0] += 1
+        img = np.full((180, 320, 3), 240, dtype=np.uint8)
+        return FramePacket(frame_id=idx[0], ts=time.monotonic(), bgr=img, rect=(0, 0, 320, 180), backend="synthetic")
+
+    calls = [0]
+
+    def one_shot_brain(_text: str, _b64: str) -> tuple[str, float, str]:
+        calls[0] += 1
+        return json.dumps({
+            "thought": "click and type",
+            "done": False,
+            "done_after": True,
+            "summary": "Not yazıldı.",
+            "behavior": "click_anchor",
+            "target_bbox_norm": [0.2, 0.2, 0.8, 0.8],
+            "type_text": "canlı",
+            "press_enter": True,
+            "timeout_s": 3.0,
+        }), 0.0004, "deploy:deepseek-v4.1-flash-1214"
+
+    io2 = _FakeIO()
+    spine = LiveSpine(
+        42,
+        "type live",
+        cfg=SpineConfig(target_fps=60, brain_heartbeat_s=2.0, max_duration_s=3.0, enable_gpu_grounding=False),
+        stream=WindowStream(42, target_fps=60, synthetic_grab=synth_grab),
+        motor=MotorArbiter(42, backend=io2, query=_FakeQuery(fg=42), dry_run=False),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=one_shot_brain,
+        mode_detector=lambda _r: ControlMode.CURSOR,
+    )
+    rep = spine.run_until_done()
+    assert rep.done and rep.stop_reason == "done" and rep.loop2_calls == 1, rep
+    assert rep.summary == "Not yazıldı."
+    typed = "".join(chr(e[1]) for e in io2.events if e[0] == "unit" and e[2] is True)
+    assert typed == "canlı", f"expected 'canlı', got {typed!r}"
+
+
+def test_hud_ruler_and_camera_calibrator() -> None:
+    import tempfile
+
+    base = np.full((360, 640, 3), 50, dtype=np.uint8)
+    j_plain, w1, h1 = render_som_jpeg(base, (), long_edge=480, crosshair=False)
+    j_hud, w2, h2 = render_som_jpeg(base, (), long_edge=480, crosshair=True)
+    assert (w1, h1) == (w2, h2) == (480, 270)
+    im_plain = cv2.imdecode(np.frombuffer(j_plain, np.uint8), cv2.IMREAD_COLOR)
+    im_hud = cv2.imdecode(np.frombuffer(j_hud, np.uint8), cv2.IMREAD_COLOR)
+    assert int((cv2.absdiff(im_plain, im_hud) > 10).sum()) > 500, "HUD ruler did not draw guides/labels"
+
+    # Low-texture frame rejected
+    flat = np.full((180, 320, 3), 120, dtype=np.uint8)
+    assert measure_visual_shift(flat, flat) == (0.0, 0.0, 0.0)
+
+    # Textured synthetic camera rotation: shift image left by 32 px => camera rotated right (+0.10 screen)
+    rng = np.random.default_rng(7)
+    tex = rng.integers(0, 256, (180, 320, 3), dtype=np.uint8)
+    tex = cv2.GaussianBlur(tex, (5, 5), 1.2)
+    shifted = np.roll(tex, -32, axis=1)
+    sx, sy, resp = measure_visual_shift(tex, shifted)
+    assert resp > 0.5 and abs(sx - 0.10) < 0.02 and abs(sy) < 0.02, (sx, sy, resp)
+
+    with tempfile.TemporaryDirectory() as td:
+        store = Path(td) / "spine_calib.json"
+        cal = CameraCalibrator("javaw.exe", store_path=store)
+        # Out-of-range gain rejected (e.g. probe_dx=10 => implied 100 < 250)
+        assert not cal.accept_probe(tex, shifted, probe_dx_px=10.0)
+        assert cal.samples == 0
+        # Valid gain accepted (probe_dx=60 => implied 600 px/screen)
+        assert cal.accept_probe(tex, shifted, probe_dx_px=60.0)
+        assert cal.samples == 1 and abs(cal.px_per_screen_x - 600.0) < 80.0
+        # Online EMA update smoothly nudges gain toward 900
+        old_x = cal.px_per_screen_x
+        assert cal.update_from_turn(tex, shifted, sent_dx=90.0, sent_dy=0.0)
+        assert old_x < cal.px_per_screen_x < 900.0
+        # Persists and reloads cleanly
+        cal2 = CameraCalibrator("javaw.exe", store_path=store)
+        assert abs(cal2.px_per_screen_x - cal.px_per_screen_x) < 0.1 and cal2.samples == 2
+
+
+def test_one_shot_aim_fixed_angle_explore_and_pitch_clamp() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        cal = CameraCalibrator("test3d", store_path=Path(td) / "calib.json")
+        idx = [0]
+
+        def synth_grab() -> FramePacket:
+            idx[0] += 1
+            img = np.full((180, 320, 3), 40, dtype=np.uint8)
+            return FramePacket(frame_id=idx[0], ts=time.monotonic(), bgr=img, rect=(0, 0, 320, 180), backend="synthetic")
+
+        io = _FakeIO()
+        motor = MotorArbiter(42, backend=io, query=_FakeQuery(fg=42), dry_run=False)
+        step = [0]
+
+        def brain_seq(_text: str, _b64: str) -> tuple[str, float, str]:
+            step[0] += 1
+            if step[0] == 1:
+                return json.dumps({"thought": "aim right", "behavior": "aim_at", "aim_at_norm": [0.7, 0.5]}), 0.0, "fake"
+            if step[0] == 2:
+                return json.dumps({"thought": "scan 45", "behavior": "explore_scan", "turn_yaw_deg": 45.0}), 0.0, "fake"
+            if step[0] == 3:
+                return json.dumps({"thought": "extreme pitch", "behavior": "aim_at", "aim_at_norm": [0.5, 1.0]}), 0.0, "fake"
+            if step[0] == 4:
+                return json.dumps({"thought": "extreme pitch 2", "behavior": "aim_at", "aim_at_norm": [0.5, 1.0]}), 0.0, "fake"
+            return json.dumps({"thought": "done", "done": True, "summary": "ok"}), 0.0, "fake"
+
+        spine = LiveSpine(
+            42,
+            "3d test",
+            cfg=SpineConfig(target_fps=60, brain_heartbeat_s=0.3, max_duration_s=5.0, enable_gpu_grounding=False),
+            stream=WindowStream(42, target_fps=60, synthetic_grab=synth_grab),
+            motor=motor,
+            grounder=LocalGrounder(enabled=False),
+            brain_call=brain_seq,
+            mode_detector=lambda _r: ControlMode.CAMERA_3D,
+            calibrator=cal,
+        )
+        rep = spine.run_until_done()
+        assert rep.done and step[0] >= 5, (rep, step[0])
+        assert abs(spine._est_pitch_deg) <= 65.5, f"pitch exceeded clamp: {spine._est_pitch_deg}"
+        # Total yaw should be roughly +0.2*90 + 45 = +63 deg (NOT infinite spin!)
+        assert 40.0 <= spine._est_yaw_deg <= 90.0, f"unexpected yaw: {spine._est_yaw_deg}"
+
+
+def test_compass_memory_and_ineffective_action_warning() -> None:
+    parsed = parse_memory_json('{"thought":"x","memory":{"subgoals":"1/3 wood","spatial":"yaw+45","lesson":"move closer"}}')
+    assert parsed == {"subgoals": "1/3 wood", "spatial": "yaw+45", "lesson": "move closer"}
+
+    idx = [0]
+
+    def static_grab() -> FramePacket:
+        idx[0] += 1
+        img = np.full((180, 320, 3), 60, dtype=np.uint8)
+        return FramePacket(frame_id=idx[0], ts=time.monotonic(), bgr=img, rect=(0, 0, 320, 180), backend="synthetic")
+
+    seen_prompts: list[str] = []
+
+    def brain_mem(user_text: str, _b64: str) -> tuple[str, float, str]:
+        seen_prompts.append(user_text)
+        if len(seen_prompts) == 1:
+            return json.dumps({
+                "thought": "hold left on tree",
+                "behavior": "interact_hold",
+                "hold_button": "left",
+                "timeout_s": 1.1,
+                "memory": {"subgoals": "0/3 odun", "spatial": "kuzey", "lesson": "deneme"},
+            }), 0.0, "fake"
+        return json.dumps({"thought": "stop", "done": True, "summary": "ok"}), 0.0, "fake"
+
+    spine = LiveSpine(
+        42,
+        "mem test",
+        cfg=SpineConfig(target_fps=30, brain_heartbeat_s=2.0, max_duration_s=4.0, enable_gpu_grounding=False),
+        stream=WindowStream(42, target_fps=30, synthetic_grab=static_grab),
+        motor=MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=True),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain_mem,
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+    )
+    rep = spine.run_until_done()
+    assert rep.done and len(seen_prompts) >= 2
+    p2 = seen_prompts[1]
+    assert "PUSULA:" in p2
+    assert "0/3 odun" in p2 and "kuzey" in p2 and "deneme" in p2, p2
+    assert "UYARI" in p2 and "interact_hold" in p2, p2
+
+
+def test_bring_front_default_and_failure() -> None:
+    from unittest.mock import patch
+    from core.arac import spine as spine_tool
+
+    with patch.object(spine_tool, "_resolve_hwnd", return_value=(77, "Target", "")), \
+         patch("tools.hands.focus_window", return_value=(None, False, "blocked")) as mock_focus:
+        out = spine_tool._run_live({"window": "Target", "goal": "test"}, SimpleNamespace(cancel_event=None))
+    assert "YAPILMADI" in out and "öne getirilemedi" in out, out
+    mock_focus.assert_called_once_with(77)
+
+    class _MinSpine:
+        def __init__(self, hwnd, goal, cfg=None):
+            self._done_ev = threading.Event()
+        def stop(self, reason="stopped"):
+            pass
+        def run_until_done(self):
+            self._done_ev.set()
+            return SimpleNamespace(
+                goal="t", model="m", stop_reason="done", done=True, summary="ok",
+                elapsed_s=0.1, loop0_frames=1, loop0_fps=10.0, loop1_runs=0, loop1_median_ms=0.0,
+                loop2_calls=1, loop2_stale_dropped=0, loop2_median_ms=1.0, cost_usd=0.0,
+                events_sent=0, capture_backend="synthetic", history=[],
+            )
+
+    with patch.object(spine_tool, "_resolve_hwnd", return_value=(77, "Target", "")), \
+         patch("tools.hands.focus_window") as mock_focus2, \
+         patch("core.spine.LiveSpine", _MinSpine):
+        out2 = spine_tool._run_live({"window": "Target", "goal": "test", "bring_front": False}, SimpleNamespace(cancel_event=None))
+    assert "durum=done" in out2
+    mock_focus2.assert_not_called()
+
+
 def main() -> None:
     tests = [
         test_epoch_preemption_rejects_stale_policy,
@@ -488,6 +776,12 @@ def main() -> None:
         test_run_live_cancel_and_update_goal_steering,
         test_focus_loss_stops_spine_and_releases_keys,
         test_single_live_control_gate_registry,
+        test_failover_cost_attribution_and_spine_retry_guard,
+        test_cursor_done_after_and_focus_settle,
+        test_hud_ruler_and_camera_calibrator,
+        test_one_shot_aim_fixed_angle_explore_and_pitch_clamp,
+        test_compass_memory_and_ineffective_action_warning,
+        test_bring_front_default_and_failure,
     ]
     for fn in tests:
         fn()

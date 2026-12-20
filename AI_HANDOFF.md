@@ -1,8 +1,29 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-20 (`live_control` live reality test on Notepad + Minecraft 1.21.11, single-gate consolidation, `update_goal` steering, worktree cleanup).
+> Last updated: 2026-12-20 (3-gear desktop speed, 3D HUD ruler + online calib, working memory, real Lucy Exam 1 + Exam 2 live results).
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
+
+## 3-Gear Desktop Speed, 3D HUD/Calibration, Working Memory & Real Lucy Live Exams (2026-12-20)
+- **5 packages built & offline-verified (`core/model_policy.py`, `core/llm_gateway.py`, `core/arac/ekran.py`, `core/understanding/capabilities.py`, `core/spine/*`, `core/arac/spine.py`):**
+  1. `"spine"` role set to `"cheap"`; `build_chain("spine")` excludes Claude/Bedrock unless explicitly requested and filters non-seeing models; `create("spine")` does 2 short retries (`0.35s`, `0.8s`) on transient `500`/network errors; `_invoke_brain` prices using `llm_gateway.last_served()`.
+  2. Wired `inspect_ui_tree`, `click_ui_element`, `type_into_ui_element` into `uygulama` family (golden prefix/order untouched) with 3-gear hint; added `click_desktop(..., focus_settle_s=0.13)` (`0.14s` in `CLICK_ANCHOR`) and `PolicySpec.done_after`.
+  3. Added semi-transparent `CAMERA_3D` HUD ruler (`x: 0.2/0.35/0.5/0.65/0.8`, `y: 0.25/0.5/0.75`), texture-guarded `measure_visual_shift` + `CameraCalibrator` (`250–2500 px/screen_x`, online EMA, `data/spine_calib.json`), one-shot `aim_at`, fixed-angle `explore_scan` (`turn_yaw_deg`, `turn_pitch_deg`), and `[-65°, +65°]` pitch clamp.
+  4. Added `est_yaw_deg` / `est_pitch_deg` compass, compact `memory` (`subgoals`, `spatial`, `lesson`), and automatic ineffective-action warnings.
+  5. Added `bring_front=True` default (`tools.hands.focus_window`) and non-Lucy foreground fallback in `core/arac/spine.py`; added concise `[spine]` per-step observability log.
+- **Offline gate:** `tests/live_spine_test.py` **18/18**, `tests/understanding_lane_test.py` **111/111**, `tests/arac_esdegerlik_test.py` **14/14** (golden unchanged), `tests/run_all.py -j 4` → **419 PASS, 1 FAIL (`proc_handles_test` parallel flake → 52/52 standalone), 0 TIMEOUT, 1 SKIP**, `tools/lint.py` → **`LINT GEÇTİ`** (`F401` 50 → 49).
+- **Live Exam 1 — Real Open Lucy (`run_jarvis3d.py` via `lucy_drive.py start --dev`, Deploy DeepSeek 1214) + Windows 11 Notepad:**
+  - **1A (natural command):** wrote exact `"canlı test 3 vites tam gaz"` (`26 karakter`), zero dropped first char.
+  - **Real bug caught & fixed in 1B:** `encode_b64` was missing from `core/spine/__init__.py`, causing `ImportError` on `live_control` (K22 blocked Lucy's self-edit attempt; she fell back to `ekranda_yap` cleanly). Fixed + test added.
+  - **1C (`live_control run`, `CURSOR` + `done_after` + `focus_settle` + `bring_front`):** **1 `spine` call (`2.36 s`)**, `live_control` **`5.01 s`** (down from `13.92 s`), exact `"canlı ikinci vites"` (`St 1, Süt 19 | 18 karakter`), zero dropped first char, visually verified (`lucy_exam1c_proof.png`), **`$0.001`**, zero Bedrock failover.
+- **Live Exam 2 — Real Open Lucy + Single-Player Minecraft 1.21.11 (`0x115092E`, Deploy DeepSeek 1214, Opera GX video playing on left monitor):**
+  - **Retry guard proven live:** transient Deploy `500` on step 1 at `07:31:05` retried after `0.35s` and recovered cleanly (**0 Bedrock failovers**).
+  - **Focus / safety:** ZERO `focus_lost` conflicts with Lucy's Qt avatar or left-monitor video; all 8 keys (`LMB/RMB/W/A/S/D/SHIFT/SPACE`) verified **`False`** after both 2A and 2B.
+  - **2A (3 wood, 65s cap, night-time dark scene):** 16 spine calls (0 `parse_err`, ~$0.0052 + $0.001 chat). DeepSeek 1214 `effort="none"` maintained rich `memory` (`subgoals`/`spatial`/`lesson`), read real HUD coordinates (`aim=(0.72,0.58)`, `(0.80,0.35)`, `(0.78,0.50)`), no Mevlana spin, and honestly reported 0 wood collected in the dark. `spine_calib.json` was not written (night-time low texture safely stayed on `650/366` default).
+  - **2B (live `"dur"` intervention):** `/api/command` `"dur"` sent mid-run at `07:32:48` → understood in `3.19s` → Lucy stopped cleanly (`"Tamam, durdum."`) at `07:32:54`, all keys `False`.
+  - **2 real minor bugs caught & fixed post-2A:** (1) `PidAim` in `TRACK_AND_APPROACH` bypassed the `±65°` pitch clamp (pitch hit `+85°`/`+78.1°`); now clamped. (2) `_finalize_policy_outcome` compared pre-turn `pkt.bgr` to itself after instant `aim_at`/`explore_scan` turns (`diff=0.000`); now reads `(self.stream.latest() or pkt).bgr`.
+- **Session total live spend:** **~$0.013** (Deploy DeepSeek 1214 only, well under `$0.35` cap).
+- **Next:** Daytime Minecraft re-run to confirm wood collection + `spine_calib.json` online EMA persistence after the 2 post-2A fixes, and verify physical mic live steering.
 
 ## `live_control` live reality test, fixes & single-gate consolidation (2026-12-20, after `b95828c`)
 - **Live Test A — Desktop Notepad (`%TEMP%\lucy_test_a.txt`, `0x1C60EEE`, Deploy 1214):**

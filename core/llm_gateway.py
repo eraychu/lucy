@@ -68,6 +68,29 @@ def _stream_timeout(total: float):
 _LOCK = threading.Lock()
 _slots: dict[str, list["_Slot"]] = {}
 _rr: dict[str, int] = {}
+_LAST_SERVED = threading.local()
+_SPINE_RETRY_DELAYS = (0.35, 0.8)
+
+
+def last_served() -> tuple[str, str] | None:
+    """Return the `(provider, served_model)` pair that answered the latest `create()` call on this thread."""
+    pair = getattr(_LAST_SERVED, "pair", None)
+    return pair if isinstance(pair, tuple) and len(pair) == 2 else None
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    if _is_request_fault(exc):
+        return False
+    status = getattr(exc, "status_code", None)
+    text = str(exc).lower()
+    if _is_billing(status, text) or status in (401, 403):
+        return False
+    if status in (500, 502, 503, 504):
+        return True
+    return type(exc).__name__ in (
+        "InternalServerError", "APIConnectionError", "APITimeoutError",
+        "ReadTimeout", "ConnectError", "ConnectTimeout", "RemoteProtocolError", "ConnectionError",
+    )
 
 
 class ProviderIsolationError(RuntimeError):
@@ -1031,6 +1054,13 @@ def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]
     for pair in chain_for(purpose, backup=pool):
         if pair not in chain:
             chain.append(pair)
+    if purpose == "spine":
+        explicit_claude = bool(explicit and is_claude_provider(explicit[0]))
+        if not explicit_claude:
+            chain = [p for p in chain if not is_claude_provider(p[0])]
+        seeing = [p for p in chain if (explicit is not None and p == explicit) or model_sees(p[0], p[1])]
+        if seeing:
+            chain = seeing
     chain = [p for p in chain if _provider_allowed(p[0])]
     usable = [p for p in chain if has_keys(p[0])]
     return usable or chain[:1]
@@ -1190,6 +1220,7 @@ def create(purpose="chat", timeout=None, **kw):
     _offline_gate(purpose)
     fuse_check(purpose)
     budget_gate(purpose)
+    _LAST_SERVED.pair = None
     stream = bool(kw.pop("stream", False))
     chain = build_chain(purpose, kw.get("model"))
     if not kw.get("model"):   # 6i: speech paths (pure conversation) on Haiku, decided per call
@@ -1219,20 +1250,39 @@ def create(purpose="chat", timeout=None, **kw):
         kw2 = _prepare(provider, purpose, {**kw, "model": model_name})
         kw2["model"] = model_name
         t0 = time.monotonic()
-        try:
-            resp = slot.client.chat.completions.create(timeout=timeout, **kw2)
+        max_retries = len(_SPINE_RETRY_DELAYS) if purpose == "spine" else 0
+        resp = None
+        last_exc = None
+        for attempt in range(max_retries + 1):
+            try:
+                resp = slot.client.chat.completions.create(timeout=timeout, **kw2)
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt < max_retries and _is_transient_error(exc):
+                    delay = _SPINE_RETRY_DELAYS[attempt]
+                    log.warning(f"{purpose}: {provider}/{model_name} geçici hata ({type(exc).__name__}: {str(exc)[:60]}); "
+                                f"{delay:.2f}s sonra tekrar ({attempt + 1}/{max_retries})")
+                    time.sleep(delay)
+                    continue
+                break
+        if last_exc is None and resp is not None:
+            served = str(getattr(resp, "model", "") or "")
+            served_model = served if (slot.provider == "anthropic" and served and served != model_name) else model_name
+            _LAST_SERVED.pair = (provider, served_model)
             _record(slot, purpose, model_name, t0, resp, ok=True)
             _note_served(chain, idx, provider, model_name, purpose, request_fault, explicit=explicit_pair(kw.get("model")))
             return resp
-        except Exception as exc:
-            last = exc
-            _record(slot, purpose, model_name, t0, None, ok=False, exc=exc)
-            if is_claude_provider(provider) and _is_request_fault(exc):
-                request_fault = True
-                if _drop_pictures(kw):   # a picture was part of the refused request: this model once more, without it
-                    chain.insert(idx + 1, (provider, model_name))
-            log.warning(f"{purpose}: {provider}/{model_name} başarısız ({type(exc).__name__}: {str(exc)[:80]}) -> sıradaki")
-            continue
+        exc = last_exc
+        last = exc
+        _record(slot, purpose, model_name, t0, None, ok=False, exc=exc)
+        if is_claude_provider(provider) and _is_request_fault(exc):
+            request_fault = True
+            if _drop_pictures(kw):   # a picture was part of the refused request: this model once more, without it
+                chain.insert(idx + 1, (provider, model_name))
+        log.warning(f"{purpose}: {provider}/{model_name} başarısız ({type(exc).__name__}: {str(exc)[:80]}) -> sıradaki")
+        continue
     if last is None and allowed_providers() is not None:
         raise _isolation_error(purpose)
     raise last or RuntimeError("Kullanılabilir LLM sağlayıcısı/anahtarı yok (.env anahtarlarını kontrol et)")

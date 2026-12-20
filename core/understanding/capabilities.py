@@ -77,12 +77,16 @@ CATALOG: dict[str, Yetenek] = dict([
        {"browser_tab", "open_target", "page_state", "screen_click"},
        "Sekme işleri için `browser_tab` (ac/kapat/durum); tarayıcının tamamını kapatma. Sonuç 'DOĞRULANAMADI' ise "
        "'kapattım' deme."),
-    _y("uygulama", "bir programı ya da pencereyi açmak, kapatmak", "tool",
+    _y("uygulama", "bir programı ya da pencereyi açmak, kapatmak ve içinde işlem yapmak, tıklamak, yazı yazmak", "tool",
        {"open_target", "close_app", "browser_close", "browser_tab", "get_active_context", "page_state",
-        "screen_click"},
+        "screen_click", "inspect_ui_tree", "click_ui_element", "type_into_ui_element"},
        "Açmak için `open_target`. Bir sekmeyi/videoyu kapatmak için `browser_tab` (eylem='kapat'); uygulamanın TAMAMI "
        "için `close_app` (run_powershell Stop-Process ya da tıklama DEĞİL). Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme. "
-       "Açık bir uygulama penceresini görsel olarak canlı kullanmak/tıklamak gerekirse `live_control` kullan."),
+       "Uygulama içinde 3-vites hız sırası: (1) Standart Windows uygulamalarında (Not Defteri, Ayarlar, dosya gezgini vb.) "
+       "önce hızlı UIA/doğrudan girdi araçlarını kullan (`type_text`, `press_keys`, `type_into_ui_element`, "
+       "`click_ui_element`, gerekirse `inspect_ui_tree`; hedef pencereyi `window` parametresiyle ver); "
+       "(2) Yalnızca UIA'nın göremediği görsel/özel arayüzlerde `live_control` (action='run') kullan; "
+       "(3) 3B/gerçek zamanlı oyunlarda `live_control`."),
     _y("medya", "çalan müziği/videoyu oynatmak, duraklatmak, sonraki/önceki, çalan şeyin (müzik, video, oyun) ya da bilgisayarın ses düzeyi (kapatmak değil)", "tool",
        {"media_control"},
        "Medya işleri için `media_control` kullan; pencere/ekran araçlarıyla dolaşma."),

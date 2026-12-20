@@ -10,7 +10,9 @@ Connects Lucy's main brain directly to `core/spine`:
 """
 from __future__ import annotations
 
+import os
 import threading
+import time
 from typing import Any
 
 from core.arac.kayit import Arac
@@ -25,6 +27,13 @@ def _resolve_hwnd(window: str) -> tuple[int, str, str]:
 
     if not spec:
         w = hands.foreground_win()
+        my_pid = os.getpid()
+        if w is not None and w.pid == my_pid:
+            for h in hands.BACKEND.top_windows():
+                cand = hands.win_of(h)
+                if cand is not None and cand.pid != my_pid:
+                    return int(cand.hwnd), cand.label(), ""
+            return 0, "", "Odakta yalnızca Lucy penceresi var; hedef pencereyi `window` ile belirt."
         if w is None:
             return 0, "", "Odakta geçerli pencere bulunamadı."
         return int(w.hwnd), w.label(), ""
@@ -78,6 +87,13 @@ def _run_live(args: dict, b) -> str:
     hwnd, label, err = _resolve_hwnd(str(args.get("window") or ""))
     if err:
         return f"YAPILMADI — {err}"
+
+    if bool(args.get("bring_front", True)):
+        from tools import hands
+        _win, ok, detail = hands.focus_window(hwnd)
+        if not ok:
+            return f"YAPILMADI — pencere öne getirilemedi ({label}): {detail}"
+        time.sleep(0.08)
 
     seconds = max(3.0, min(120.0, float(args.get("seconds") or 20.0)))
     max_usd = max(0.01, min(1.5, float(args.get("max_usd") or 0.25)))
@@ -207,6 +223,7 @@ ARACLAR = (
                 "max_usd": {"type": "number", "description": "run harcama sınırı (USD, varsayılan 0.25)."},
                 "ocr": {"type": "boolean", "description": "inspect için yerel OCR metin tespiti (varsayılan true)."},
                 "include_popups": {"type": "boolean", "description": "Açılır menü/dropdown yakalamak için monitör kırpması."},
+                "bring_front": {"type": "boolean", "description": "Başlamadan hedef pencereyi öne getir (varsayılan true)."},
             },
             "required": ["action"],
         },

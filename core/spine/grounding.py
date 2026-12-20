@@ -146,9 +146,35 @@ def render_som_jpeg(
         cv2.putText(canvas, tag, (x1 + 2, ty1 + th + 1), cv2.FONT_HERSHEY_SIMPLEX, 0.42, col, 1, cv2.LINE_AA)
 
     if crosshair:
+        overlay = canvas.copy()
+        guide_col = (180, 255, 180)
+        x_ticks = (0.2, 0.35, 0.5, 0.65, 0.8)
+        y_ticks = (0.25, 0.5, 0.75)
+        for tx in x_ticks:
+            px = max(0, min(nw - 1, int(round(tx * nw))))
+            cv2.line(overlay, (px, 0), (px, nh - 1), guide_col, 1)
+        for ty in y_ticks:
+            py = max(0, min(nh - 1, int(round(ty * nh))))
+            cv2.line(overlay, (0, py), (nw - 1, py), guide_col, 1)
+        cv2.addWeighted(overlay, 0.35, canvas, 0.65, 0, canvas)
+
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        for tx in x_ticks:
+            lbl = f"{tx:g}"
+            (tw, th), _ = cv2.getTextSize(lbl, font, 0.36, 1)
+            px = max(2, min(nw - tw - 4, int(round(tx * nw)) - tw // 2))
+            cv2.rectangle(canvas, (px - 2, 2), (px + tw + 2, th + 6), (12, 18, 12), -1)
+            cv2.putText(canvas, lbl, (px, th + 3), font, 0.36, guide_col, 1, cv2.LINE_AA)
+        for ty in y_ticks:
+            lbl = f"{ty:g}"
+            (tw, th), _ = cv2.getTextSize(lbl, font, 0.36, 1)
+            py = max(th + 4, min(nh - 4, int(round(ty * nh)) + th // 2))
+            cv2.rectangle(canvas, (2, py - th - 2), (tw + 6, py + 3), (12, 18, 12), -1)
+            cv2.putText(canvas, lbl, (4, py), font, 0.36, guide_col, 1, cv2.LINE_AA)
+
         cx, cy = nw // 2, nh // 2
-        cv2.line(canvas, (cx - 10, cy), (cx + 10, cy), (0, 255, 120), 1)
-        cv2.line(canvas, (cx, cy - 10), (cx, cy + 10), (0, 255, 120), 1)
+        cv2.line(canvas, (cx - 12, cy), (cx + 12, cy), (0, 255, 120), 1)
+        cv2.line(canvas, (cx, cy - 12), (cx, cy + 12), (0, 255, 120), 1)
 
     ok, buf = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), max(20, min(95, int(quality)))])
     if not ok:

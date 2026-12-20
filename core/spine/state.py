@@ -25,8 +25,9 @@ class ServoBehavior(str, Enum):
     CLICK_ANCHOR = "click_anchor"            # Re-ground anchor -> move cursor -> click/type
     TRACK_AND_APPROACH = "track_approach"    # PID aim at anchor/ROI + hold movement key(s)
     INTERACT_HOLD = "interact_hold"          # Aim at anchor/ROI + hold mouse/key until stop condition
-    EXPLORE_SCAN = "explore_scan"            # Smooth yaw sweep + optional forward motion
+    EXPLORE_SCAN = "explore_scan"            # Fixed-angle yaw/pitch turn (+ optional forward motion)
     ACTION_CHUNK = "action_chunk"            # Short continuous multi-key/mouse chunk with live interrupt monitoring
+    AIM_AT = "aim_at"                        # One-shot calibrated turn toward normalized [x, y] target
 
 
 @dataclass(frozen=True)
@@ -67,8 +68,13 @@ class PolicySpec:
     double_click: bool = False
     type_text: str | None = None
     press_enter: bool = False
-    yaw_rate_px: float = 0.0                      # for EXPLORE_SCAN (px per tick at 60 Hz)
+    yaw_rate_px: float = 0.0                      # legacy EXPLORE_SCAN rate (converted to bounded angle)
     pitch_rate_px: float = 0.0
+    aim_at_norm: tuple[float, float] | None = None
+    turn_yaw_deg: float = 0.0
+    turn_pitch_deg: float = 0.0
+    done_after: bool = False
+    done_summary: str = ""
     on_stuck_keys: tuple[str, ...] = ()           # optional model-chosen recovery tap when optical flow stalls
     action_chunk: tuple[dict[str, Any], ...] = () # short primitive steps for ACTION_CHUNK
     stop_condition: str = "timeout"               # "timeout" | "target_gone" | "mode_flip" | "change_spike" | "anchor_reached"
@@ -113,6 +119,11 @@ class ReflexTelemetry:
     policy_elapsed_s: float = 0.0
     policy_id: int = 0
     policy_status: str = "idle"
+    est_yaw_deg: float = 0.0
+    est_pitch_deg: float = 0.0
+    px_per_screen_x: float = 650.0
+    px_per_screen_y: float = 366.0
+    last_action_outcome: str = ""
 
 
 class SharedSpineState:

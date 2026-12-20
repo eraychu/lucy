@@ -116,8 +116,10 @@ def plan_for():
     close = plan_for(A(hedefler=[H("sekme", "kapat", "video sekmesi")]))
     check("browser_tab" in close.tools and "browser_tab" in close.as_policy()["hint"], "sekme kapatma: sekme aracı")
     app = plan_for(A(hedefler=[H("uygulama", "kapat", "Opera")]))
-    check({"close_app", "browser_tab"} <= set(app.tools) and "close_app" in app.as_policy()["hint"],
-          "uygulama kapatma: close_app + sekme ayrımı ipucu")
+    check({"close_app", "browser_tab", "inspect_ui_tree", "click_ui_element", "type_into_ui_element",
+           "type_text", "press_keys", "live_control"} <= set(app.tools) and "close_app" in app.as_policy()["hint"]
+          and "3-vites" in app.as_policy()["hint"],
+          "uygulama kapatma: close_app + 3-vites UIA/girdi/live_control ipucu")
 
     check(plan_for(A(hedefler=[H("sistem", "kur", "VLC")])).tools is None, "sistem işi → tüm araçlar (model seçer)")
     check(plan_for(A(hedefler=[H("diger", "bir şey")])).tools is None, "bilinmeyen aile → tüm araçlar")

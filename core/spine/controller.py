@@ -23,7 +23,10 @@ import threading
 import time
 from typing import Any, Callable
 
-from core.jarvis_log import swallowed as _swallowed
+import cv2
+import numpy as np
+
+from core.jarvis_log import get_logger, swallowed as _swallowed
 from core.spine.capture import WindowStream
 from core.spine.grounding import LocalGrounder, encode_b64, format_anchor_table, render_som_jpeg
 from core.spine.motor import MotorArbiter, detect_control_mode
@@ -34,38 +37,45 @@ from core.spine.state import (
     ReflexTelemetry,
     ServoBehavior,
     SharedSpineState,
-    TargetAnchor,
 )
-from core.spine.tracker import MotionSensor, PidAim, TemplateTracker
+from core.spine.tracker import CameraCalibrator, MotionSensor, PidAim, TemplateTracker
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
+_log = get_logger("spine")
 
 BRAIN_SYSTEM_PROMPT = (
     "Sen Lucy'nin canlı görsel-motor beynisin. Bir Windows uygulamasını veya oyunu gerçek zamanlı "
     "kontrol ediyorsun. Senin altında 30-60 Hz çalışan yerel bir refleks/servo katmanı (Loop 0) ve "
     "yerel GPU öğe algılayıcı (Loop 1) var.\n"
-    "Görevin: tek bir karede sonsuz beklemeden, Loop 0'ın birkaç saniye boyunca kesintisiz yürüteceği "
-    "kısa bir `PolicySpec` JSON kararı vermek.\n"
+    "Görevin: Loop 0'ın kesintisiz yürüteceği kısa bir `PolicySpec` JSON kararı vermek.\n"
     "Kurallar:\n"
     "- Yalnızca TEK bir geçerli JSON nesnesi döndür, başka açıklama yazma.\n"
     "- `mode` alanı şu anki fare modunu gösterir: `cursor` (masaüstü/menü/envanter) veya `camera_3d` (3B oyun kamerası).\n"
     "- `cursor` modunda tıklamak için mümkünse numaralı GPU çapalarını (`target_anchor_id`: \"3\" gibi) veya "
-    "`target_bbox_norm`: [x1,y1,x2,y2] (0.0-1.0) kullan; `behavior`: \"click_anchor\".\n"
-    "- `camera_3d` modunda hedefe nişan alıp yürümek için `behavior`: \"track_approach\" (`target_bbox_norm` veya "
-    "`target_label`, `move_keys`: [\"w\"] veya [\"w\",\"shift\"], opsiyonel `on_stuck_keys`: [\"space\"])."
-    " Bir bloğa/nesneye basılı tutarak etkileşmek (kırmak/toplamak/kullanmak) için `behavior`: \"interact_hold\" "
-    "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 3.5-6.0; nişangah zaten bloğun üzerindeyse kamerayı titretmemek için `target_bbox_norm`: null bırak). Etrafı taramak için `behavior`: \"explore_scan\" "
-    "(`yaw_rate_px`: -20..20, opsiyonel `move_keys`: [\"w\"]). Kısa sıralı tuş/fare dizisi için "
-    "`behavior`: \"action_chunk\" (`action_chunk`: [{\"key\":\"e\"}, {\"wait\":0.3}, {\"move\":[120,0]}]).\n"
+    "`target_bbox_norm`: [x1,y1,x2,y2] (0.0-1.0) kullan; `behavior`: \"click_anchor\". "
+    "Tek adımda tıklayıp yazıp bitirmek için `type_text`, `press_enter` ve `done_after`: true ver — tek bulut turunda biter.\n"
+    "- `camera_3d` modunda görüntüde yarı saydam koordinat cetveli (x: 0.2/0.35/0.5/0.65/0.8, y: 0.25/0.5/0.75) var; "
+    "hedefin koordinatını doğrudan gözünle cetvelden oku.\n"
+    "- Tek-atış nişan için `behavior`: \"aim_at\" ve `aim_at_norm`: [x, y] (0.0-1.0) kullan — kalibre dönüp durur.\n"
+    "- Hedefe dönüp yürümek için `behavior`: \"track_approach\" (`aim_at_norm`: [x, y] veya `target_bbox_norm`/`target_label`, "
+    "`move_keys`: [\"w\"] veya [\"w\",\"shift\"], opsiyonel `on_stuck_keys`: [\"space\"]).\n"
+    "- Bir bloğa/nesneye basılı tutarak etkileşmek (kırmak/toplamak/kullanmak) için `behavior`: \"interact_hold\" "
+    "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 3.5-6.0; nişangah zaten hedefteyse `target_bbox_norm`: null bırak).\n"
+    "- Etrafı taramak için sabit açılı `behavior`: \"explore_scan\" (`turn_yaw_deg`: ör. 45 veya -60, opsiyonel `turn_pitch_deg`: -30..30) "
+    "kullan; dönüp durur, net kare alırsın.\n"
+    "- Kısa sıralı tuş/fare dizisi için `behavior`: \"action_chunk\" (`action_chunk`: [{\"key\":\"e\"}, {\"wait\":0.3}, {\"move\":[120,0]}]).\n"
+    "- Kompakt `memory` alanını doldur ki sonraki tura taşınsın: `{\"subgoals\":\"ilerleme\", \"spatial\":\"pusula/yön notu\", \"lesson\":\"kısa ders\"}`.\n"
+    "- `SON EYLEM SONUCU` etkisiz eylem uyarısı verirse aynı eylemi tekrarlama; yaklaş, yön değiştir veya yeniden nişan al.\n"
     "- Hedef tamamen gerçekleştiyse `done`: true ve `summary` ile kısa Türkçe özet dön.\n"
     "- Asla ödeme/satın alma veya geri alınamaz silme yapma.\n"
     "JSON şeması:\n"
-    "{\"thought\":\"kısa gözlem\", \"done\":false, \"summary\":\"\", "
-    "\"behavior\":\"idle|click_anchor|track_approach|interact_hold|explore_scan|action_chunk\", "
-    "\"target_anchor_id\":null, \"target_label\":null, \"target_bbox_norm\":null, "
-    "\"move_keys\":[], \"hold_button\":null, \"click_button\":\"left\", \"double_click\":false, "
-    "\"type_text\":null, \"press_enter\":false, \"yaw_rate_px\":0, \"pitch_rate_px\":0, "
-    "\"on_stuck_keys\":[], \"action_chunk\":[], \"stop_condition\":\"timeout\", \"timeout_s\":3.0}"
+    "{\"thought\":\"kısa gözlem\", \"done\":false, \"done_after\":false, \"summary\":\"\", "
+    "\"behavior\":\"idle|click_anchor|aim_at|track_approach|interact_hold|explore_scan|action_chunk\", "
+    "\"target_anchor_id\":null, \"target_label\":null, \"target_bbox_norm\":null, \"aim_at_norm\":null, "
+    "\"turn_yaw_deg\":0, \"turn_pitch_deg\":0, \"move_keys\":[], \"hold_button\":null, \"click_button\":\"left\", "
+    "\"double_click\":false, \"type_text\":null, \"press_enter\":false, \"yaw_rate_px\":0, \"pitch_rate_px\":0, "
+    "\"on_stuck_keys\":[], \"action_chunk\":[], \"stop_condition\":\"timeout\", \"timeout_s\":3.0, "
+    "\"memory\":{\"subgoals\":\"\", \"spatial\":\"\", \"lesson\":\"\"}}"
 )
 
 
@@ -154,6 +164,25 @@ def parse_policy_json(raw_text: str, *, policy_id: int, world_epoch: int, goal_t
     if click_btn not in ("left", "right", "middle"):
         click_btn = "left"
 
+    aim_norm = None
+    raw_aim = data.get("aim_at_norm")
+    if isinstance(raw_aim, (list, tuple)) and len(raw_aim) == 2:
+        try:
+            ax = max(0.0, min(1.0, float(raw_aim[0])))
+            ay = max(0.0, min(1.0, float(raw_aim[1])))
+            aim_norm = (ax, ay)
+        except (TypeError, ValueError):
+            aim_norm = None
+
+    try:
+        turn_yaw_deg = max(-135.0, min(135.0, float(data.get("turn_yaw_deg") or 0.0)))
+    except (TypeError, ValueError):
+        turn_yaw_deg = 0.0
+    try:
+        turn_pitch_deg = max(-60.0, min(60.0, float(data.get("turn_pitch_deg") or 0.0)))
+    except (TypeError, ValueError):
+        turn_pitch_deg = 0.0
+
     policy = PolicySpec(
         policy_id=policy_id,
         world_epoch=world_epoch,
@@ -170,12 +199,43 @@ def parse_policy_json(raw_text: str, *, policy_id: int, world_epoch: int, goal_t
         press_enter=bool(data.get("press_enter")),
         yaw_rate_px=max(-35.0, min(35.0, float(data.get("yaw_rate_px") or 0.0))),
         pitch_rate_px=max(-25.0, min(25.0, float(data.get("pitch_rate_px") or 0.0))),
+        aim_at_norm=aim_norm,
+        turn_yaw_deg=turn_yaw_deg,
+        turn_pitch_deg=turn_pitch_deg,
+        done_after=bool(data.get("done_after")),
+        done_summary=summary or thought,
         on_stuck_keys=stuck_keys,
         action_chunk=chunk,
         stop_condition=str(data.get("stop_condition") or "timeout").strip().lower(),
         timeout_s=max(0.3, min(12.0, float(data.get("timeout_s") or 3.0))),
     )
     return policy, False, summary, thought
+
+
+def parse_memory_json(raw_text: str) -> dict[str, str] | None:
+    """Extract compact working memory `{subgoals, spatial, lesson}` from Loop 2 JSON, or None."""
+    text = str(raw_text or "").strip()
+    m = _JSON_BLOCK_RE.search(text)
+    if not m:
+        return None
+    try:
+        data = json.loads(m.group(0))
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    mem = data.get("memory")
+    if not isinstance(mem, dict):
+        return None
+    limits = (("subgoals", 140), ("spatial", 120), ("lesson", 100))
+    out: dict[str, str] = {}
+    for key, cap in limits:
+        val = mem.get(key)
+        if val is not None:
+            s = " ".join(str(val).split())[:cap]
+            if s:
+                out[key] = s
+    return out or None
 
 
 class LiveSpine:
@@ -192,6 +252,8 @@ class LiveSpine:
         grounder: LocalGrounder | None = None,
         brain_call: Callable[..., tuple[str, float, str]] | None = None,
         mode_detector: Callable[[tuple[int, int, int, int] | None], ControlMode] | None = None,
+        calibrator: CameraCalibrator | None = None,
+        calib_key: str = "",
     ) -> None:
         self.hwnd = int(hwnd)
         self.cfg = cfg or SpineConfig()
@@ -212,6 +274,18 @@ class LiveSpine:
         self.grounder = grounder or LocalGrounder(enabled=self.cfg.enable_gpu_grounding)
         self._brain_call = brain_call
         self._mode_detector = mode_detector or detect_control_mode
+        if calibrator is not None:
+            self._calibrator = calibrator
+        else:
+            key = calib_key
+            if not key and self.hwnd > 0:
+                try:
+                    from tools import hands
+                    w = hands.win_of(self.hwnd)
+                    key = w.proc if w is not None and w.proc else f"hwnd_{self.hwnd}"
+                except (ImportError, OSError, AttributeError, ValueError, TypeError):
+                    key = f"hwnd_{self.hwnd}"
+            self._calibrator = CameraCalibrator(key or "default")
 
         self._tracker = TemplateTracker()
         self._tracker_lock = threading.Lock()
@@ -238,10 +312,20 @@ class LiveSpine:
         self._actual_model = self.cfg.model or "default"
         self._history: list[dict[str, Any]] = []
         self._executed_policy_ids: set[int] = set()
+        self._turned_policy_ids: set[int] = set()
         self._seeded_policy_id: int = 0
         self._chunk_running_id: int = 0
         self._stuck_since: float = 0.0
         self._last_stuck_tap: float = 0.0
+        self._probed_3d: bool = False
+        self._aspect_set: bool = False
+        self._est_yaw_deg: float = 0.0
+        self._est_pitch_deg: float = 0.0
+        self._last_motor_rel: tuple[int, int] = (0, 0)
+        self._working_memory: dict[str, str] = {"subgoals": "", "spatial": "", "lesson": ""}
+        self._policy_track: dict[str, Any] | None = None
+        self._last_action_outcome: str = ""
+        self._ineffective_streak: int = 0
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -318,6 +402,138 @@ class LiveSpine:
             history=list(self._history),
         )
 
+    def _sync_compass(self) -> None:
+        rx, ry = self.motor.rel_totals()
+        ddx = rx - self._last_motor_rel[0]
+        ddy = ry - self._last_motor_rel[1]
+        if ddx == 0 and ddy == 0:
+            return
+        self._last_motor_rel = (rx, ry)
+        dyaw, dpitch = self._calibrator.px_to_deg(ddx, ddy)
+        yaw = (self._est_yaw_deg + dyaw + 180.0) % 360.0 - 180.0
+        pitch = max(-85.0, min(85.0, self._est_pitch_deg + dpitch))
+        self._est_yaw_deg = yaw
+        self._est_pitch_deg = pitch
+
+    def _run_safe_3d_probe(self, pkt: FramePacket) -> None:
+        self._probed_3d = True
+        if self._calibrator.samples > 0 or self.cfg.dry_run:
+            return
+        if not self._calibrator.has_good_texture(pkt.bgr):
+            return
+        before_bgr = pkt.bgr
+        for _ in range(3):
+            if self._stop.is_set() or self.motor.check_safety():
+                return
+            self.motor.move_relative(20.0, 0.0)
+            self._stop.wait(0.016)
+        self._sync_compass()
+        self._stop.wait(0.05)
+        after_pkt = self.stream.latest()
+        if after_pkt is not None and after_pkt.frame_id != pkt.frame_id:
+            self._calibrator.accept_probe(before_bgr, after_pkt.bgr, 60.0)
+        for _ in range(3):
+            if self._stop.is_set() or self.motor.check_safety():
+                return
+            self.motor.move_relative(-20.0, 0.0)
+            self._stop.wait(0.016)
+        self._sync_compass()
+
+    def _smooth_turn(
+        self,
+        dx_px: float,
+        dy_px: float,
+        *,
+        before_bgr: np.ndarray | None = None,
+        calibrate: bool = True,
+    ) -> tuple[float, float]:
+        self._sync_compass()
+        # Clamp single-turn pitch delta to ±45° and absolute pitch to [-65°, +65°]
+        _dyaw, dpitch = self._calibrator.px_to_deg(dx_px, dy_px)
+        dpitch_clamped = max(-45.0, min(45.0, dpitch))
+        target_pitch = max(-65.0, min(65.0, self._est_pitch_deg + dpitch_clamped))
+        allowed_dpitch = target_pitch - self._est_pitch_deg
+        _unused_dx, dy_px = self._calibrator.deg_to_px(0.0, allowed_dpitch)
+
+        if abs(dx_px) < 1.0 and abs(dy_px) < 1.0:
+            return 0.0, 0.0
+
+        start_rel = self.motor.rel_totals()
+        steps = max(4, min(16, int(round(max(abs(dx_px), abs(dy_px)) / 24.0)) + 2))
+        sx = dx_px / steps
+        sy = dy_px / steps
+        for _ in range(steps):
+            if self._stop.is_set() or self.motor.check_safety():
+                break
+            self.motor.move_relative(sx, sy)
+            self._stop.wait(0.016)
+        self._sync_compass()
+        end_rel = self.motor.rel_totals()
+        actual_dx = float(end_rel[0] - start_rel[0])
+        actual_dy = float(end_rel[1] - start_rel[1])
+
+        if calibrate and before_bgr is not None and not self._stop.is_set():
+            self._stop.wait(0.045)
+            after_pkt = self.stream.latest()
+            if after_pkt is not None:
+                self._calibrator.update_from_turn(before_bgr, after_pkt.bgr, actual_dx, actual_dy)
+        return actual_dx, actual_dy
+
+    @staticmethod
+    def _small_gray(bgr: np.ndarray) -> np.ndarray:
+        small = cv2.resize(bgr, (128, 72), interpolation=cv2.INTER_AREA)
+        return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
+
+    def _begin_policy_track(self, pol: PolicySpec, pkt: FramePacket) -> None:
+        self._policy_track = {
+            "policy_id": pol.policy_id,
+            "behavior": pol.behavior.value,
+            "start_gray": self._small_gray(pkt.bgr),
+            "max_diff": 0.0,
+            "flow_sum": 0.0,
+            "ticks": 0,
+            "had_move": bool(pol.move_keys),
+            "had_hold": bool(pol.hold_button),
+        }
+
+    def _record_policy_track(self, motion) -> None:
+        tr = self._policy_track
+        if tr is None or motion is None:
+            return
+        tr["max_diff"] = max(tr["max_diff"], float(motion.diff_frac))
+        tr["flow_sum"] += float(motion.flow_mag)
+        tr["ticks"] += 1
+
+    def _finalize_policy_outcome(self, pol: PolicySpec, end_bgr: np.ndarray, elapsed_s: float) -> None:
+        tr = self._policy_track
+        self._policy_track = None
+        if tr is None or tr["policy_id"] != pol.policy_id:
+            return
+        end_gray = self._small_gray(end_bgr)
+        diff = cv2.absdiff(end_gray, tr["start_gray"])
+        total_diff = float((diff > 18).mean())
+        center = diff[22:50, 38:90]
+        center_diff = float((center > 18).mean()) if center.size else total_diff
+        avg_flow = tr["flow_sum"] / max(1, tr["ticks"])
+        max_diff = float(tr["max_diff"])
+        beh = tr["behavior"]
+
+        if beh == ServoBehavior.INTERACT_HOLD.value and elapsed_s >= 1.0 and center_diff < 0.04 and max_diff < 0.08:
+            self._ineffective_streak += 1
+            self._last_action_outcome = (
+                f"UYARI ({self._ineffective_streak}x): interact_hold belirgin değişim üretmedi "
+                f"(merkez_diff={center_diff:.3f}, max_diff={max_diff:.3f}). Aynı eylemi tekrarlama; yaklaş veya yeniden nişan al."
+            )
+        elif beh == ServoBehavior.TRACK_AND_APPROACH.value and tr["had_move"] and elapsed_s >= 0.8 and avg_flow < 0.25 and total_diff < 0.05:
+            self._ineffective_streak += 1
+            self._last_action_outcome = (
+                f"UYARI ({self._ineffective_streak}x): track_approach ilerleme üretmedi "
+                f"(ort_flow={avg_flow:.2f}, toplam_diff={total_diff:.3f}). Engele takılmış olabilirsin; zıpla veya yön değiştir."
+            )
+        else:
+            self._ineffective_streak = 0
+            self._last_action_outcome = f"{beh} tamam (diff={total_diff:.3f}, merkez={center_diff:.3f}, flow={avg_flow:.2f})"
+
     # ------------------------------------------------------------------ Loop 0 (30-60 Hz Reflex/Servo)
     def _loop0(self) -> None:
         dt = 1.0 / max(1, int(self.cfg.target_fps))
@@ -356,6 +572,11 @@ class LiveSpine:
             is_new_frame = pkt.frame_id != last_frame_id
             last_frame_id = pkt.frame_id
             self._loop0_frames += 1
+            if not self._aspect_set and pkt.bgr is not None and pkt.bgr.ndim >= 2:
+                fh, fw = pkt.bgr.shape[:2]
+                if fw > 0 and fh > 0:
+                    self._calibrator.set_aspect(fw, fh)
+                    self._aspect_set = True
 
             # 1. Dual-mode mouse detection (CURSOR vs CAMERA_3D)
             mode = self._mode_detector(pkt.rect)
@@ -367,7 +588,11 @@ class LiveSpine:
                 self._pid.reset()
                 self.state.active_policy = None
                 self.state.active_anchor = None
+                self._policy_track = None
                 self.state.emit_interrupt("MODE_FLIP", {"mode": mode.value}, bump_epoch=True)
+
+            if mode == ControlMode.CAMERA_3D and not self._probed_3d:
+                self._run_safe_3d_probe(pkt)
 
             # 2. Cheap visual motion / optical-flow / red-edge sensor
             motion = self._motion.update(pkt.bgr) if is_new_frame else None
@@ -384,12 +609,18 @@ class LiveSpine:
 
             if pol is not None:
                 pol_elapsed = time.monotonic() - pol.created_ts
+                if self._policy_track is None or self._policy_track["policy_id"] != pol.policy_id:
+                    self._begin_policy_track(pol, pkt)
+                if motion is not None:
+                    self._record_policy_track(motion)
                 if pol.world_epoch != self.state.world_epoch:
+                    self._finalize_policy_outcome(pol, pkt.bgr, pol_elapsed)
                     self.motor.release_all()
                     self.state.active_policy = None
                     self.state.active_anchor = None
                     pol_status = "preempted"
                 elif pol_elapsed >= pol.timeout_s:
+                    self._finalize_policy_outcome(pol, pkt.bgr, pol_elapsed)
                     self.motor.release_all()
                     self.state.active_policy = None
                     self.state.active_anchor = None
@@ -398,15 +629,24 @@ class LiveSpine:
                 else:
                     pol_status, aim_err, tr_conf, tr_lost = self._exec_policy_tick(pol, pkt, motion)
                     if pol_status == "done":
+                        end_pkt = self.stream.latest() or pkt
+                        self._finalize_policy_outcome(pol, end_pkt.bgr, pol_elapsed)
                         self.motor.release_all()
                         self.state.active_policy = None
                         self.state.active_anchor = None
+                        if pol.done_after and not tr_lost and not self._stop.is_set():
+                            self._done = True
+                            self._summary = pol.done_summary or pol.goal_text or "Hedef tamamlandı."
+                            self.stop("done")
+                            break
                         self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
             else:
                 self.motor.set_held_keys(())
                 self.motor.set_held_buttons(())
                 self._stuck_since = 0.0
+                self._policy_track = None
 
+            self._sync_compass()
             elapsed_total = max(1e-3, time.monotonic() - self._t_start)
             hk, hb = self.motor.held_state()
             self.state.telemetry = ReflexTelemetry(
@@ -425,6 +665,11 @@ class LiveSpine:
                 policy_elapsed_s=round(pol_elapsed, 2),
                 policy_id=pol.policy_id if pol else 0,
                 policy_status=pol_status,
+                est_yaw_deg=round(self._est_yaw_deg, 1),
+                est_pitch_deg=round(self._est_pitch_deg, 1),
+                px_per_screen_x=round(self._calibrator.px_per_screen_x, 1),
+                px_per_screen_y=round(self._calibrator.px_per_screen_y, 1),
+                last_action_outcome=self._last_action_outcome,
             )
 
             rem = dt - (time.monotonic() - tick0)
@@ -471,18 +716,40 @@ class LiveSpine:
             l, t, r, b = pkt.rect
             dx = int(round(l + cx * max(1, r - l)))
             dy = int(round(t + cy * max(1, b - t)))
-            self.motor.click_desktop(dx, dy, button=pol.click_button, double=pol.double_click)
+            self.motor.click_desktop(dx, dy, button=pol.click_button, double=pol.double_click, focus_settle_s=0.14)
             if pol.type_text and not self._stop.is_set():
-                self._stop.wait(0.05)
                 self.motor.type_unicode(pol.type_text, press_enter=pol.press_enter)
             self._executed_policy_ids.add(pol.policy_id)
             return "done", (0.0, 0.0), 1.0, False
 
+        if beh == ServoBehavior.AIM_AT:
+            if pol.policy_id not in self._turned_policy_ids:
+                self._turned_policy_ids.add(pol.policy_id)
+                if mode == ControlMode.CAMERA_3D and pol.aim_at_norm is not None:
+                    ax, ay = pol.aim_at_norm
+                    dx_px, dy_px = self._calibrator.norm_to_px(ax - 0.5, ay - 0.5)
+                    self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=True)
+            return "done", (0.0, 0.0), 1.0, False
+
         if beh == ServoBehavior.EXPLORE_SCAN:
+            if mode == ControlMode.CAMERA_3D and pol.policy_id not in self._turned_policy_ids:
+                self._turned_policy_ids.add(pol.policy_id)
+                if pol.turn_yaw_deg or pol.turn_pitch_deg:
+                    yaw_deg, pitch_deg = pol.turn_yaw_deg, pol.turn_pitch_deg
+                elif pol.yaw_rate_px or pol.pitch_rate_px:
+                    yaw_deg = max(-75.0, min(75.0, pol.yaw_rate_px * 2.5))
+                    pitch_deg = max(-30.0, min(30.0, pol.pitch_rate_px * 1.5))
+                elif not pol.move_keys:
+                    yaw_deg, pitch_deg = 45.0, 0.0
+                else:
+                    yaw_deg, pitch_deg = 0.0, 0.0
+                if yaw_deg or pitch_deg:
+                    dx_px, dy_px = self._calibrator.deg_to_px(yaw_deg, pitch_deg)
+                    self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=not pol.move_keys)
+            if not pol.move_keys:
+                return "done", (0.0, 0.0), 1.0, False
             self.motor.set_held_keys(pol.move_keys)
             self.motor.set_held_buttons(())
-            if mode == ControlMode.CAMERA_3D and (pol.yaw_rate_px or pol.pitch_rate_px):
-                self.motor.move_relative(pol.yaw_rate_px, pol.pitch_rate_px)
             self._check_stuck(pol, motion)
             return "active", (0.0, 0.0), 0.0, False
 
@@ -526,10 +793,25 @@ class LiveSpine:
                 self.motor.release_all()
             return "done", (0.0, 0.0), 1.0, False
 
-        # INTERACT_HOLD without an explicit target keeps the crosshair steady (no crack-texture drift)
-        if beh == ServoBehavior.INTERACT_HOLD and pol.target_bbox_norm is None and pol.target_label is None:
+        # Optional one-shot calibrated aim before holding move/button keys
+        if (
+            pol.aim_at_norm is not None
+            and pol.policy_id not in self._turned_policy_ids
+            and mode == ControlMode.CAMERA_3D
+        ):
+            self._turned_policy_ids.add(pol.policy_id)
+            ax, ay = pol.aim_at_norm
+            dx_px, dy_px = self._calibrator.norm_to_px(ax - 0.5, ay - 0.5)
+            self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=True)
+
+        # INTERACT_HOLD or aim-only TRACK_AND_APPROACH without an explicit target keeps the crosshair steady
+        if (
+            beh in (ServoBehavior.INTERACT_HOLD, ServoBehavior.TRACK_AND_APPROACH)
+            and pol.target_bbox_norm is None
+            and pol.target_label is None
+        ):
             self.motor.set_held_keys(pol.move_keys)
-            if pol.hold_button:
+            if beh == ServoBehavior.INTERACT_HOLD and pol.hold_button:
                 self.motor.set_held_buttons([pol.hold_button])
             else:
                 self.motor.set_held_buttons(())
@@ -560,6 +842,8 @@ class LiveSpine:
             if mode == ControlMode.CAMERA_3D:
                 if beh != ServoBehavior.INTERACT_HOLD or abs(tcx - 0.5) > 0.06 or abs(tcy - 0.5) > 0.06:
                     dx, dy = self._pid.step((tcx, tcy))
+                    if (self._est_pitch_deg >= 65.0 and dy > 0) or (self._est_pitch_deg <= -65.0 and dy < 0):
+                        dy = 0.0
                     if dx or dy:
                         self.motor.move_relative(dx, dy)
         elif lost and pol.stop_condition == "target_gone":
@@ -691,10 +975,17 @@ class LiveSpine:
             recent_hist = "\n".join(
                 f"#{h['step']}: {h['behavior']} ({h['thought'][:80]})" for h in self._history[-5:]
             ) or "(ilk adım)"
+            mem_parts = [f"{k}={v}" for k, v in self._working_memory.items() if v]
+            mem_line = " | ".join(mem_parts) if mem_parts else "(henüz yok)"
+            outcome_line = self._last_action_outcome or "(yok)"
             user_text = (
                 f"HEDEF: {self.state.goal_text}\n"
                 f"MOD: {tel.control_mode.value} | EKRAN: {jw}x{jh} | FPS: {tel.fps} | "
                 f"SON OLAY: {intr.reason if intr else 'start'} {intr.metrics if intr else {}}\n"
+                f"PUSULA: yaw={tel.est_yaw_deg:+.1f}° pitch={tel.est_pitch_deg:+.1f}° "
+                f"(kalib={tel.px_per_screen_x:.0f}/{tel.px_per_screen_y:.0f} px/ekran)\n"
+                f"ÇALIŞMA BELLEĞİ: {mem_line}\n"
+                f"SON EYLEM SONUCU: {outcome_line}\n"
                 f"TELEMETRİ: flow={tel.flow_mag} diff={tel.diff_frac} red_edge={tel.red_edge_frac} "
                 f"stuck_s={tel.stuck_s} tracker_conf={tel.tracker_conf} lost={tel.tracker_lost} "
                 f"held={tel.held_keys}/{tel.held_buttons}\n"
@@ -707,7 +998,7 @@ class LiveSpine:
                 raw_text, call_usd, used_model = self._invoke_brain(user_text, b64)
             except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
                 self._history.append({"step": self._loop2_calls + 1, "behavior": "error", "thought": f"{type(exc).__name__}: {exc}"[:180]})
-                if self._loop2_calls >= 3 and all(h["behavior"] == "error" for h in self._history[-3:]):
+                if len(self._history) >= 3 and all(h["behavior"] == "error" for h in self._history[-3:]):
                     self.stop(f"brain_error:{type(exc).__name__}")
                     break
                 continue
@@ -727,6 +1018,10 @@ class LiveSpine:
                 self.state.wake_brain.set()  # immediately replan on fresh state
                 continue
 
+            mem_upd = parse_memory_json(raw_text)
+            if mem_upd:
+                self._working_memory.update(mem_upd)
+
             pid = self.state.next_policy_id()
             pol, done, summary, thought = parse_policy_json(
                 raw_text, policy_id=pid, world_epoch=req_epoch, goal_text=self.state.goal_text
@@ -738,6 +1033,17 @@ class LiveSpine:
                 "behavior": "done" if done else (pol.behavior.value if pol else "parse_err"),
                 "thought": thought,
             })
+            beh_label = "done" if done else (pol.behavior.value if pol else "parse_err")
+            aim_s = f"({pol.aim_at_norm[0]:.2f},{pol.aim_at_norm[1]:.2f})" if (pol and pol.aim_at_norm) else "-"
+            yaw_s = f"{pol.turn_yaw_deg:+.0f}" if (pol and pol.turn_yaw_deg) else "0"
+            mem_s = ";".join(f"{k}={v}" for k, v in self._working_memory.items() if v)
+            _log.info(
+                f"step={self._loop2_calls} beh={beh_label} ms={ms:.0f} usd={call_usd:.5f} model={self._actual_model} "
+                f"yaw={self._est_yaw_deg:+.1f} pitch={self._est_pitch_deg:+.1f} "
+                f"calib={self._calibrator.px_per_screen_x:.0f}/{self._calibrator.px_per_screen_y:.0f} "
+                f"aim={aim_s} turn={yaw_s} mem=[{mem_s[:140]}] out=[{self._last_action_outcome[:90]}] "
+                f"thought={thought[:100]!r}"
+            )
             if done:
                 self._done = True
                 self._summary = summary or "Hedef tamamlandı."
@@ -770,14 +1076,24 @@ class LiveSpine:
             kw["model"] = self.cfg.model
         resp = llm_gateway.create(self.cfg.purpose, **kw)
         content = str(resp.choices[0].message.content or "")
-        used_model = str(getattr(resp, "model", "") or self.cfg.model)
+        served = getattr(llm_gateway, "last_served", lambda: None)()
+        resp_model = str(getattr(resp, "model", "") or "")
         req_prov, _, req_mod = self.cfg.model.partition(":") if ":" in self.cfg.model else ("", "", self.cfg.model)
-        prov = req_prov or model_policy.infer_provider(used_model) or "deploy"
-        price = (
-            model_policy.price_for(prov, req_mod or used_model)
-            or model_policy.price_for(prov, used_model)
-            or model_policy.price_for("bedrock", f"eu.anthropic.{used_model}")
-            or model_policy.price_for("anthropic", used_model)
-        )
+        if isinstance(served, tuple) and len(served) == 2 and served[0] and served[1]:
+            used_provider, used_model = str(served[0]), str(served[1])
+        elif resp_model:
+            used_provider = model_policy.infer_provider(resp_model) or req_prov or "deploy"
+            used_model = resp_model
+        else:
+            used_provider = req_prov or "deploy"
+            used_model = req_mod
+        price = model_policy.price_for(used_provider, used_model)
+        if not price and "claude" in used_model.lower():
+            price = (
+                model_policy.price_for("bedrock", f"eu.anthropic.{used_model}")
+                or model_policy.price_for("anthropic", used_model)
+                or llm_gateway._dearest_claude_price()
+            )
         usd = usage_cost(getattr(resp, "usage", None), price)
-        return content, usd, used_model
+        model_label = f"{used_provider}:{used_model}" if used_provider and ":" not in used_model else used_model
+        return content, usd, model_label

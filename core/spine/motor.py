@@ -164,6 +164,8 @@ class MotorArbiter:
         self._held_buttons: set[str] = set()     # "left" | "right" | "middle"
         self._rem_dx = 0.0
         self._rem_dy = 0.0
+        self.total_rel_dx = 0
+        self.total_rel_dy = 0
         self.stopped = False
         self.stop_reason = ""
         self.events_sent = 0
@@ -304,14 +306,29 @@ class MotorArbiter:
                 return True
             self._rem_dx -= ix
             self._rem_dy -= iy
+            self.total_rel_dx += ix
+            self.total_rel_dy += iy
             if not self.dry_run:
                 self._note_own_input()
                 self._io().move_rel(ix, iy)
             self.events_sent += 1
         return True
 
-    def click_desktop(self, x: int, y: int, *, button: str = "left", double: bool = False) -> bool:
-        """Click at physical desktop coordinates (CURSOR mode only)."""
+    def rel_totals(self) -> tuple[int, int]:
+        """Cumulative relative mouse pixels emitted since init (thread-safe)."""
+        with self._lock:
+            return int(self.total_rel_dx), int(self.total_rel_dy)
+
+    def click_desktop(
+        self,
+        x: int,
+        y: int,
+        *,
+        button: str = "left",
+        double: bool = False,
+        focus_settle_s: float = 0.13,
+    ) -> bool:
+        """Click at physical desktop coordinates (CURSOR mode only) with optional focus-settle sleep."""
         reason = self.check_safety()
         if reason:
             return False
@@ -335,6 +352,10 @@ class MotorArbiter:
                     finally:
                         io.click_at_up(int(x), int(y), btn)
             self.events_sent += 1
+        if not self.dry_run and focus_settle_s > 0:
+            end_t = time.monotonic() + min(0.5, float(focus_settle_s))
+            while time.monotonic() < end_t and not self.stopped:
+                time.sleep(min(0.02, max(0.0, end_t - time.monotonic())))
         return True
 
     def type_unicode(self, text: str, *, press_enter: bool = False) -> bool:
