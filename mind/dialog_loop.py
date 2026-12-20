@@ -303,11 +303,20 @@ def run_text_mode(jarvis):
             except queue.Empty:
                 _swallowed()
             if not said and mic_active[0]:
-                spoken = listener.listen_once(silence_duration=0.85, abort_event=task_done,
-                                              wake_event=input_wake)
-                if spoken and _is_valid_speech(spoken):
-                    said = spoken
-                    print(f"\nERAY (SESLİ MÜDAHALE) > {spoken}")
+                # STT can outlast the entire remaining job. Keep the same
+                # hold through classification, but never strand it on noise.
+                try:
+                    spoken = listener.listen_once(silence_duration=0.85, abort_event=task_done,
+                                                  wake_event=input_wake, on_speech_start=hold.begin)
+                    if spoken and _is_valid_speech(spoken):
+                        print(f"\nERAY (SESLİ MÜDAHALE) > {spoken}")
+                        said = spoken
+                except BaseException:
+                    cancel_event.set()
+                    raise
+                finally:
+                    if not said:
+                        hold.release()
             if not said:
                 if not mic_active[0]:
                     time.sleep(0.04)
