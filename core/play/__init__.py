@@ -73,8 +73,8 @@ def start(window: str, niyet: str, brain, provenance_rec: dict | None = None, *,
     from core import model_policy
 
     if not model_policy.brain_sees():
-        return ("YAPILMADI — oyun kararı yalnız Claude'la verilir; beyin Claude değil ya da anahtar yok (llm.brain_model); "
-                "oturum başlatılmadı.")
+        return ("YAPILMADI — oyun kararı görsel bir beyin modeliyle verilir; beyin görüntü alamıyor ya da anahtar yok "
+                "(llm.brain_model); oturum başlatılmadı.")
     spec = str(window or "").strip()
     if not spec:
         return "YAPILMADI — pencere belirtilmedi (window: başlık parçası ya da 0x tutamaç); oturum başlatılmadı."

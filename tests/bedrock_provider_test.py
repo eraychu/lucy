@@ -185,7 +185,13 @@ with env(**AWS):
     with settings(brain=f"bedrock:{SONNET46}"):
         check("brain_vision_model: a Bedrock Claude head takes images", eyes.brain_vision_model() == SONNET46)
     with settings(brain="deploy:deepseek-ai/deepseek-v4.1-flash-1214"):
-        check("brain_vision_model: a non-Claude head does not", eyes.brain_vision_model() == "")
+        with patch.object(G, "has_keys", lambda p: p == "bedrock"):
+            check("brain_vision_model: Deploy without Deploy key does not see", eyes.brain_vision_model() == "")
+        with patch.object(G, "has_keys", lambda p: p == "deploy"):
+            check("brain_vision_model: Deploy 1214 with key sees natively",
+                  eyes.brain_vision_model() == "deepseek-ai/deepseek-v4.1-flash-1214")
+    with settings(brain="deepseek:deepseek-chat"):
+        check("brain_vision_model: a non-seeing head does not", eyes.brain_vision_model() == "")
 with env():
     G.reset_for_tests()
     with settings(brain=f"bedrock:{SONNET46}"):

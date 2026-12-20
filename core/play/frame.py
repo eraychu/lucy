@@ -141,8 +141,8 @@ def to_frame(frame: Frame, dx: float, dy: float) -> tuple[float, float]:
 def capture(hwnd: int, *, grab: Callable | None = None, rect_of: Callable | None = None,
             monitors_of: Callable | None = None, long_edge: int | None = None,
             quality: int | None = None) -> Frame | str:
-    """Look at a window: grab its monitor, crop to the window, scale, JPEG. Returns a `Frame`, or a Turkish FACT string
-    (black frame, no rectangle, off screen, grab error); a fact is never sent as a picture."""
+    """Look at a window: prefer per-window WGC when using real defaults, else grab its monitor, crop, scale, JPEG.
+    Returns a `Frame`, or a Turkish FACT string (black frame, no rectangle, off screen, grab error)."""
     rect = (rect_of or _default_rect_of)(hwnd)
     if not rect:
         return FACT_NO_RECT
@@ -154,6 +154,23 @@ def capture(hwnd: int, *, grab: Callable | None = None, rect_of: Callable | None
     l, t, r, b = clip_to_monitor(rect, mon)
     if r - l <= 0 or b - t <= 0:
         return FACT_EMPTY
+    if grab is None and rect_of is None and monitors_of is None:
+        try:
+            from PIL import Image
+            from core.spine.capture import grab_window_once, is_black_frame
+
+            pkt = grab_window_once(hwnd, timeout=0.35)
+            if pkt is not None and not is_black_frame(pkt.bgr):
+                rgb = pkt.bgr[:, :, ::-1]
+                native = Image.fromarray(rgb)
+                pl, pt, pr, pb = pkt.rect
+                jpeg, w, h = encode(native, long_edge, quality)
+                return Frame(jpeg=jpeg, width=w, height=h, left=pl, top=pt,
+                             crop_w=max(1, pr - pl), crop_h=max(1, pb - pt), monitor=idx, image=native)
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError):
+            from core.jarvis_log import swallowed as _swallowed
+
+            _swallowed()
     got = (grab or _default_grab)(idx)
     if isinstance(got, str):
         return got

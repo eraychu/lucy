@@ -549,7 +549,7 @@ NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand", "ext", "yasa
 # Her hands: every step is waited for. Lean lines with no thinking: 0.67 s, right buttons (probe 12-16, the real Calculator
 # request; low 0.8-1.0 s). After a failed check the executor no longer jumps to "high": Paint 12-16 had single calls of
 # 13-31 s there (Eray: "bazı adımlarda dondu").
-DEPLOY_HANDS_EFFORT = {"eller": "low", "eller_derin": "low", "eller_yalin": "none"}
+DEPLOY_HANDS_EFFORT = {"eller": "low", "eller_derin": "low", "eller_yalin": "none", "play": "low", "spine": "low"}
 # 12-18 live: Deploy DeepSeek at "max" spent all 16k tokens thinking on mission_planner / mission_planner_deep and
 # returned empty content (`finish=length`) 10+ times in a row (M47 stuck in 'planlanıyor' for 15 min). Bounded effort
 # leaves budget for the JSON plan itself; retry drops to "none" if still truncated.

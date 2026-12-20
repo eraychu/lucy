@@ -841,7 +841,10 @@ def test_who_can_look_is_decided_from_the_policy():
             assert eyes.brain_vision_model() == ""
     with settings("deploy:deepseek-ai/deepseek-v4.1-flash-1214"), patch.object(llm_gateway, "has_keys", lambda p: True), \
             patch.object(brain_fallback, "state", lambda *a, **k: {"active": False}):
-        assert eyes.brain_vision_model() == "", "a non-Claude brain cannot take images"
+        assert eyes.brain_vision_model() == "deepseek-ai/deepseek-v4.1-flash-1214", "Deploy 1214 natively sees images"
+    with settings("deepseek:deepseek-chat"), patch.object(llm_gateway, "has_keys", lambda p: True), \
+            patch.object(brain_fallback, "state", lambda *a, **k: {"active": False}):
+        assert eyes.brain_vision_model() == "", "a non-seeing brain cannot take images"
 
 
 def _jarvis():

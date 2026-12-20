@@ -123,13 +123,17 @@ def brain_is_claude() -> bool:
 
 
 def brain_sees() -> bool:
-    """The brain takes pictures (a Claude model) and its key is usable now: her eyes go through the gateway to it."""
-    if not brain_is_claude():
+    """The brain takes pictures (Claude or a verified vision model via `llm_gateway.model_sees`) and its key is usable."""
+    first = brain_primary()
+    if not first:
         return False
+    prov, model = first
     try:
         from core import llm_gateway
 
-        return llm_gateway.has_keys(brain_primary()[0])
+        if not (is_claude_provider(prov) or llm_gateway.model_sees(prov, model)):
+            return False
+        return llm_gateway.has_keys(prov)
     except Exception:  # noqa: BLE001
         return False
 
@@ -430,7 +434,7 @@ def model_fact_line(now: float | None = None) -> str:
     try:
         from core import brain_fallback, metrics
 
-        if brain_fallback.state().get("active") or not brain_sees():
+        if brain_fallback.state().get("active") or not brain_is_claude():
             return ""
         t = time.time() if now is None else float(now)
         served = metrics.spoken_model_last()

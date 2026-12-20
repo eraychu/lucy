@@ -1,0 +1,756 @@
+"""Unified 3-Loop Asynchronous Live Spine (`LiveSpine`).
+
+Architecture:
+- Loop 0 (30-60 Hz OS thread): reads latest `WindowStream` frame -> verifies Esc/kill/focus via `MotorArbiter`
+  -> detects `ControlMode` (`CURSOR` vs `CAMERA_3D`) -> runs CPU SIMD `TemplateTracker` + `MotionSensor`
+  -> executes active `PolicySpec` continuously (PID aim, key holds, anchor clicks, action chunks, scan)
+  -> emits generic `InterruptEvent`s without EVER waiting for Loop 1 or Loop 2!
+- Loop 1 (2-5 Hz OS thread): runs DirectML GPU `LocalGrounder` (`icon`+`ocr` in CURSOR mode; `object`+`icon`
+  in CAMERA_3D mode) -> updates `state.scene_elements` -> re-anchors Loop 0's `TemplateTracker` to matched
+  targets so visual tracking never drifts!
+- Loop 2 (Event-driven async brain thread): wakes on `InterruptEvent`, policy completion, live goal update,
+  or heartbeat -> snapshots `req_epoch` -> sends compact SoM-annotated keyframe + anchor list + reflex
+  telemetry to the chosen vision LLM (`deploy:deepseek-v4.1-flash-1214` or `bedrock:eu.anthropic.claude-sonnet-4-6`)
+  with exact per-call USD accounting and a hard dollar cap -> rejects stale responses if `world_epoch`
+  changed mid-flight -> atomically installs the new `PolicySpec`!
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import re
+import threading
+import time
+from typing import Any, Callable
+
+from core.jarvis_log import swallowed as _swallowed
+from core.spine.capture import WindowStream
+from core.spine.grounding import LocalGrounder, encode_b64, format_anchor_table, render_som_jpeg
+from core.spine.motor import MotorArbiter, detect_control_mode
+from core.spine.state import (
+    ControlMode,
+    FramePacket,
+    PolicySpec,
+    ReflexTelemetry,
+    ServoBehavior,
+    SharedSpineState,
+    TargetAnchor,
+)
+from core.spine.tracker import MotionSensor, PidAim, TemplateTracker
+
+_JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+BRAIN_SYSTEM_PROMPT = (
+    "Sen Lucy'nin canlı görsel-motor beynisin. Bir Windows uygulamasını veya oyunu gerçek zamanlı "
+    "kontrol ediyorsun. Senin altında 30-60 Hz çalışan yerel bir refleks/servo katmanı (Loop 0) ve "
+    "yerel GPU öğe algılayıcı (Loop 1) var.\n"
+    "Görevin: tek bir karede sonsuz beklemeden, Loop 0'ın birkaç saniye boyunca kesintisiz yürüteceği "
+    "kısa bir `PolicySpec` JSON kararı vermek.\n"
+    "Kurallar:\n"
+    "- Yalnızca TEK bir geçerli JSON nesnesi döndür, başka açıklama yazma.\n"
+    "- `mode` alanı şu anki fare modunu gösterir: `cursor` (masaüstü/menü/envanter) veya `camera_3d` (3B oyun kamerası).\n"
+    "- `cursor` modunda tıklamak için mümkünse numaralı GPU çapalarını (`target_anchor_id`: \"3\" gibi) veya "
+    "`target_bbox_norm`: [x1,y1,x2,y2] (0.0-1.0) kullan; `behavior`: \"click_anchor\".\n"
+    "- `camera_3d` modunda hedefe nişan alıp yürümek için `behavior`: \"track_approach\" (`target_bbox_norm` veya "
+    "`target_label`, `move_keys`: [\"w\"] veya [\"w\",\"shift\"], opsiyonel `on_stuck_keys`: [\"space\"])."
+    " Bir bloğa/nesneye basılı tutarak etkileşmek (kırmak/toplamak/kullanmak) için `behavior`: \"interact_hold\" "
+    "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 1.5-4.0). Etrafı taramak için `behavior`: \"explore_scan\" "
+    "(`yaw_rate_px`: -20..20, opsiyonel `move_keys`: [\"w\"]). Kısa sıralı tuş/fare dizisi için "
+    "`behavior`: \"action_chunk\" (`action_chunk`: [{\"key\":\"e\"}, {\"wait\":0.3}, {\"move\":[120,0]}]).\n"
+    "- Hedef tamamen gerçekleştiyse `done`: true ve `summary` ile kısa Türkçe özet dön.\n"
+    "- Asla ödeme/satın alma veya geri alınamaz silme yapma.\n"
+    "JSON şeması:\n"
+    "{\"thought\":\"kısa gözlem\", \"done\":false, \"summary\":\"\", "
+    "\"behavior\":\"idle|click_anchor|track_approach|interact_hold|explore_scan|action_chunk\", "
+    "\"target_anchor_id\":null, \"target_label\":null, \"target_bbox_norm\":null, "
+    "\"move_keys\":[], \"hold_button\":null, \"click_button\":\"left\", \"double_click\":false, "
+    "\"type_text\":null, \"press_enter\":false, \"yaw_rate_px\":0, \"pitch_rate_px\":0, "
+    "\"on_stuck_keys\":[], \"action_chunk\":[], \"stop_condition\":\"timeout\", \"timeout_s\":3.0}"
+)
+
+
+@dataclass
+class SpineConfig:
+    target_fps: int = 60
+    ground_hz: float = 3.0
+    brain_heartbeat_s: float = 3.5
+    max_duration_s: float = 60.0
+    max_usd: float = 0.50
+    max_brain_calls: int = 30
+    model: str = ""                 # "" = default brain/cheap; e.g. "deploy:deepseek-ai/deepseek-v4.1-flash-1214" or "bedrock:eu.anthropic.claude-sonnet-4-6"
+    purpose: str = "play"
+    enable_gpu_grounding: bool = True
+    enable_ocr_in_cursor: bool = False
+    include_popups: bool = False
+    dry_run: bool = False
+    allow_esc_in_game: bool = False
+    som_long_edge: int = 960
+    jpeg_quality: int = 76
+
+
+@dataclass
+class SpineReport:
+    goal: str
+    model: str
+    stop_reason: str
+    done: bool
+    summary: str
+    elapsed_s: float
+    loop0_frames: int
+    loop0_fps: float
+    loop1_runs: int
+    loop1_median_ms: float
+    loop2_calls: int
+    loop2_stale_dropped: int
+    loop2_median_ms: float
+    cost_usd: float
+    events_sent: int
+    capture_backend: str
+    history: list[dict[str, Any]] = field(default_factory=list)
+
+
+def parse_policy_json(raw_text: str, *, policy_id: int, world_epoch: int, goal_text: str) -> tuple[PolicySpec | None, bool, str, str]:
+    """Parse Loop 2 JSON into `(PolicySpec | None, done, summary, thought)`."""
+    text = str(raw_text or "").strip()
+    m = _JSON_BLOCK_RE.search(text)
+    if not m:
+        return None, False, "", text[:180]
+    try:
+        data = json.loads(m.group(0))
+        if not isinstance(data, dict):
+            return None, False, "", text[:180]
+    except ValueError:
+        return None, False, "", text[:180]
+
+    thought = str(data.get("thought") or "")[:240]
+    done = bool(data.get("done"))
+    summary = str(data.get("summary") or "")[:300]
+    if done:
+        return None, True, summary or thought, thought
+
+    raw_beh = str(data.get("behavior") or "idle").strip().lower()
+    try:
+        beh = ServoBehavior(raw_beh)
+    except ValueError:
+        beh = ServoBehavior.IDLE
+
+    bbox = None
+    raw_box = data.get("target_bbox_norm")
+    if isinstance(raw_box, (list, tuple)) and len(raw_box) == 4:
+        try:
+            b = [max(0.0, min(1.0, float(v))) for v in raw_box]
+            if b[2] > b[0] and b[3] > b[1]:
+                bbox = (b[0], b[1], b[2], b[3])
+        except (TypeError, ValueError):
+            bbox = None
+
+    move_keys = tuple(str(k).strip().lower() for k in (data.get("move_keys") or []) if str(k).strip())[:4]
+    stuck_keys = tuple(str(k).strip().lower() for k in (data.get("on_stuck_keys") or []) if str(k).strip())[:2]
+    chunk = tuple(s for s in (data.get("action_chunk") or []) if isinstance(s, dict))[:16]
+    hold_btn = str(data.get("hold_button") or "").strip().lower() or None
+    if hold_btn not in ("left", "right", "middle"):
+        hold_btn = None
+    click_btn = str(data.get("click_button") or "left").strip().lower()
+    if click_btn not in ("left", "right", "middle"):
+        click_btn = "left"
+
+    policy = PolicySpec(
+        policy_id=policy_id,
+        world_epoch=world_epoch,
+        goal_text=goal_text,
+        behavior=beh,
+        target_anchor_id=str(data["target_anchor_id"]).strip() if data.get("target_anchor_id") is not None else None,
+        target_label=str(data["target_label"]).strip() if data.get("target_label") else None,
+        target_bbox_norm=bbox,
+        move_keys=move_keys,
+        hold_button=hold_btn,
+        click_button=click_btn,
+        double_click=bool(data.get("double_click")),
+        type_text=str(data["type_text"])[:300] if data.get("type_text") is not None else None,
+        press_enter=bool(data.get("press_enter")),
+        yaw_rate_px=max(-35.0, min(35.0, float(data.get("yaw_rate_px") or 0.0))),
+        pitch_rate_px=max(-25.0, min(25.0, float(data.get("pitch_rate_px") or 0.0))),
+        on_stuck_keys=stuck_keys,
+        action_chunk=chunk,
+        stop_condition=str(data.get("stop_condition") or "timeout").strip().lower(),
+        timeout_s=max(0.3, min(12.0, float(data.get("timeout_s") or 3.0))),
+    )
+    return policy, False, summary, thought
+
+
+class LiveSpine:
+    """Asynchronous 3-loop generalist computer & game control spine."""
+
+    def __init__(
+        self,
+        hwnd: int,
+        goal: str,
+        *,
+        cfg: SpineConfig | None = None,
+        stream: WindowStream | None = None,
+        motor: MotorArbiter | None = None,
+        grounder: LocalGrounder | None = None,
+        brain_call: Callable[..., tuple[str, float, str]] | None = None,
+        mode_detector: Callable[[tuple[int, int, int, int] | None], ControlMode] | None = None,
+    ) -> None:
+        self.hwnd = int(hwnd)
+        self.cfg = cfg or SpineConfig()
+        self.state = SharedSpineState()
+        self.state.goal_text = str(goal or "").strip()
+
+        self.stream = stream or WindowStream(
+            self.hwnd,
+            prefer="wgc",
+            include_popups=self.cfg.include_popups,
+            target_fps=self.cfg.target_fps,
+        )
+        self.motor = motor or MotorArbiter(
+            self.hwnd,
+            dry_run=self.cfg.dry_run,
+            allow_esc_in_game=self.cfg.allow_esc_in_game,
+        )
+        self.grounder = grounder or LocalGrounder(enabled=self.cfg.enable_gpu_grounding)
+        self._brain_call = brain_call
+        self._mode_detector = mode_detector or detect_control_mode
+
+        self._tracker = TemplateTracker()
+        self._tracker_lock = threading.Lock()
+        self._motion = MotionSensor()
+        self._pid = PidAim()
+        self._loop1_ready = threading.Event()
+
+        self._stop = threading.Event()
+        self._done_ev = threading.Event()
+        self._threads: list[threading.Thread] = []
+        self._t_start = 0.0
+        self._stop_reason = ""
+        self._done = False
+        self._summary = ""
+
+        # Metrics
+        self._loop0_frames = 0
+        self._loop1_runs = 0
+        self._loop1_ms: list[float] = []
+        self._loop2_calls = 0
+        self._loop2_stale = 0
+        self._loop2_ms: list[float] = []
+        self._cost_usd = 0.0
+        self._actual_model = self.cfg.model or "default"
+        self._history: list[dict[str, Any]] = []
+        self._executed_policy_ids: set[int] = set()
+        self._seeded_policy_id: int = 0
+        self._chunk_running_id: int = 0
+        self._stuck_since: float = 0.0
+        self._last_stuck_tap: float = 0.0
+
+    # ------------------------------------------------------------------ lifecycle
+    def start(self) -> None:
+        self._stop.clear()
+        self._t_start = time.monotonic()
+        self.stream.start()
+        self.stream.wait_frame(timeout=1.5)
+        t0 = threading.Thread(target=self._loop0, name="spine-loop0", daemon=True)
+        t1 = threading.Thread(target=self._loop1, name="spine-loop1", daemon=True)
+        t2 = threading.Thread(target=self._loop2, name="spine-loop2", daemon=True)
+        self._threads = [t0, t1, t2]
+        t0.start()
+        t1.start()
+        if self.cfg.enable_gpu_grounding:
+            self._loop1_ready.wait(timeout=1.5)
+        self.state.wake_brain.set()  # initial strategic decision with fresh GPU anchors
+        t2.start()
+
+    def update_goal(self, new_goal: str) -> None:
+        """Live mid-task / mid-game goal steering without restarting capture or Loop 0."""
+        self.state.goal_text = str(new_goal or "").strip()
+        self.motor.release_all()
+        self.state.active_policy = None
+        self.state.emit_interrupt("GOAL_UPDATED", {"goal": self.state.goal_text}, bump_epoch=True)
+
+    def stop(self, reason: str = "stopped") -> None:
+        if not self._stop_reason:
+            self._stop_reason = reason
+        self._stop.set()
+        self.state.wake_brain.set()
+        self.motor.emergency_stop(reason)
+
+    def run_until_done(self) -> SpineReport:
+        """Start all 3 async loops and block until goal done, Esc/focus stop, budget cap, or timeout."""
+        self.start()
+        try:
+            deadline = self._t_start + float(self.cfg.max_duration_s)
+            while not self._stop.is_set():
+                if time.monotonic() >= deadline:
+                    self.stop("timeout")
+                    break
+                time.sleep(0.05)
+        finally:
+            self.stop(self._stop_reason or "finished")
+            for t in self._threads:
+                if t.is_alive() and t is not threading.current_thread():
+                    t.join(timeout=2.5)
+            self.stream.stop()
+            self.motor.close()
+            self.grounder.close()
+            self._done_ev.set()
+        return self.report()
+
+    def report(self) -> SpineReport:
+        import statistics
+        elapsed = max(1e-3, time.monotonic() - self._t_start) if self._t_start else 0.0
+        return SpineReport(
+            goal=self.state.goal_text,
+            model=self._actual_model,
+            stop_reason=self._stop_reason or ("done" if self._done else "running"),
+            done=self._done,
+            summary=self._summary,
+            elapsed_s=round(elapsed, 2),
+            loop0_frames=self._loop0_frames,
+            loop0_fps=round(self._loop0_frames / elapsed, 1) if elapsed > 0 else 0.0,
+            loop1_runs=self._loop1_runs,
+            loop1_median_ms=round(statistics.median(self._loop1_ms), 1) if self._loop1_ms else 0.0,
+            loop2_calls=self._loop2_calls,
+            loop2_stale_dropped=self._loop2_stale,
+            loop2_median_ms=round(statistics.median(self._loop2_ms), 1) if self._loop2_ms else 0.0,
+            cost_usd=round(self._cost_usd, 6),
+            events_sent=self.motor.events_sent,
+            capture_backend=self.stream.backend,
+            history=list(self._history),
+        )
+
+    # ------------------------------------------------------------------ Loop 0 (30-60 Hz Reflex/Servo)
+    def _loop0(self) -> None:
+        dt = 1.0 / max(1, int(self.cfg.target_fps))
+        last_frame_id = 0
+        while not self._stop.is_set():
+            tick0 = time.monotonic()
+            if self.stream.is_closed:
+                self.stop("window_closed")
+                break
+            safety = self.motor.check_safety()
+            if safety:
+                if safety in ("esc_pressed", "kill_switch", "window_closed"):
+                    self.state.emit_interrupt("ESC_STOP" if safety == "esc_pressed" else safety.upper(), bump_epoch=True)
+                    self.stop(safety)
+                    break
+                # focus_lost: keys already released; pause until refocused or stop if prolonged
+                self._stop.wait(0.05)
+                continue
+
+            pkt = self.stream.latest()
+            if pkt is None:
+                self._stop.wait(0.01)
+                continue
+
+            is_new_frame = pkt.frame_id != last_frame_id
+            last_frame_id = pkt.frame_id
+            self._loop0_frames += 1
+
+            # 1. Dual-mode mouse detection (CURSOR vs CAMERA_3D)
+            mode = self._mode_detector(pkt.rect)
+            if mode != self.state.control_mode:
+                self.state.control_mode = mode
+                self.motor.release_all()
+                with self._tracker_lock:
+                    self._tracker.clear()
+                self._pid.reset()
+                self.state.active_policy = None
+                self.state.active_anchor = None
+                self.state.emit_interrupt("MODE_FLIP", {"mode": mode.value}, bump_epoch=True)
+
+            # 2. Cheap visual motion / optical-flow / red-edge sensor
+            motion = self._motion.update(pkt.bgr) if is_new_frame else None
+            if motion is not None and motion.sudden_change:
+                self.state.emit_interrupt("SUDDEN_CHANGE", {"diff": round(motion.diff_frac, 3), "red": round(motion.red_edge_frac, 3)})
+
+            # 3. Execute active PolicySpec continuously
+            pol = self.state.active_policy
+            aim_err = (0.0, 0.0)
+            tr_conf = 0.0
+            tr_lost = False
+            pol_status = "idle"
+            pol_elapsed = 0.0
+
+            if pol is not None:
+                pol_elapsed = time.monotonic() - pol.created_ts
+                if pol.world_epoch != self.state.world_epoch:
+                    self.motor.release_all()
+                    self.state.active_policy = None
+                    self.state.active_anchor = None
+                    pol_status = "preempted"
+                elif pol_elapsed >= pol.timeout_s:
+                    self.motor.release_all()
+                    self.state.active_policy = None
+                    self.state.active_anchor = None
+                    pol_status = "done"
+                    self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
+                else:
+                    pol_status, aim_err, tr_conf, tr_lost = self._exec_policy_tick(pol, pkt, motion)
+                    if pol_status == "done":
+                        self.motor.release_all()
+                        self.state.active_policy = None
+                        self.state.active_anchor = None
+                        self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
+            else:
+                self.motor.set_held_keys(())
+                self.motor.set_held_buttons(())
+                self._stuck_since = 0.0
+
+            elapsed_total = max(1e-3, time.monotonic() - self._t_start)
+            hk, hb = self.motor.held_state()
+            self.state.telemetry = ReflexTelemetry(
+                fps=round(self._loop0_frames / elapsed_total, 1),
+                frames=self._loop0_frames,
+                control_mode=self.state.control_mode,
+                aim_err_norm=(round(aim_err[0], 3), round(aim_err[1], 3)),
+                flow_mag=round(motion.flow_mag, 3) if motion else self.state.telemetry.flow_mag,
+                diff_frac=round(motion.diff_frac, 3) if motion else self.state.telemetry.diff_frac,
+                red_edge_frac=round(motion.red_edge_frac, 3) if motion else self.state.telemetry.red_edge_frac,
+                stuck_s=round(time.monotonic() - self._stuck_since, 2) if self._stuck_since else 0.0,
+                tracker_conf=round(tr_conf, 3),
+                tracker_lost=tr_lost,
+                held_keys=hk,
+                held_buttons=hb,
+                policy_elapsed_s=round(pol_elapsed, 2),
+                policy_id=pol.policy_id if pol else 0,
+                policy_status=pol_status,
+            )
+
+            rem = dt - (time.monotonic() - tick0)
+            if rem > 0:
+                self._stop.wait(rem)
+
+    def _resolve_target_bbox(self, pol: PolicySpec) -> tuple[float, float, float, float] | None:
+        if pol.target_anchor_id:
+            for a in self.state.scene_elements:
+                if a.anchor_id == pol.target_anchor_id:
+                    return a.bbox_norm
+        if pol.target_label:
+            needle = pol.target_label.casefold()
+            for a in self.state.scene_elements:
+                if needle in a.label.casefold():
+                    return a.bbox_norm
+        if self.state.active_anchor is not None and self.state.active_anchor.world_epoch == self.state.world_epoch:
+            return self.state.active_anchor.bbox_norm
+        return pol.target_bbox_norm
+
+    def _exec_policy_tick(self, pol: PolicySpec, pkt: FramePacket, motion) -> tuple[str, tuple[float, float], float, bool]:
+        beh = pol.behavior
+        mode = self.state.control_mode
+        if beh == ServoBehavior.IDLE:
+            self.motor.set_held_keys(())
+            self.motor.set_held_buttons(())
+            return "idle", (0.0, 0.0), 0.0, False
+
+        if beh == ServoBehavior.CLICK_ANCHOR:
+            if pol.policy_id in self._executed_policy_ids:
+                return "done", (0.0, 0.0), 1.0, False
+            if mode == ControlMode.CAMERA_3D:
+                # Never send absolute cursor warps in 3D mouse-grab mode; emit crosshair button tap instead
+                self.motor.set_held_buttons([pol.click_button])
+                self._stop.wait(0.04)
+                self.motor.set_held_buttons(())
+                self._executed_policy_ids.add(pol.policy_id)
+                return "done", (0.0, 0.0), 1.0, False
+            bbox = self._resolve_target_bbox(pol)
+            if bbox is None:
+                return "done", (0.0, 0.0), 0.0, True
+            cx = 0.5 * (bbox[0] + bbox[2])
+            cy = 0.5 * (bbox[1] + bbox[3])
+            l, t, r, b = pkt.rect
+            dx = int(round(l + cx * max(1, r - l)))
+            dy = int(round(t + cy * max(1, b - t)))
+            self.motor.click_desktop(dx, dy, button=pol.click_button, double=pol.double_click)
+            if pol.type_text and not self._stop.is_set():
+                self._stop.wait(0.05)
+                self.motor.type_unicode(pol.type_text, press_enter=pol.press_enter)
+            self._executed_policy_ids.add(pol.policy_id)
+            return "done", (0.0, 0.0), 1.0, False
+
+        if beh == ServoBehavior.EXPLORE_SCAN:
+            self.motor.set_held_keys(pol.move_keys)
+            self.motor.set_held_buttons(())
+            if mode == ControlMode.CAMERA_3D and (pol.yaw_rate_px or pol.pitch_rate_px):
+                self.motor.move_relative(pol.yaw_rate_px, pol.pitch_rate_px)
+            self._check_stuck(pol, motion)
+            return "active", (0.0, 0.0), 0.0, False
+
+        if beh == ServoBehavior.ACTION_CHUNK:
+            if pol.policy_id in self._executed_policy_ids:
+                return "done", (0.0, 0.0), 1.0, False
+            self._executed_policy_ids.add(pol.policy_id)
+            try:
+                for step in pol.action_chunk:
+                    if self._stop.is_set() or self.motor.check_safety():
+                        break
+                    if "key" in step:
+                        self.motor.tap_key(str(step["key"]), float(step.get("sec", 0.05)))
+                    elif "hold" in step:
+                        self.motor.set_held_keys([str(step["hold"])])
+                        dur = max(0.02, min(4.0, float(step.get("sec", 0.3))))
+                        end_t = time.monotonic() + dur
+                        while time.monotonic() < end_t and not self._stop.is_set():
+                            if self.motor.check_safety():
+                                break
+                            self._stop.wait(min(0.02, max(0.0, end_t - time.monotonic())))
+                        self.motor.set_held_keys(())
+                    elif "move" in step and isinstance(step["move"], (list, tuple)) and len(step["move"]) == 2:
+                        mx, my = float(step["move"][0]), float(step["move"][1])
+                        n_sub = max(1, int(max(abs(mx), abs(my)) // 25) + 1)
+                        for _ in range(n_sub):
+                            if self._stop.is_set() or self.motor.check_safety():
+                                break
+                            self.motor.move_relative(mx / n_sub, my / n_sub)
+                            self._stop.wait(0.016)
+                    elif "text" in step:
+                        self.motor.type_unicode(str(step["text"]), press_enter=bool(step.get("enter")))
+                    elif "wait" in step:
+                        dur = max(0.01, min(3.0, float(step["wait"])))
+                        end_t = time.monotonic() + dur
+                        while time.monotonic() < end_t and not self._stop.is_set():
+                            if self.motor.check_safety():
+                                break
+                            self._stop.wait(min(0.02, max(0.0, end_t - time.monotonic())))
+            finally:
+                self.motor.release_all()
+            return "done", (0.0, 0.0), 1.0, False
+
+        # TRACK_AND_APPROACH or INTERACT_HOLD: seed/update visual tracker + PID aim + holds
+        if self._seeded_policy_id != pol.policy_id:
+            bbox = self._resolve_target_bbox(pol)
+            if bbox is not None:
+                with self._tracker_lock:
+                    self._tracker.seed(pkt.bgr, bbox, epoch=pol.world_epoch, ts=pkt.ts)
+                self._pid.reset()
+            self._seeded_policy_id = pol.policy_id
+
+        with self._tracker_lock:
+            tr = self._tracker.update(pkt.bgr, epoch=pol.world_epoch, ts=pkt.ts)
+        aim_err = (0.0, 0.0)
+        conf = tr.confidence if tr else 0.0
+        lost = bool(tr.lost) if tr else False
+
+        if tr is not None and not tr.lost:
+            tcx = 0.5 * (tr.bbox_norm[0] + tr.bbox_norm[2])
+            tcy = 0.5 * (tr.bbox_norm[1] + tr.bbox_norm[3])
+            aim_err = (tcx - 0.5, tcy - 0.5)
+            if mode == ControlMode.CAMERA_3D:
+                dx, dy = self._pid.step((tcx, tcy))
+                if dx or dy:
+                    self.motor.move_relative(dx, dy)
+        elif lost and pol.stop_condition == "target_gone":
+            self.state.emit_interrupt("TARGET_LOST", {"policy_id": pol.policy_id})
+            return "done", aim_err, conf, True
+
+        self.motor.set_held_keys(pol.move_keys)
+        if beh == ServoBehavior.INTERACT_HOLD and pol.hold_button:
+            self.motor.set_held_buttons([pol.hold_button])
+        else:
+            self.motor.set_held_buttons(())
+
+        if motion is not None and pol.stop_condition == "change_spike" and motion.diff_frac >= 0.20:
+            return "done", aim_err, conf, lost
+
+        self._check_stuck(pol, motion)
+        return "active", aim_err, conf, lost
+
+    def _check_stuck(self, pol: PolicySpec, motion) -> None:
+        if not pol.move_keys or motion is None:
+            self._stuck_since = 0.0
+            return
+        now = time.monotonic()
+        if motion.flow_mag < 0.25:
+            if not self._stuck_since:
+                self._stuck_since = now
+            elif now - self._stuck_since >= 0.85:
+                if pol.on_stuck_keys and now - self._last_stuck_tap >= 0.9:
+                    self._last_stuck_tap = now
+                    for k in pol.on_stuck_keys:
+                        self.motor.tap_key(k, 0.06)
+                self.state.emit_interrupt("STUCK_MOTION", {"flow_mag": round(motion.flow_mag, 3), "stuck_s": round(now - self._stuck_since, 2)})
+                self._stuck_since = now  # re-arm
+        else:
+            self._stuck_since = 0.0
+
+    # ------------------------------------------------------------------ Loop 1 (2-5 Hz Local GPU Grounding)
+    def _loop1(self) -> None:
+        period = 1.0 / max(0.5, float(self.cfg.ground_hz))
+        last_ocr_epoch = -1
+        last_ocr_ts = 0.0
+        while not self._stop.is_set():
+            t0 = time.monotonic()
+            pkt = self.stream.latest()
+            if pkt is not None and self.cfg.enable_gpu_grounding:
+                mode = self.state.control_mode
+                ep = self.state.world_epoch
+                if mode == ControlMode.CURSOR:
+                    want_ocr = (
+                        self.cfg.enable_ocr_in_cursor
+                        and (ep != last_ocr_epoch or (t0 - last_ocr_ts >= 2.0 and self.state.telemetry.diff_frac >= 0.02))
+                    )
+                    modes = ("icon", "ocr") if want_ocr else ("icon",)
+                    if want_ocr:
+                        last_ocr_epoch = ep
+                        last_ocr_ts = t0
+                else:
+                    modes = ("object", "icon")
+                try:
+                    req_ep = self.state.world_epoch
+                    anchors = self.grounder.detect(
+                        pkt.bgr,
+                        modes=modes,
+                        frame_ts=pkt.ts,
+                        world_epoch=req_ep,
+                    )
+                    self._loop1_runs += 1
+                    if self.grounder.last_ms > 0:
+                        self._loop1_ms.append(self.grounder.last_ms)
+                    if self.state.world_epoch != req_ep:
+                        continue
+                    self.state.scene_elements = anchors
+                    # Re-anchor Loop 0 tracker by semantic label + spatial proximity (never volatile re-numbered anchor_id)
+                    pol = self.state.active_policy
+                    if pol is not None and pol.world_epoch == req_ep and pol.target_label:
+                        needle = pol.target_label.casefold()
+                        cands = [a for a in anchors if needle in a.label.casefold()]
+                        if cands:
+                            ref_box = self.state.active_anchor.bbox_norm if self.state.active_anchor else pol.target_bbox_norm
+                            if ref_box is not None:
+                                rcx, rcy = 0.5 * (ref_box[0] + ref_box[2]), 0.5 * (ref_box[1] + ref_box[3])
+                                match = min(cands, key=lambda a: (a.center[0] - rcx) ** 2 + (a.center[1] - rcy) ** 2)
+                            else:
+                                match = cands[0]
+                            self.state.active_anchor = match
+                            with self._tracker_lock:
+                                self._tracker.seed(pkt.bgr, match.bbox_norm, epoch=req_ep, ts=pkt.ts)
+                    self._loop1_ready.set()
+                except (OSError, RuntimeError, ValueError, TypeError):
+                    _swallowed()
+            rem = period - (time.monotonic() - t0)
+            if rem > 0:
+                self._stop.wait(rem)
+
+    # ------------------------------------------------------------------ Loop 2 (Event-driven Cloud Brain)
+    def _loop2(self) -> None:
+        while not self._stop.is_set():
+            self.state.wake_brain.wait(timeout=self.cfg.brain_heartbeat_s)
+            self.state.wake_brain.clear()
+            if self._stop.is_set():
+                break
+            if self._loop2_calls >= self.cfg.max_brain_calls:
+                self.stop("max_brain_calls")
+                break
+            if self.cfg.max_usd > 0 and self._cost_usd >= self.cfg.max_usd:
+                self.stop(f"budget_cap_${self._cost_usd:.4f}")
+                break
+
+            pkt = self.stream.latest()
+            if pkt is None:
+                continue
+
+            req_epoch = self.state.world_epoch
+            anchors = self.state.scene_elements
+            tel = self.state.telemetry
+            intr = self.state.last_interrupt
+
+            jpeg, jw, jh = render_som_jpeg(
+                pkt.bgr,
+                anchors,
+                long_edge=self.cfg.som_long_edge,
+                quality=self.cfg.jpeg_quality,
+                crosshair=(tel.control_mode == ControlMode.CAMERA_3D),
+            )
+            b64 = encode_b64(jpeg)
+            recent_hist = "\n".join(
+                f"#{h['step']}: {h['behavior']} ({h['thought'][:80]})" for h in self._history[-5:]
+            ) or "(ilk adım)"
+            user_text = (
+                f"HEDEF: {self.state.goal_text}\n"
+                f"MOD: {tel.control_mode.value} | EKRAN: {jw}x{jh} | FPS: {tel.fps} | "
+                f"SON OLAY: {intr.reason if intr else 'start'} {intr.metrics if intr else {}}\n"
+                f"TELEMETRİ: flow={tel.flow_mag} diff={tel.diff_frac} red_edge={tel.red_edge_frac} "
+                f"stuck_s={tel.stuck_s} tracker_conf={tel.tracker_conf} lost={tel.tracker_lost} "
+                f"held={tel.held_keys}/{tel.held_buttons}\n"
+                f"YEREL GPU ÇAPALARI:\n{format_anchor_table(anchors)}\n"
+                f"SON ADIMLAR:\n{recent_hist}"
+            )
+
+            t0 = time.perf_counter()
+            try:
+                raw_text, call_usd, used_model = self._invoke_brain(user_text, b64)
+            except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                self._history.append({"step": self._loop2_calls + 1, "behavior": "error", "thought": f"{type(exc).__name__}: {exc}"[:180]})
+                if self._loop2_calls >= 3 and all(h["behavior"] == "error" for h in self._history[-3:]):
+                    self.stop(f"brain_error:{type(exc).__name__}")
+                    break
+                continue
+
+            ms = (time.perf_counter() - t0) * 1000.0
+            self._loop2_calls += 1
+            self._loop2_ms.append(ms)
+            self._cost_usd += call_usd
+            if used_model:
+                self._actual_model = used_model
+            if self._stop.is_set():
+                break
+
+            # Reject stale policy if world_epoch moved while cloud was thinking
+            if self.state.world_epoch != req_epoch:
+                self._loop2_stale += 1
+                self.state.wake_brain.set()  # immediately replan on fresh state
+                continue
+
+            pid = self.state.next_policy_id()
+            pol, done, summary, thought = parse_policy_json(
+                raw_text, policy_id=pid, world_epoch=req_epoch, goal_text=self.state.goal_text
+            )
+            self._history.append({
+                "step": self._loop2_calls,
+                "ms": round(ms, 1),
+                "usd": round(call_usd, 6),
+                "behavior": "done" if done else (pol.behavior.value if pol else "parse_err"),
+                "thought": thought,
+            })
+            if done:
+                self._done = True
+                self._summary = summary or "Hedef tamamlandı."
+                self.stop("done")
+                break
+            if pol is not None:
+                if not self.state.install_policy(pol, require_epoch=req_epoch):
+                    self._loop2_stale += 1
+                    self.state.wake_brain.set()
+
+    def _invoke_brain(self, user_text: str, b64_jpeg: str) -> tuple[str, float, str]:
+        if self._brain_call is not None:
+            return self._brain_call(user_text, b64_jpeg)
+
+        from core import llm_gateway, model_policy
+        from core.play.session import usage_cost
+
+        msgs = [
+            {"role": "system", "content": BRAIN_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": user_text},
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_jpeg}"}},
+                ],
+            },
+        ]
+        kw: dict[str, Any] = {"messages": msgs, "max_tokens": 1024, "timeout": 20.0}
+        if self.cfg.model:
+            kw["model"] = self.cfg.model
+        resp = llm_gateway.create(self.cfg.purpose, **kw)
+        content = str(resp.choices[0].message.content or "")
+        used_model = str(getattr(resp, "model", "") or self.cfg.model)
+        req_prov, _, req_mod = self.cfg.model.partition(":") if ":" in self.cfg.model else ("", "", self.cfg.model)
+        prov = req_prov or model_policy.infer_provider(used_model) or "deploy"
+        price = (
+            model_policy.price_for(prov, req_mod or used_model)
+            or model_policy.price_for(prov, used_model)
+            or model_policy.price_for("bedrock", f"eu.anthropic.{used_model}")
+            or model_policy.price_for("anthropic", used_model)
+        )
+        usd = usage_cost(getattr(resp, "usage", None), price)
+        return content, usd, used_model

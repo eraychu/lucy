@@ -245,7 +245,10 @@ def real_deps(brain: Any, provenance_rec: dict | None, cancel: threading.Event, 
     def _price(model: str):
         from core import model_policy
 
-        return model_policy.price_for("anthropic", model) or model_policy.price_for("anthropic", model_policy.CLAUDE_SONNET)
+        prov = model_policy.infer_provider(model) or "anthropic"
+        return (model_policy.price_for(prov, model)
+                or model_policy.price_for("anthropic", model)
+                or model_policy.price_for("anthropic", model_policy.CLAUDE_SONNET))
 
     def _news(text: str) -> None:
         from mind import bg_news

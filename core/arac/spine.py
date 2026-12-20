@@ -1,0 +1,188 @@
+"""Unified real-time computer & game control tool (`live_control`).
+
+Connects Lucy's main brain directly to `core/spine`:
+- `inspect`: one-shot per-window WGC capture + RX 6650 XT DirectML GPU Set-of-Mark grounding (icons + OCR + objects)
+  and attaches the annotated picture directly into `core.turn.eyes` when active.
+- `run`: launches the 3-loop asynchronous `LiveSpine` (30-60 Hz local tracker/servo + DirectML GPU grounding +
+  event-driven strategic brain) on any Windows window (desktop app, browser, or 2D/3D game) with instant Esc/focus-loss
+  safety and guaranteed key release.
+- `status` / `stop`: inspect or immediately stop an active live spine.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+from core.arac.kayit import Arac
+
+_LOCK = threading.Lock()
+_ACTIVE: dict[str, Any] = {"spine": None, "last": None}
+
+
+def _resolve_hwnd(window: str) -> tuple[int, str, str]:
+    spec = str(window or "").strip()
+    from tools import hands
+
+    if not spec:
+        w = hands.foreground_win()
+        if w is None:
+            return 0, "", "Odakta geçerli pencere bulunamadı."
+        return int(w.hwnd), w.label(), ""
+    res = hands.resolve_window(spec)
+    if getattr(res, "ambiguous", False):
+        return 0, "", hands.ambiguity_text(res)
+    if res.win is None:
+        return 0, "", f"Pencere bulunamadı: {spec[:60]}"
+    return int(res.win.hwnd), res.win.label(), ""
+
+
+def _run_inspect(window: str, include_ocr: bool) -> str:
+    from core.spine import LocalGrounder, encode_b64, format_anchor_table, grab_window_once, render_som_jpeg
+    from core.turn import eyes
+
+    hwnd, label, err = _resolve_hwnd(window)
+    if err:
+        return f"YAPILMADI — {err}"
+    pkt = grab_window_once(hwnd, timeout=1.0)
+    if pkt is None:
+        return f"YAPILMADI — pencere görüntüsü alınamadı ({label})."
+    grounder = LocalGrounder(enabled=True)
+    try:
+        modes = ("icon", "object", "ocr") if include_ocr else ("icon", "object")
+        anchors = grounder.detect(pkt.bgr, modes=modes, frame_ts=pkt.ts, world_epoch=1)
+        jpg, jw, jh = render_som_jpeg(pkt.bgr, anchors)
+        attached = False
+        if eyes.armed() and eyes.brain_vision_model():
+            attached = eyes.give(encode_b64(jpg), "image/jpeg")
+        table = format_anchor_table(anchors, limit=30)
+        return (
+            f"Canlı GPU taraması ({label}, {pkt.backend}, {jw}x{jh}, GPU {grounder.last_ms:.1f} ms, "
+            f"{len(anchors)} çapa, görüntü={'eklendi' if attached else 'metin'}):\n{table}"
+        )
+    finally:
+        grounder.close()
+
+
+def _run_live(args: dict, b) -> str:
+    from core.spine import LiveSpine, SpineConfig
+    from core.turn.voice_draft import may_dispatch
+
+    cancel = getattr(b, "cancel_event", None)
+    if (cancel and cancel.is_set()) or not may_dispatch():
+        return "YAPILMADI — talimat değişti veya durduruldu."
+
+    goal = str(args.get("goal") or "").strip()
+    if not goal:
+        return "YAPILMADI — `goal` (hedef) boş olamaz."
+    hwnd, label, err = _resolve_hwnd(str(args.get("window") or ""))
+    if err:
+        return f"YAPILMADI — {err}"
+
+    seconds = max(3.0, min(120.0, float(args.get("seconds") or 20.0)))
+    max_usd = max(0.01, min(1.5, float(args.get("max_usd") or 0.25)))
+    model = str(args.get("model") or "").strip()
+    cfg = SpineConfig(
+        max_duration_s=seconds,
+        max_usd=max_usd,
+        model=model,
+        include_popups=bool(args.get("include_popups", False)),
+    )
+    spine = LiveSpine(hwnd, goal, cfg=cfg)
+    with _LOCK:
+        prev = _ACTIVE.get("spine")
+        if prev is not None:
+            prev.stop("replaced")
+    if prev is not None:
+        prev._done_ev.wait(timeout=3.0)
+    with _LOCK:
+        _ACTIVE["spine"] = spine
+
+    # Mirror turn cancel into spine stop
+    stop_watch = threading.Event()
+
+    def _watch_cancel() -> None:
+        while not stop_watch.is_set():
+            if (cancel and cancel.is_set()) or not may_dispatch():
+                spine.stop("cancelled")
+                break
+            stop_watch.wait(0.05)
+
+    watcher = threading.Thread(target=_watch_cancel, daemon=True)
+    watcher.start()
+    try:
+        rep = spine.run_until_done()
+    finally:
+        stop_watch.set()
+        watcher.join(timeout=0.5)
+        with _LOCK:
+            if _ACTIVE.get("spine") is spine:
+                _ACTIVE["spine"] = None
+            _ACTIVE["last"] = rep
+
+    return (
+        f"Canlı kontrol ({label}) bitti: durum={rep.stop_reason}, tamamlandı={rep.done}. "
+        f"Özet: {rep.summary or '(yok)'}. "
+        f"{rep.elapsed_s:.2f} sn, Loop0={rep.loop0_frames} kare ({rep.loop0_fps:.1f} FPS, {rep.capture_backend}), "
+        f"Loop1={rep.loop1_runs} GPU tarama (medyan {rep.loop1_median_ms:.1f} ms), "
+        f"Loop2={rep.loop2_calls} karar (medyan {rep.loop2_median_ms:.0f} ms, bayat atılan {rep.loop2_stale_dropped}), "
+        f"girdi={rep.events_sent}, maliyet≈${rep.cost_usd:.5f} ({rep.model})."
+    )
+
+
+def _yurut(args: dict, b) -> str:
+    a = args or {}
+    action = str(a.get("action") or "inspect").strip().lower()
+    if action == "inspect":
+        return _run_inspect(str(a.get("window") or ""), bool(a.get("ocr", True)))
+    if action == "stop":
+        with _LOCK:
+            sp = _ACTIVE.get("spine")
+        if sp is None:
+            return "Çalışan canlı kontrol oturumu yok."
+        sp.stop("user_stop")
+        return "Canlı kontrol oturumu durduruldu ve basılı tuşlar bırakıldı."
+    if action == "status":
+        with _LOCK:
+            sp = _ACTIVE.get("spine")
+            last = _ACTIVE.get("last")
+        if sp is not None:
+            rep = sp.report()
+            return f"Canlı kontrol sürüyor: {rep.goal} ({rep.elapsed_s:.1f} sn, {rep.loop0_fps:.1f} FPS, ${rep.cost_usd:.4f})."
+        if last is not None:
+            return f"Son canlı kontrol: {last.stop_reason}, tamamlandı={last.done}, {last.elapsed_s:.1f} sn, ${last.cost_usd:.4f}."
+        return "Canlı kontrol oturumu yok."
+    if action == "run":
+        return _run_live(a, b)
+    return "YAPILMADI — action yalnızca inspect, run, status veya stop olabilir."
+
+
+ARACLAR = (
+    Arac(
+        ad="live_control",
+        tarif=(
+            "Bütünleşik canlı görsel-motor omurgası (herhangi bir Windows penceresi, tarayıcı veya 2B/3B oyun): "
+            "inspect ile pencereyi WGC + yerel GPU (DirectML) üzerinden numaralı [1],[2]... çapalarla anında tarar; "
+            "run ile 30-60 Hz yerel görsel takip/refleks + GPU grounding + asenkron karar döngüsüyle hedefi gerçek "
+            "zamanlı yürütür (Esc veya odak kaybında anında durup tüm tuşları bırakır)."
+        ),
+        sema={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["inspect", "run", "status", "stop"]},
+                "window": {"type": "string", "description": "Hedef pencere başlık parçası veya 0x tutamacı (boşsa öndeki)."},
+                "goal": {"type": "string", "description": "run için gerçekleştirilecek hedef (kendi sözlerinle)."},
+                "seconds": {"type": "number", "description": "run üst süresi (3-120 sn, varsayılan 20)."},
+                "max_usd": {"type": "number", "description": "run harcama sınırı (USD, varsayılan 0.25)."},
+                "ocr": {"type": "boolean", "description": "inspect için yerel OCR metin tespiti (varsayılan true)."},
+                "include_popups": {"type": "boolean", "description": "Açılır menü/dropdown yakalamak için monitör kırpması."},
+            },
+            "required": ["action"],
+        },
+        yurut=_yurut,
+        etki="gorev",
+        aileler=("oyun", "uygulama", "ekran"),
+        kanallar=frozenset({"beyin"}),
+        grup="yerlesik",
+        sira=1480,
+    ),
+)

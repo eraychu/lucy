@@ -1017,7 +1017,10 @@ def y5_vision_label_real_path():
     check(got == "eu.anthropic.claude-sonnet-4-6", f"Bedrock Claude beyni + AWS anahtarı → Bedrock ile görür: {got}")
     with brain("deploy:deepseek-ai/deepseek-v4.1-flash-1214"), patch.object(G, "has_keys", side_effect=lambda p: True):
         got = SA._first_model("vision", "or-vision-model")
-    check(got == "or-vision-model", f"DeepSeek beyni → OpenRouter görme: {got}")
+    check(got == "deepseek-ai/deepseek-v4.1-flash-1214", f"Deploy 1214 beyni + anahtar → doğrudan görür: {got}")
+    with brain("deepseek:deepseek-chat"), patch.object(G, "has_keys", side_effect=lambda p: True):
+        got = SA._first_model("vision", "or-vision-model")
+    check(got == "or-vision-model", f"Görsel olmayan DeepSeek beyni → OpenRouter görme: {got}")
 
 
 # ---------------------------------------------------------------- D-3: yalnız etiket = boş söz
