@@ -280,10 +280,10 @@ def render_composite_canvas(
     *,
     hud_bbox_norm: tuple[float, float, float, float] | None = None,
     step_bbox_norm: tuple[float, float, float, float] | None = None,
-    main_w: int = 768,
-    main_h: int = 432,
-    strip_h: int = 150,
-    quality: int = 86,
+    main_w: int = 640,
+    main_h: int = 360,
+    strip_h: int = 110,
+    quality: int = 80,
     crosshair: bool = True,
 ) -> tuple[bytes, int, int]:
     """Compose main view + 1:1 center crosshair crop + 2-3x zoomed HUD strip into ONE JPEG.
@@ -315,7 +315,7 @@ def render_composite_canvas(
     )
 
     # 3. Bottom-left: 1:1 crisp center crosshair crop (never obscures center pixel)
-    left_w = 224
+    left_w = max(120, min(224, int(round(main_w * 0.30))))
     cx, cy = w // 2, h // 2
     cw = min(w, left_w)
     ch = min(h, strip_h)

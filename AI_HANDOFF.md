@@ -1,5 +1,20 @@
 # AI_HANDOFF — the board
 
+## 2026-12-20 12.10 · `core/spine` v2 & v2.1 (0 MB VRAM · Makro Zincir · MPC Örtüşme · `CURSOR` Makro)
+- **Live Exam A (`drive-20261220-114433`, Minecraft 1.21.11, `play.enabled=False`, Deploy DeepSeek 1214 ONLY):**
+  - **0 Bedrock failover** (`bedrock/claude lines: 0`), **0 bayat ret** (`17/17` accepted, `spine` cost `$0.002348` vs 7/22 rejected in 09.25).
+  - **0 MB 3B VRAM kuralı doğrulandı:** `gpu_worker.py` was `0` in **80/85** samples (5 nonzero during `CURSOR` pause menu only; dedicated VRAM base `6522.4 MB` → min `6508.8`, med `6742.0`, max `6885.4` MB).
+  - **Kalıcı hafıza & güvenlik:** `spine_play_memory.json` saved and restored (`restored_mem=True`) across consecutive `live_control` slices; all 8 Win32 inputs verified `False`.
+  - **Exam B (2D `Lucy 2D Hedef Testi`):** Lucy used `see_screen` + `ekranda_yap` (`click` at 323,244); all 8 inputs `False`.
+  - **Measured Exam A bottlenecks fixed in v2.1:**
+    1. Outer brain wasted ~73s (`chat` 47.9s, `inspect → press_keys → inspect`) before entering 3D → updated `capabilities.py` (`oyun`) to enter directly with `live_control(action='run', seconds=90)`.
+    2. 9 parallel background `live` reaction calls (28.82s) contended with Deploy, inflating `spine` TTFT to 3.06s (full med 3.38s) → **Rule 1:** `live_voice.generate_live_reaction` returns `""` while `is_live_spine_active()`, and `_SpinePersonalityBridge` speaks ONLY optional inline `"say"` text inside `spine`'s own JSON (0 extra API calls).
+    3. Slow turns (1.4s for `+135°` at `45 px / 16 ms`) → `_smooth_turn` bursts up to `140 px / 8 ms` for turns `>180 px` and skips the 90 ms calib sleep once `samples >= 3`.
+    4. Horizontal-only scanning (`+135°/+90°` at `pitch=0°`) missed upper logs & `SpatialMemory` only stored 1 target → added `"seen"` object parsing, `AIM_AT` observation, compass persistence, and vertical pitch hint (`turn_pitch_deg: +35/-30`) after `>=220°` horizontal scan.
+    5. **Rule 2 & Rule 3:** Condition-triggered `chain` (up to 3 sub-policies), `INTERACT_HOLD` break early-exit (`step_cdiff >= 0.28`), non-interrupting MPC overlap (`timeout_s >= 2.2`, `elapsed >= 0.9`, `rem <= min(lead, timeout*0.45)`), compact composite canvas (`640×360` + `110 px` strip, q=80), and `CURSOR` `action_chunk` `click`/`drag` macro support (hard-blocked in `CAMERA_3D`).
+- **Offline gate:** `tests/spine_v2_test.py` **12/12 PASS**, `tests/live_spine_test.py` **29/29 PASS**, `tests/understanding_lane_test.py` **111/111 PASS**, `tests/arac_esdegerlik_test.py` **14/14 PASS** (golden untouched), `tools/lint.py` **`LINT GEÇTİ`** (`S110: 18/18`, `F401: 50/50`, `BLE001: 641/641`, `mypy 13/13 OK`).
+- **Commits:** `05e385e` (checkpoint), `4de32ff` (v2), + v2.1 commit below. **Next:** Eray-approved 2-stage live Minecraft exam (Stage 1: Full Tree 4 logs → Stage 2: Crafting Table + Shovel).
+
 ## 2026-12-20 09.25 · Genel bilgisayar ve oyun kullanımı · hız dilimi
 - Eray'ın önceliği farklı 2B/3B oyunlar ve masaüstü. Minecraft yalnız benchmark. Oyuna özel mantık, mod, API yok. Kota düşük, video karelerini Gemini Pro inceledi. Yeni canlı deneme için yeniden hazır al. Ayrıntılar ve kaynaklar docs/spine_autonomy_plan.md son iki bölümde.
 - Uygulananlar: akış süresi, tam komut doğrulama, kısa kamera şeması, menü ve ilk gözlem bekleme, hedefli yürüyüşte optik akış freni, düğme bırakmadan önce karar hazırlama ve yeni kare kontrolü. CURSOR tam şemada kaldı. Sentetik görsel medyan 2,923→1,988 sn. Sıkı doğruluk 7/12→11/12.

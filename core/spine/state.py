@@ -80,6 +80,7 @@ class PolicySpec:
     stop_condition: str = "timeout"               # "timeout" | "target_gone" | "mode_flip" | "change_spike" | "anchor_reached"
     timeout_s: float = 4.0
     created_ts: float = field(default_factory=time.monotonic)
+    chain: tuple["PolicySpec", ...] = ()          # Optional up to 3 sequential sub-policies (macro-chain)
 
 
 @dataclass(frozen=True)

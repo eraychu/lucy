@@ -293,13 +293,14 @@ class MotorArbiter:
                     self._held_keys.pop(k.name, None)
         return True
 
-    def move_relative(self, dx: float, dy: float) -> bool:
+    def move_relative(self, dx: float, dy: float, *, max_step: float = _MAX_REL_TICK) -> bool:
         """Send clamped relative 3D camera mouse delta with floating-point remainder accumulation."""
         reason = self.check_safety()
         if reason:
             return False
-        dx = max(-_MAX_REL_TICK, min(_MAX_REL_TICK, float(dx)))
-        dy = max(-_MAX_REL_TICK, min(_MAX_REL_TICK, float(dy)))
+        cap = max(1.0, min(160.0, float(max_step)))
+        dx = max(-cap, min(cap, float(dx)))
+        dy = max(-cap, min(cap, float(dy)))
         with self._lock:
             self._rem_dx += dx
             self._rem_dy += dy
@@ -359,6 +360,48 @@ class MotorArbiter:
             end_t = time.monotonic() + min(0.5, float(focus_settle_s))
             while time.monotonic() < end_t and not self.stopped:
                 time.sleep(min(0.02, max(0.0, end_t - time.monotonic())))
+        return True
+
+    def drag_desktop(
+        self,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        *,
+        button: str = "left",
+        duration_s: float = 0.16,
+    ) -> bool:
+        """Drag smoothly from `(x1, y1)` to `(x2, y2)` in CURSOR mode; release guaranteed in `finally`."""
+        reason = self.check_safety()
+        if reason:
+            return False
+        btn = str(button or "left").lower()
+        if btn not in ("left", "right", "middle"):
+            btn = "left"
+        with self._lock:
+            if not self.dry_run:
+                self._note_own_input()
+                io = self._io()
+                io.click_at_down(int(x1), int(y1), btn)
+                try:
+                    steps = 4
+                    dur = max(0.04, min(0.8, float(duration_s)))
+                    use_cursor_pos = _WIN32 and self._backend is None
+                    for i in range(1, steps + 1):
+                        if self.stopped:
+                            break
+                        nx = int(round(x1 + (x2 - x1) * (i / steps)))
+                        ny = int(round(y1 + (y2 - y1) * (i / steps)))
+                        if use_cursor_pos:
+                            try:
+                                ctypes.windll.user32.SetCursorPos(nx, ny)
+                            except (AttributeError, OSError):
+                                _swallowed()
+                        time.sleep(dur / steps)
+                finally:
+                    io.click_at_up(int(x2), int(y2), btn)
+            self.events_sent += 1
         return True
 
     def type_unicode(self, text: str, *, press_enter: bool = False) -> bool:

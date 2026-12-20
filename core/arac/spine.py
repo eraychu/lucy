@@ -21,6 +21,12 @@ _LOCK = threading.Lock()
 _ACTIVE: dict[str, Any] = {"spine": None, "last": None}
 
 
+def is_live_spine_active() -> bool:
+    """True while a `LiveSpine` session is running (suppresses parallel background cloud calls)."""
+    with _LOCK:
+        return _ACTIVE.get("spine") is not None
+
+
 def _resolve_hwnd(window: str) -> tuple[int, str, str]:
     spec = str(window or "").strip()
     from tools import hands
@@ -73,9 +79,10 @@ def _run_inspect(window: str, include_ocr: bool) -> str:
 
 
 class _SpinePersonalityBridge:
-    """Non-blocking bridge turning sparse `SpineEvent`s into real Lucy reactions.
+    """Zero-extra-API-call bridge turning inline `SpineEvent(kind='say')` into live Lucy speech.
 
-    Never steals window focus, never blocks Loop 0, and stays deterministic in offline tests.
+    Never fires parallel cloud LLM calls while `spine` runs, never steals window focus,
+    never blocks Loop 0, and stays deterministic in offline tests.
     """
 
     def __init__(self, window_label: str, *, emit_fn=None) -> None:
@@ -83,6 +90,10 @@ class _SpinePersonalityBridge:
         self._emit_fn = emit_fn
         self._lock = threading.Lock()
         self.events: list[Any] = []
+        self._spine: Any = None
+
+    def bind_spine(self, spine: Any) -> None:
+        self._spine = spine
 
     def handle(self, ev: Any) -> None:
         self.events.append(ev)
@@ -105,30 +116,22 @@ class _SpinePersonalityBridge:
                 pass
             return
 
+        # Only inline `"say"` text produced inside spine's own JSON triggers speech/chat (0 extra API calls)
+        if str(getattr(ev, "kind", "")) != "say":
+            return
         if os.getenv("PYTEST_CURRENT_TEST"):
             return
-        # Fire-and-forget daemon worker so Loop 0/2 never wait on reaction generation
-        threading.Thread(target=self._speak_reaction, args=(ev,), daemon=True).start()
+        line = str(getattr(ev, "detail", "") or "").strip()
+        if not line:
+            return
+        threading.Thread(target=self._deliver_inline_say, args=(line,), daemon=True).start()
 
-    def _speak_reaction(self, ev: Any) -> None:
+    def _deliver_inline_say(self, line: str) -> None:
         if not self._lock.acquire(blocking=False):
             return
         try:
-            from core import live_voice, mind
-            from core.llm_gateway import any_keys
+            from core import mind
 
-            if not any_keys():
-                return
-            kind = str(getattr(ev, "kind", ""))
-            detail = str(getattr(ev, "detail", ""))
-            ctx = (
-                f"Şu an {self.window_label} penceresinde bir iş/oyun yürütüyorsun. "
-                f"Olay ({kind}): {detail}. Kısa, doğal, kendi kişiliğinle tek cümlelik tepki ver; "
-                f"gerek yoksa [SESSIZ] yaz."
-            )
-            line = live_voice.generate_live_reaction(ctx, forbid_done=(kind != "goal_done"))
-            if not line:
-                return
             try:
                 import jarvis_bridge
                 jarvis_bridge.send_chat("assistant", line, tur="oyun")
@@ -190,6 +193,15 @@ def _run_live(args: dict, b) -> str:
     saved_ctx = None if bool(args.get("reset_memory", False)) else load_play_context(win_key)
     init_mem = saved_ctx.get("working_memory") if isinstance(saved_ctx, dict) else None
     init_spatial = saved_ctx.get("spatial") if isinstance(saved_ctx, dict) else None
+    init_compass: tuple[float, float] | None = None
+    if isinstance(saved_ctx, dict):
+        raw_c = saved_ctx.get("compass")
+        updated = float(saved_ctx.get("updated_at") or 0.0)
+        if isinstance(raw_c, (list, tuple)) and len(raw_c) == 2 and (time.time() - updated) < 600.0:
+            try:
+                init_compass = (float(raw_c[0]), float(raw_c[1]))
+            except (TypeError, ValueError):
+                init_compass = None
     bridge = _SpinePersonalityBridge(label)
 
     cfg = SpineConfig(
@@ -206,11 +218,13 @@ def _run_live(args: dict, b) -> str:
             cfg=cfg,
             initial_memory=init_mem,
             initial_spatial=init_spatial,
+            initial_compass=init_compass,
             on_event=bridge.handle,
         )
     except TypeError:
         # Backward compatibility for minimal test doubles patching LiveSpine(hwnd, goal, cfg=...)
         spine = LiveSpine(hwnd, goal, cfg=cfg)
+    bridge.bind_spine(spine)
     get_logger("spine").info(f"init imports_ms={(imported-entered)*1000:.1f} focus_ms={(focused-imported)*1000:.1f} "
                              f"construct_ms={(time.monotonic()-focused)*1000:.1f} restored_mem={bool(saved_ctx)}")
     with _LOCK:

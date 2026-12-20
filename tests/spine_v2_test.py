@@ -40,6 +40,9 @@ from core.spine import (  # noqa: E402
     WindowStream,
     load_play_context,
     render_composite_canvas,
+    parse_policy_json,
+    parse_say_text,
+    parse_seen_objects,
     save_play_context,
     sync_mission_progress,
 )
@@ -343,7 +346,7 @@ def test_temporal_hud_detector_arbitrary_position_and_composite_canvas() -> None
         step_bbox_norm=snap2.step_bbox_norm,
         crosshair=True,
     )
-    assert mw == 768 and mh == 432 and len(jpg) > 2000
+    assert mw == 640 and mh == 360 and len(jpg) > 2000
 
 
 def test_motion_sensor_radial_flow_and_flash() -> None:
@@ -450,6 +453,225 @@ def test_persistent_play_memory_mission_and_personality_bridge() -> None:
         assert [e.kind for e in received] == ["milestone", "goal_done"]
 
 
+def test_macro_chain_and_seen_objects_and_vertical_hint() -> None:
+    # 1. Valid 2-step chain parses; nested chain or done=true inside child rejects
+    raw = json.dumps({
+        "behavior": "interact_hold",
+        "hold_button": "left",
+        "timeout_s": 0.4,
+        "seen": [["ust_odun", 0.5, 0.2], ["yerde_odun", 0.6, 0.85]],
+        "chain": [{"behavior": "track_approach", "move_keys": ["w"], "timeout_s": 0.4}],
+    })
+    pol, done, _s, _t = parse_policy_json(raw, policy_id=1, world_epoch=1, goal_text="g")
+    assert pol is not None and not done and len(pol.chain) == 1
+    assert pol.chain[0].move_keys == ("w",)
+    seen = parse_seen_objects(raw)
+    assert seen == [("ust_odun", 0.5, 0.2), ("yerde_odun", 0.6, 0.85)]
+
+    bad_nested = json.dumps({
+        "behavior": "idle",
+        "chain": [{"behavior": "idle", "chain": [{"behavior": "idle"}]}],
+    })
+    assert parse_policy_json(bad_nested, policy_id=2, world_epoch=1, goal_text="g")[0] is None
+    bad_done = json.dumps({"behavior": "idle", "chain": [{"done": True}]})
+    assert parse_policy_json(bad_done, policy_id=3, world_epoch=1, goal_text="g")[0] is None
+
+    # 2. Fast _smooth_turn completes +135 deg in < 0.5s & triggers vertical hint after >= 220 deg
+    with tempfile.TemporaryDirectory() as td:
+        cal = CameraCalibrator("fast_turn", store_path=Path(td) / "calib.json")
+        cal.px_per_screen_x = 2325.0
+        cal.px_per_screen_y = 1533.0
+        cal.samples = 5
+        idx = [0]
+
+        def static_grab() -> FramePacket:
+            idx[0] += 1
+            img = _make_textured_scene(seed=4)
+            return FramePacket(idx[0], time.monotonic(), img, (0, 0, 320, 180), "synthetic")
+
+        io = _FakeIO()
+        motor = MotorArbiter(42, backend=io, query=_FakeQuery(42), dry_run=False)
+        prompts: list[str] = []
+        stage = [0]
+
+        def brain(text: str, _b64: str) -> tuple[str, float, str]:
+            prompts.append(text)
+            if stage[0] == 0:
+                stage[0] = 1
+                return json.dumps({"behavior": "explore_scan", "turn_yaw_deg": 135.0}), 0.0, "fake"
+            if stage[0] == 1:
+                stage[0] = 2
+                return json.dumps({"behavior": "explore_scan", "turn_yaw_deg": 135.0}), 0.0, "fake"
+            return json.dumps({"done": True, "summary": "ok"}), 0.0, "fake"
+
+        spine = LiveSpine(
+            42,
+            "fast turn test",
+            cfg=SpineConfig(target_fps=40, brain_heartbeat_s=2.0, max_duration_s=5.0, enable_gpu_grounding=False, enable_vit_tracker=False),
+            stream=WindowStream(42, target_fps=40, synthetic_grab=static_grab),
+            motor=motor,
+            grounder=LocalGrounder(enabled=False),
+            brain_call=brain,
+            mode_detector=lambda _r: ControlMode.CAMERA_3D,
+            calibrator=cal,
+        )
+        spine._probed_3d = True
+        t0 = time.monotonic()
+        rep = spine.run_until_done()
+        dt = time.monotonic() - t0
+        assert rep.done and dt < 3.0, (rep, dt)
+        assert any("turn_pitch_deg: +35" in p for p in prompts), prompts
+        snap = spine.export_memory_snapshot()
+        assert "compass" in snap and len(snap["compass"]) == 2
+
+
+def test_overlapping_mpc_lookahead_zero_wait() -> None:
+    idx = [0]
+    base = _make_textured_scene(seed=33)
+
+    io = _FakeIO()
+    motor = MotorArbiter(42, backend=io, query=_FakeQuery(42), dry_run=False)
+
+    def grab() -> FramePacket:
+        idx[0] += 1
+        img = base.copy()
+        if motor.held_state()[1]:
+            # Subtle gradual crack darkening (keeps INTERACT_NO_EFFECT off without triggering sharp break exit)
+            val = min(100, (idx[0] // 2))
+            cv2.rectangle(img, (135, 65), (185, 115), (40 + val // 4, 40 + val // 4, 40 + val // 4), 2)
+            cv2.line(img, (150, 80), (170, 100), (20, 20, 20), 2)
+        return FramePacket(idx[0], time.monotonic(), img, (0, 0, 320, 180), "synthetic")
+    calls: list[str] = []
+
+    def brain(text: str, _b64: str) -> tuple[str, float, str]:
+        calls.append(text)
+        if len(calls) == 1:
+            return json.dumps({
+                "behavior": "interact_hold",
+                "hold_button": "left",
+                "timeout_s": 2.4,
+            }), 0.0, "fake"
+        if "Aktif eylem bitmek üzere" in text:
+            return json.dumps({
+                "behavior": "explore_scan",
+                "turn_yaw_deg": 45.0,
+            }), 0.0, "fake"
+        return json.dumps({"done": True, "summary": "ok"}), 0.0, "fake"
+
+    spine = LiveSpine(
+        42,
+        "mpc overlap test",
+        cfg=SpineConfig(
+            target_fps=40,
+            brain_heartbeat_s=3.0,
+            max_duration_s=5.0,
+            enable_gpu_grounding=False,
+            enable_vit_tracker=False,
+            enable_overlap_planning=True,
+            overlap_lead_s=1.2,
+        ),
+        stream=WindowStream(42, target_fps=40, synthetic_grab=grab),
+        motor=motor,
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain,
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+    )
+    spine._probed_3d = True
+    rep = spine.run_until_done()
+    assert rep.done and rep.loop2_stale_dropped == 0, rep
+    assert any("Aktif eylem bitmek üzere" in c for c in calls), calls
+    assert any("queued:" in h["behavior"] for h in rep.history), rep.history
+
+
+def test_rule1_inline_say_and_zero_parallel_live_calls() -> None:
+    from core.arac import spine as spine_tool
+    from core import live_voice
+
+    assert parse_say_text('{"behavior":"idle","say":"Ilk odunu aldim!"}') == "Ilk odunu aldim!"
+    assert parse_say_text('{"behavior":"idle"}') == ""
+
+    prev = spine_tool._ACTIVE.get("spine")
+    try:
+        spine_tool._ACTIVE["spine"] = object()
+        assert spine_tool.is_live_spine_active() is True
+        # Must return "" immediately without calling any cloud API
+        assert live_voice.generate_live_reaction("test event") == ""
+    finally:
+        spine_tool._ACTIVE["spine"] = prev
+    assert spine_tool.is_live_spine_active() is False
+
+
+def test_rule3_cursor_action_chunk_click_and_drag_macros() -> None:
+    raw = json.dumps({
+        "behavior": "action_chunk",
+        "action_chunk": [
+            {"click": [0.3, 0.4], "shift": True},
+            {"drag": [0.3, 0.4, 0.6, 0.5], "button": "left"},
+        ],
+    })
+    pol, done, _s, _t = parse_policy_json(raw, policy_id=1, world_epoch=1, goal_text="craft")
+    assert pol is not None and not done and len(pol.action_chunk) == 2
+
+    # Execute in CURSOR mode: verify shift held/released + click_at down/up for drag
+    idx = [0]
+
+    def grab() -> FramePacket:
+        idx[0] += 1
+        img = _make_textured_scene(seed=2)
+        return FramePacket(idx[0], time.monotonic(), img, (100, 100, 740, 460), "synthetic")
+
+    io = _FakeIO()
+    motor = MotorArbiter(42, backend=io, query=_FakeQuery(42), dry_run=False)
+    calls = [0]
+
+    def brain(_t: str, _b: str) -> tuple[str, float, str]:
+        calls[0] += 1
+        if calls[0] == 1:
+            return raw, 0.0, "fake"
+        return json.dumps({"done": True, "summary": "crafted"}), 0.0, "fake"
+
+    spine = LiveSpine(
+        42,
+        "cursor macro test",
+        cfg=SpineConfig(target_fps=40, brain_heartbeat_s=2.0, max_duration_s=4.0, enable_gpu_grounding=False, enable_vit_tracker=False),
+        stream=WindowStream(42, target_fps=40, synthetic_grab=grab),
+        motor=motor,
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain,
+        mode_detector=lambda _r: ControlMode.CURSOR,
+    )
+    rep = spine.run_until_done()
+    assert rep.done, rep
+    assert motor.held_state() == ((), ())
+    clicks = [e for e in io.events if e[0] == "click_at"]
+    assert len(clicks) == 4, clicks  # click down/up + drag down/up
+
+    # Hard safety guard: same click/drag chunk in CAMERA_3D MUST emit zero click_at events
+    io3d = _FakeIO()
+    calls3d = [0]
+
+    def brain3d(_t: str, _b: str) -> tuple[str, float, str]:
+        calls3d[0] += 1
+        if calls3d[0] == 1:
+            return raw, 0.0, "fake"
+        return json.dumps({"done": True, "summary": "safe"}), 0.0, "fake"
+
+    spine3d = LiveSpine(
+        42,
+        "3d macro block test",
+        cfg=SpineConfig(target_fps=40, brain_heartbeat_s=2.0, max_duration_s=4.0, enable_gpu_grounding=False, enable_vit_tracker=False),
+        stream=WindowStream(42, target_fps=40, synthetic_grab=grab),
+        motor=MotorArbiter(42, backend=io3d, query=_FakeQuery(42), dry_run=False),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain3d,
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+    )
+    spine3d._probed_3d = True
+    rep3d = spine3d.run_until_done()
+    assert rep3d.done, rep3d
+    assert not any(e[0] == "click_at" for e in io3d.events), io3d.events
+
+
 def main() -> None:
     tests = [
         test_zero_vram_grounder_never_runs_in_camera_3d,
@@ -460,6 +682,10 @@ def main() -> None:
         test_motion_sensor_radial_flow_and_flash,
         test_spatial_memory_out_of_view_and_return,
         test_persistent_play_memory_mission_and_personality_bridge,
+        test_macro_chain_and_seen_objects_and_vertical_hint,
+        test_overlapping_mpc_lookahead_zero_wait,
+        test_rule1_inline_say_and_zero_parallel_live_calls,
+        test_rule3_cursor_action_chunk_click_and_drag_macros,
     ]
     for fn in tests:
         fn()

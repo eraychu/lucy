@@ -54,7 +54,7 @@ _FENCED_POLICY_RE = re.compile(
 _POLICY_MOUSE_BUTTONS = frozenset(("left", "right", "middle"))
 _POLICY_STOP_CONDITIONS = frozenset(("timeout", "target_gone", "mode_flip", "change_spike", "anchor_reached"))
 _POLICY_BEHAVIORS = frozenset(behavior.value for behavior in ServoBehavior)
-_POLICY_ACTION_KEYS = ("key", "hold", "move", "text", "wait")
+_POLICY_ACTION_KEYS = ("key", "hold", "move", "text", "wait", "click", "drag")
 _POLICY_MAX_CHUNK_STEPS = 16
 _POLICY_TIMEOUT_MIN = 0.3
 _POLICY_TIMEOUT_MAX = 12.0
@@ -86,7 +86,9 @@ BRAIN_SYSTEM_PROMPT = (
     "- Etrafı taramak için sabit açılı `behavior`: \"explore_scan\" (`turn_yaw_deg`: + sağ, - sol, ör. 45 veya -60; "
     "opsiyonel `turn_pitch_deg`: + yukarı, - aşağı, -30..30) "
     "kullan; dönüp durur, net kare alırsın.\n"
-    "- Kısa sıralı tuş/fare dizisi için `behavior`: \"action_chunk\" (`action_chunk`: [{\"key\":\"e\"}, {\"wait\":0.3}, {\"move\":[120,0]}]).\n"
+    "- Kısa sıralı tuş/fare dizisi için `behavior`: \"action_chunk\" (`action_chunk`: [{\"key\":\"e\"}, {\"wait\":0.3}, {\"move\":[120,0]}]). "
+    "`cursor` modunda tek turda çoklu tıklama/sürükleme için `{\"click\":[x,y],\"shift\":true}` ve `{\"drag\":[x1,y1,x2,y2]}` kullan (ör. tahta->çalışma masası->kürek tek turda).\n"
+    "- Önemli anlarda (ilk başarı, engel, bitiş) nadir ve doğal tek cümlelik tepki için opsiyonel `\"say\":\"...\"` alanı ekle; her adımda doldurma.\n"
     "- Kompakt `memory` alanını doldur ki sonraki tura taşınsın: `{\"subgoals\":\"ilerleme\", \"spatial\":\"pusula/yön notu\", \"lesson\":\"kısa ders\"}`.\n"
     "- `SON EYLEM SONUCU` etkisiz eylem uyarısı verirse aynı eylemi tekrarlama; yaklaş, yön değiştir veya yeniden nişan al.\n"
     "- Hedef tamamen gerçekleştiyse `done`: true ve `summary` ile kısa Türkçe özet dön.\n"
@@ -115,7 +117,10 @@ interact_hold: hold_button left/right, timeout_s, gerekiyorsa aim_at_norm. Yaln�
 action_chunk: action_chunk dizisi, ör. [{"key":"e"}]. Menüde cursor modunu bekle. Belirsizlikte veya beklerken idle.
 Sonuç etkisizse strateji değiştir. Gerektiğinde memory içinde yalnız değişen subgoals, spatial veya lesson kısa notunu ver. Başarıyı tahmin etme.
 Görselin alt şeridinde solda 1:1 nişangah, sağda yakınlaştırılmış HUD var; tüm koordinatlar YUKARIDAKİ ana kareye göre verilir.
-MEKÂNSAL HAFIZA görüş dışındaki nesneleri açısıyla (`out_of_view`, ör. `arkada +145°`) tutar; kayıp saymadan explore_scan ile geri dönebilirsin.
+MEKÂNSAL HAFIZA görüş dışındaki nesneleri açısıyla (`out_of_view`, ör. `arkada +145°`) tutar; kayıp saymadan explore_scan ile geri dönebilirsin. Gördüğün diğer önemli nesneleri opsiyonel `"seen":[["etiket",x,y]]` ile ekle.
+Tek çağrıda ardışık 2-3 hamle vermek için opsiyonel `"chain":[...]` kullan (ör. yaklaşıp kırıp öne adım at: `{"behavior":"interact_hold","aim_at_norm":[0.5,0.5],"move_keys":["w"],"hold_button":"left","timeout_s":4,"chain":[{"behavior":"track_approach","move_keys":["w"],"timeout_s":0.8}]}`).
+Ufukta hedef bulunamıyorsa yatay dönmeye devam etme; `turn_pitch_deg: 35` (yukarı) veya `-30` (aşağı) dene.
+Anlamlı bir anda (ilk başarı, sürpriz engel, bitiş) opsiyonel tek cümlelik doğal tepki için `"say":"..."` ekle (her adımda değil).
 Her etkili etkileşimden sonra ekrandaki durum/sayaç değişimini kontrol et; hedef kanıtlandıysa hemen {\"done\":true,\"summary\":\"...\"} dön, gereksiz devam etme."""
 
 
@@ -135,10 +140,12 @@ class SpineConfig:
     dry_run: bool = False
     allow_esc_in_game: bool = False
     som_long_edge: int = 960
-    jpeg_quality: int = 84
-    min_event_interval_s: float = 7.0
+    jpeg_quality: int = 80
+    min_event_interval_s: float = 12.0
     enable_vit_tracker: bool = True
     auto_download_vittrack: bool = True
+    enable_overlap_planning: bool = True
+    overlap_lead_s: float = 2.0
 
 
 @dataclass
@@ -329,19 +336,210 @@ def _validate_action_chunk_step(step: Any) -> None:
             raise ValueError("action_chunk text must be a non-empty string")
         if "enter" in step and type(step["enter"]) is not bool:
             raise ValueError("action_chunk.enter must be a boolean")
-    else:  # wait
+    elif form == "wait":
         if set(step) != {"wait"}:
             raise ValueError("action_chunk wait step has unknown fields")
         wait = _policy_number(step["wait"], "action_chunk.wait")
         if wait <= 0.0:
             raise ValueError("action_chunk.wait must be positive")
+    elif form == "click":
+        if not set(step).issubset({"click", "button", "double", "shift", "wait"}):
+            raise ValueError("action_chunk click step has unknown fields")
+        _policy_coord_list(step["click"], 2, "action_chunk.click")
+        if "button" in step:
+            if type(step["button"]) is not str or step["button"].strip().lower() not in _POLICY_MOUSE_BUTTONS:
+                raise ValueError("action_chunk.click.button invalid")
+        if "double" in step and type(step["double"]) is not bool:
+            raise ValueError("action_chunk.click.double must be bool")
+        if "shift" in step and type(step["shift"]) is not bool:
+            raise ValueError("action_chunk.click.shift must be bool")
+        if "wait" in step:
+            w = _policy_number(step["wait"], "action_chunk.click.wait")
+            if w <= 0.0 or w > 2.0:
+                raise ValueError("action_chunk.click.wait out of range")
+    else:  # drag
+        if not set(step).issubset({"drag", "button", "wait"}):
+            raise ValueError("action_chunk drag step has unknown fields")
+        _policy_coord_list(step["drag"], 4, "action_chunk.drag")
+        if "button" in step:
+            if type(step["button"]) is not str or step["button"].strip().lower() not in _POLICY_MOUSE_BUTTONS:
+                raise ValueError("action_chunk.drag.button invalid")
+        if "wait" in step:
+            w = _policy_number(step["wait"], "action_chunk.drag.wait")
+            if w <= 0.0 or w > 2.0:
+                raise ValueError("action_chunk.drag.wait out of range")
+
+
+def _parse_policy_dict(
+    data: dict[str, Any],
+    *,
+    policy_id: int,
+    world_epoch: int,
+    goal_text: str,
+    allow_chain: bool = True,
+) -> tuple[PolicySpec | None, bool, str, str]:
+    if "thought" in data:
+        if type(data["thought"]) is not str:
+            raise ValueError("thought must be a string")
+        thought = data["thought"][:240]
+    else:
+        thought = ""
+    if "summary" in data:
+        if type(data["summary"]) is not str:
+            raise ValueError("summary must be a string")
+        summary = data["summary"][:300]
+    else:
+        summary = ""
+    done = _policy_bool_field(data, "done")
+    if done and not allow_chain:
+        raise ValueError("chain child cannot set done=true")
+
+    if "behavior" not in data and not done:
+        raise ValueError("behavior missing")
+    raw_behavior = data.get("behavior", "idle")
+    if type(raw_behavior) is not str:
+        raise ValueError("behavior must be a string")
+    behavior_name = raw_behavior.strip().lower()
+    if behavior_name not in _POLICY_BEHAVIORS:
+        raise ValueError("unknown behavior")
+    behavior = ServoBehavior(behavior_name)
+
+    if "target_bbox_norm" in data and data["target_bbox_norm"] is not None:
+        bbox = _policy_coord_list(data["target_bbox_norm"], 4, "target_bbox_norm", ordered_box=True)
+    else:
+        bbox = None
+    if "aim_at_norm" in data and data["aim_at_norm"] is not None:
+        aim_norm = _policy_coord_list(data["aim_at_norm"], 2, "aim_at_norm")
+    else:
+        aim_norm = None
+
+    move_keys = _policy_key_list(data, "move_keys", limit=4)
+    stuck_keys = _policy_key_list(data, "on_stuck_keys", limit=2)
+
+    if "action_chunk" in data:
+        raw_chunk = data["action_chunk"]
+        if type(raw_chunk) is not list:
+            raise ValueError("action_chunk must be a list")
+        if len(raw_chunk) > _POLICY_MAX_CHUNK_STEPS:
+            raise ValueError("action_chunk has too many steps")
+        for step in raw_chunk:
+            _validate_action_chunk_step(step)
+        chunk = tuple(raw_chunk)
+    else:
+        chunk = ()
+
+    hold_button = _policy_button(data, "hold_button", default=None, nullable=True)
+    click_button = _policy_button(data, "click_button", default="left")
+    assert click_button is not None
+
+    double_click = _policy_bool_field(data, "double_click")
+    press_enter = _policy_bool_field(data, "press_enter")
+    done_after = _policy_bool_field(data, "done_after")
+
+    if "type_text" in data and data["type_text"] is not None:
+        if type(data["type_text"]) is not str:
+            raise ValueError("type_text must be a string or null")
+        type_text: str | None = data["type_text"][:300]
+    else:
+        type_text = None
+
+    target_anchor_id = _policy_optional_text(data, "target_anchor_id")
+    target_label = _policy_optional_text(data, "target_label")
+
+    yaw_rate_px = max(-35.0, min(35.0, _policy_number_field(data, "yaw_rate_px")))
+    pitch_rate_px = max(-25.0, min(25.0, _policy_number_field(data, "pitch_rate_px")))
+    turn_yaw_deg = max(-135.0, min(135.0, _policy_number_field(data, "turn_yaw_deg")))
+    turn_pitch_deg = max(-60.0, min(60.0, _policy_number_field(data, "turn_pitch_deg")))
+
+    if "stop_condition" in data:
+        raw_stop = data["stop_condition"]
+        if type(raw_stop) is not str:
+            raise ValueError("stop_condition must be a string")
+        stop_condition = raw_stop.strip().lower()
+        if stop_condition not in _POLICY_STOP_CONDITIONS:
+            raise ValueError("unknown stop_condition")
+    else:
+        stop_condition = "timeout"
+
+    if "timeout_s" in data:
+        timeout_s = _policy_number(data["timeout_s"], "timeout_s")
+        if timeout_s < _POLICY_TIMEOUT_MIN or timeout_s > _POLICY_TIMEOUT_MAX:
+            raise ValueError("timeout_s is out of range")
+    else:
+        timeout_s = 3.0
+
+    if done:
+        return None, True, summary or thought, thought
+
+    if behavior is ServoBehavior.AIM_AT and aim_norm is None:
+        raise ValueError("aim_at requires aim_at_norm")
+    if behavior is ServoBehavior.EXPLORE_SCAN and not any((turn_yaw_deg, turn_pitch_deg, yaw_rate_px, pitch_rate_px)):
+        raise ValueError("explore_scan requires turn or rate")
+    if behavior is ServoBehavior.TRACK_AND_APPROACH and not (move_keys or aim_norm or bbox or target_anchor_id or target_label):
+        raise ValueError("track_approach requires operand")
+    if behavior is ServoBehavior.INTERACT_HOLD and hold_button is None:
+        raise ValueError("interact_hold requires hold_button")
+    if behavior in (ServoBehavior.TRACK_AND_APPROACH, ServoBehavior.INTERACT_HOLD) and "timeout_s" not in data:
+        raise ValueError("timeout_s required")
+    if behavior is ServoBehavior.ACTION_CHUNK and not chunk:
+        raise ValueError("action_chunk cannot be empty")
+
+    sub_policies: list[PolicySpec] = []
+    if "chain" in data and data["chain"] is not None:
+        if not allow_chain:
+            raise ValueError("nested chain not allowed")
+        raw_chain = data["chain"]
+        if type(raw_chain) is not list or len(raw_chain) > 3:
+            raise ValueError("chain must be a list of up to 3 policies")
+        for item in raw_chain:
+            if type(item) is not dict:
+                raise ValueError("chain items must be objects")
+            sub_pol, _sd, _ss, _st = _parse_policy_dict(
+                item,
+                policy_id=0,
+                world_epoch=world_epoch,
+                goal_text=goal_text,
+                allow_chain=False,
+            )
+            if sub_pol is None:
+                raise ValueError("invalid chain child")
+            sub_policies.append(sub_pol)
+
+    policy = PolicySpec(
+        policy_id=policy_id,
+        world_epoch=world_epoch,
+        goal_text=goal_text,
+        behavior=behavior,
+        target_anchor_id=target_anchor_id,
+        target_label=target_label,
+        target_bbox_norm=bbox,
+        move_keys=move_keys,
+        hold_button=hold_button,
+        click_button=click_button,
+        double_click=double_click,
+        type_text=type_text,
+        press_enter=press_enter,
+        yaw_rate_px=yaw_rate_px,
+        pitch_rate_px=pitch_rate_px,
+        aim_at_norm=aim_norm,
+        turn_yaw_deg=turn_yaw_deg,
+        turn_pitch_deg=turn_pitch_deg,
+        done_after=done_after,
+        done_summary=summary or thought,
+        on_stuck_keys=stuck_keys,
+        action_chunk=chunk,
+        stop_condition=stop_condition,
+        timeout_s=timeout_s,
+        chain=tuple(sub_policies),
+    )
+    return policy, False, summary, thought
 
 
 def parse_policy_json(raw_text: str, *, policy_id: int, world_epoch: int, goal_text: str) -> tuple[PolicySpec | None, bool, str, str]:
     """Parse Loop 2 JSON into `(PolicySpec | None, done, summary, thought)`.
 
     Accepts only one complete JSON object (or one complete fenced json block) and validates all
-    typed fields, coordinates, keys/buttons, action steps, and behavior-required operands.
+    typed fields, coordinates, keys/buttons, action steps, optional 3-step `chain`, and operands.
     """
     text = str(raw_text or "").strip()
 
@@ -352,140 +550,56 @@ def parse_policy_json(raw_text: str, *, policy_id: int, world_epoch: int, goal_t
         data = _extract_policy_object(text)
         if data is None:
             return invalid()
-
-        if "thought" in data:
-            if type(data["thought"]) is not str:
-                raise ValueError("thought must be a string")
-            thought = data["thought"][:240]
-        else:
-            thought = ""
-        if "summary" in data:
-            if type(data["summary"]) is not str:
-                raise ValueError("summary must be a string")
-            summary = data["summary"][:300]
-        else:
-            summary = ""
-        done = _policy_bool_field(data, "done")
-
-        if "behavior" not in data and not done:
-            return invalid()
-        raw_behavior = data.get("behavior", "idle")
-        if type(raw_behavior) is not str:
-            raise ValueError("behavior must be a string")
-        behavior_name = raw_behavior.strip().lower()
-        if behavior_name not in _POLICY_BEHAVIORS:
-            raise ValueError("unknown behavior")
-        behavior = ServoBehavior(behavior_name)
-
-        if "target_bbox_norm" in data and data["target_bbox_norm"] is not None:
-            bbox = _policy_coord_list(data["target_bbox_norm"], 4, "target_bbox_norm", ordered_box=True)
-        else:
-            bbox = None
-        if "aim_at_norm" in data and data["aim_at_norm"] is not None:
-            aim_norm = _policy_coord_list(data["aim_at_norm"], 2, "aim_at_norm")
-        else:
-            aim_norm = None
-
-        move_keys = _policy_key_list(data, "move_keys", limit=4)
-        stuck_keys = _policy_key_list(data, "on_stuck_keys", limit=2)
-
-        if "action_chunk" in data:
-            raw_chunk = data["action_chunk"]
-            if type(raw_chunk) is not list:
-                raise ValueError("action_chunk must be a list")
-            if len(raw_chunk) > _POLICY_MAX_CHUNK_STEPS:
-                raise ValueError("action_chunk has too many steps")
-            for step in raw_chunk:
-                _validate_action_chunk_step(step)
-            chunk = tuple(raw_chunk)
-        else:
-            chunk = ()
-
-        hold_button = _policy_button(data, "hold_button", default=None, nullable=True)
-        click_button = _policy_button(data, "click_button", default="left")
-        assert click_button is not None
-
-        double_click = _policy_bool_field(data, "double_click")
-        press_enter = _policy_bool_field(data, "press_enter")
-        done_after = _policy_bool_field(data, "done_after")
-
-        if "type_text" in data and data["type_text"] is not None:
-            if type(data["type_text"]) is not str:
-                raise ValueError("type_text must be a string or null")
-            type_text: str | None = data["type_text"][:300]
-        else:
-            type_text = None
-
-        target_anchor_id = _policy_optional_text(data, "target_anchor_id")
-        target_label = _policy_optional_text(data, "target_label")
-
-        yaw_rate_px = max(-35.0, min(35.0, _policy_number_field(data, "yaw_rate_px")))
-        pitch_rate_px = max(-25.0, min(25.0, _policy_number_field(data, "pitch_rate_px")))
-        turn_yaw_deg = max(-135.0, min(135.0, _policy_number_field(data, "turn_yaw_deg")))
-        turn_pitch_deg = max(-60.0, min(60.0, _policy_number_field(data, "turn_pitch_deg")))
-
-        if "stop_condition" in data:
-            raw_stop = data["stop_condition"]
-            if type(raw_stop) is not str:
-                raise ValueError("stop_condition must be a string")
-            stop_condition = raw_stop.strip().lower()
-            if stop_condition not in _POLICY_STOP_CONDITIONS:
-                raise ValueError("unknown stop_condition")
-        else:
-            stop_condition = "timeout"
-
-        if "timeout_s" in data:
-            timeout_s = _policy_number(data["timeout_s"], "timeout_s")
-            if timeout_s < _POLICY_TIMEOUT_MIN or timeout_s > _POLICY_TIMEOUT_MAX:
-                raise ValueError("timeout_s is out of range")
-        else:
-            timeout_s = 3.0
-
-        if done:
-            return None, True, summary or thought, thought
-
-        if behavior is ServoBehavior.AIM_AT and aim_norm is None:
-            return invalid()
-        if behavior is ServoBehavior.EXPLORE_SCAN and not any((turn_yaw_deg, turn_pitch_deg, yaw_rate_px, pitch_rate_px)):
-            return invalid()
-        if behavior is ServoBehavior.TRACK_AND_APPROACH and not (move_keys or aim_norm or bbox or target_anchor_id or target_label):
-            return invalid()
-        if behavior is ServoBehavior.INTERACT_HOLD and hold_button is None:
-            return invalid()
-        if behavior in (ServoBehavior.TRACK_AND_APPROACH, ServoBehavior.INTERACT_HOLD) and "timeout_s" not in data:
-            return invalid()
-        if behavior is ServoBehavior.ACTION_CHUNK and not chunk:
-            return invalid()
-
-        policy = PolicySpec(
-            policy_id=policy_id,
-            world_epoch=world_epoch,
-            goal_text=goal_text,
-            behavior=behavior,
-            target_anchor_id=target_anchor_id,
-            target_label=target_label,
-            target_bbox_norm=bbox,
-            move_keys=move_keys,
-            hold_button=hold_button,
-            click_button=click_button,
-            double_click=double_click,
-            type_text=type_text,
-            press_enter=press_enter,
-            yaw_rate_px=yaw_rate_px,
-            pitch_rate_px=pitch_rate_px,
-            aim_at_norm=aim_norm,
-            turn_yaw_deg=turn_yaw_deg,
-            turn_pitch_deg=turn_pitch_deg,
-            done_after=done_after,
-            done_summary=summary or thought,
-            on_stuck_keys=stuck_keys,
-            action_chunk=chunk,
-            stop_condition=stop_condition,
-            timeout_s=timeout_s,
-        )
-        return policy, False, summary, thought
+        return _parse_policy_dict(data, policy_id=policy_id, world_epoch=world_epoch, goal_text=goal_text, allow_chain=True)
     except (ValueError, TypeError, OverflowError):
         return invalid()
+
+
+def parse_say_text(raw_text: str) -> str:
+    """Extract optional short inline `"say"` string from Loop 2 JSON (0 extra API calls)."""
+    text = str(raw_text or "").strip()
+    m = _JSON_BLOCK_RE.search(text)
+    if not m:
+        return ""
+    try:
+        data = json.loads(m.group(0))
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    val = data.get("say")
+    if not isinstance(val, str):
+        return ""
+    return " ".join(val.split())[:140]
+
+
+def parse_seen_objects(raw_text: str) -> list[tuple[str, float, float]]:
+    """Extract optional `"seen": [["label", x, y], ...]` items from Loop 2 JSON (up to 6)."""
+    text = str(raw_text or "").strip()
+    m = _JSON_BLOCK_RE.search(text)
+    if not m:
+        return []
+    try:
+        data = json.loads(m.group(0))
+    except ValueError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    raw_seen = data.get("seen")
+    if not isinstance(raw_seen, list):
+        return []
+    out: list[tuple[str, float, float]] = []
+    for item in raw_seen[:6]:
+        if isinstance(item, (list, tuple)) and len(item) == 3:
+            lbl = " ".join(str(item[0] or "").split())[:32]
+            try:
+                x = float(item[1])
+                y = float(item[2])
+            except (TypeError, ValueError):
+                continue
+            if lbl and 0.0 <= x <= 1.0 and 0.0 <= y <= 1.0:
+                out.append((lbl, x, y))
+    return out
 
 
 def parse_memory_json(raw_text: str) -> dict[str, str] | None:
@@ -532,6 +646,7 @@ class LiveSpine:
         calib_key: str = "",
         initial_memory: dict[str, str] | None = None,
         initial_spatial: dict[str, Any] | None = None,
+        initial_compass: tuple[float, float] | None = None,
         on_event: Callable[[SpineEvent], None] | None = None,
         vit_tracker: VitObjectTracker | None = None,
     ) -> None:
@@ -621,9 +736,13 @@ class LiveSpine:
         self._probe_attempts = 0
         self._motion_start: tuple[int, float] | None = None
         self._aspect_set: bool = False
-        self._est_yaw_deg: float = 0.0
-        self._est_pitch_deg: float = 0.0
+        self._est_yaw_deg: float = float(initial_compass[0]) if initial_compass else 0.0
+        self._est_pitch_deg: float = max(-85.0, min(85.0, float(initial_compass[1]))) if initial_compass else 0.0
         self._last_motor_rel: tuple[int, int] = (0, 0)
+        self._queued_policy: tuple[PolicySpec, FramePacket, int] | None = None
+        self._overlap_requested_pid: int = 0
+        self._brain_in_flight: bool = False
+        self._horiz_scan_deg: float = 0.0
         self._working_memory: dict[str, str] = {"subgoals": "", "spatial": "", "lesson": ""}
         if isinstance(initial_memory, dict):
             for k in ("subgoals", "spatial", "lesson"):
@@ -665,11 +784,15 @@ class LiveSpine:
             _swallowed()
             return False
 
+    def is_brain_in_flight(self) -> bool:
+        return bool(self._brain_in_flight)
+
     def export_memory_snapshot(self) -> dict[str, Any]:
         """Return compact persistent memory snapshot for play_memory / Mission sync."""
         return {
             "working_memory": dict(self._working_memory),
             "spatial": self._spatial.to_dict(),
+            "compass": [round(self._est_yaw_deg, 2), round(self._est_pitch_deg, 2)],
             "summary": self._summary,
             "done": bool(self._done),
             "stop_reason": self._stop_reason or ("done" if self._done else "running"),
@@ -704,6 +827,7 @@ class LiveSpine:
         self._baseline_strip_gray = None
         self._last_strip_diff = 0.0
         self._effective_interactions = 0
+        self._queued_policy = None
         self._hud_detector.reset_reference()
         self._last_epoch_reason = "GOAL_UPDATED"
         self.state.emit_interrupt("GOAL_UPDATED", {"goal": self.state.goal_text}, bump_epoch=True)
@@ -712,6 +836,7 @@ class LiveSpine:
     def stop(self, reason: str = "stopped") -> None:
         if not self._stop_reason:
             self._stop_reason = reason
+        self._queued_policy = None
         self._stop.set()
         self.state.wake_brain.set()
         self.motor.emergency_stop(reason)
@@ -830,24 +955,36 @@ class LiveSpine:
             return 0.0, 0.0
 
         start_rel = self.motor.rel_totals()
-        steps = max(4, math.ceil(max(abs(dx_px), abs(dy_px)) / _MAX_REL_TICK))
+        max_mag = max(abs(dx_px), abs(dy_px))
+        if max_mag > 180.0:
+            step_cap = 140.0
+            step_wait = 0.008
+        else:
+            step_cap = _MAX_REL_TICK
+            step_wait = 0.010
+        steps = max(2, math.ceil(max_mag / step_cap))
         sx = dx_px / steps
         sy = dy_px / steps
         for _ in range(steps):
             if self._stop.is_set() or self.motor.check_safety():
                 break
-            if not self.motor.move_relative(sx, sy):
+            try:
+                ok = self.motor.move_relative(sx, sy, max_step=step_cap)
+            except TypeError:
+                ok = self.motor.move_relative(sx, sy)
+            if not ok:
                 break
-            self._stop.wait(0.016)
+            self._stop.wait(step_wait)
         self._sync_compass()
         end_rel = self.motor.rel_totals()
         actual_dx = float(end_rel[0] - start_rel[0])
         actual_dy = float(end_rel[1] - start_rel[1])
 
         if calibrate and before_bgr is not None and not self._stop.is_set():
-            self._stop.wait(0.09)
+            if self._calibrator.samples < 3:
+                self._stop.wait(0.09)
             after_pkt = self.stream.latest()
-            if after_pkt is not None:
+            if after_pkt is not None and after_pkt.bgr is not before_bgr:
                 shift = measure_visual_shift(before_bgr, after_pkt.bgr)
                 expected = self._calibrator.norm_to_px(*shift[:2])
                 _log.info(f"[calib] sent={actual_dx:.0f}/{actual_dy:.0f} visual={expected[0]:.0f}/{expected[1]:.0f} response={shift[2]:.2f}")
@@ -879,11 +1016,14 @@ class LiveSpine:
         return "(UFUK)"
 
     def _begin_policy_track(self, pol: PolicySpec, pkt: FramePacket) -> None:
+        roi = self._center_roi_gray(pkt.bgr)
         self._policy_track = {
             "policy_id": pol.policy_id,
             "behavior": pol.behavior.value,
             "start_gray": self._small_gray(pkt.bgr),
-            "start_center_roi": self._center_roi_gray(pkt.bgr),
+            "start_center_roi": roi,
+            "prev_center_roi": roi,
+            "prev_center_ts": time.monotonic(),
             "max_center_diff": 0.0,
             "max_diff": 0.0,
             "flow_sum": 0.0,
@@ -956,6 +1096,11 @@ class LiveSpine:
         else:
             self._ineffective_streak = 0
             self._last_action_outcome = f"{beh} tamam (diff={total_diff:.3f}, merkez={center_diff:.3f}, flow={avg_flow:.2f})"
+            if beh == ServoBehavior.EXPLORE_SCAN.value and self._horiz_scan_deg >= 220.0 and abs(self._est_pitch_deg) < 15.0:
+                self._last_action_outcome += (
+                    f" | BİLGİ: Yatayda ~{int(self._horiz_scan_deg)}° tarandı (ufukta). "
+                    "Hedef yukarıda (turn_pitch_deg: +35) veya aşağıda (turn_pitch_deg: -30) olabilir; dikey açı dene!"
+                )
 
     # ------------------------------------------------------------------ Loop 0 (30-60 Hz Reflex/Servo)
     def _loop0(self) -> None:
@@ -1022,6 +1167,7 @@ class LiveSpine:
                 self.state.active_policy = None
                 self.state.active_anchor = None
                 self._policy_track = None
+                self._queued_policy = None
                 self._baseline_strip_gray = None
                 self._last_strip_diff = 0.0
                 self._hud_detector.reset_reference(pkt.bgr)
@@ -1064,6 +1210,7 @@ class LiveSpine:
                 if self.state.active_policy is not None and self.state.control_mode == ControlMode.CAMERA_3D:
                     self.motor.set_held_keys(())
                 self._last_epoch_reason = "DAMAGE_OR_FLASH"
+                self._queued_policy = None
                 self.state.emit_interrupt(
                     "DAMAGE_OR_FLASH",
                     {"luma_jump": round(motion.luma_jump, 1), "red": round(motion.red_edge_frac, 3)},
@@ -1102,20 +1249,27 @@ class LiveSpine:
                     pol_status = "preempted"
                 elif pol_elapsed >= pol.timeout_s:
                     self._finalize_policy_outcome(pol, pkt.bgr, pol_elapsed)
-                    self.motor.release_all()
-                    now = time.monotonic()
-                    self._settle_until = now + (0.20 if pol.behavior == ServoBehavior.CLICK_ANCHOR else 0.08)
-                    self._settle_max_until = now + (0.45 if self.state.control_mode == ControlMode.CAMERA_3D else 0.25)
-                    self.state.active_policy = None
-                    self.state.active_anchor = None
-                    pol_status = "done"
-                    self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
+                    if not self._activate_next_policy(pol, pkt):
+                        self.motor.release_all()
+                        now = time.monotonic()
+                        self._settle_until = now + (0.20 if pol.behavior == ServoBehavior.CLICK_ANCHOR else 0.08)
+                        self._settle_max_until = now + (0.45 if self.state.control_mode == ControlMode.CAMERA_3D else 0.25)
+                        self.state.active_policy = None
+                        self.state.active_anchor = None
+                        pol_status = "done"
+                        self.state.emit_interrupt("POLICY_DONE", {"policy_id": pol.policy_id})
+                    else:
+                        pol_status = "chained"
                 else:
                     pol_status, aim_err, tr_conf, tr_lost = self._exec_policy_tick(pol, pkt, motion, pol_elapsed)
                     if pol_status in ("done", "target_contact", "arrived_or_blocked", "early_stop"):
                         if pol_status != "early_stop":
                             end_pkt = self.stream.latest() or pkt
                             self._finalize_policy_outcome(pol, end_pkt.bgr, pol_elapsed)
+                        if pol_status in ("done", "target_contact") and not (pol.done_after and not tr_lost):
+                            if self._activate_next_policy(pol, pkt):
+                                pol_status = "chained"
+                                continue
                         self.motor.release_all()
                         now = time.monotonic()
                         self._settle_until = now + (0.20 if pol.behavior == ServoBehavior.CLICK_ANCHOR else 0.08)
@@ -1176,6 +1330,62 @@ class LiveSpine:
             if rem > 0:
                 self._stop.wait(rem)
 
+    def _activate_next_policy(self, finished_pol: PolicySpec, fresh_pkt: FramePacket) -> bool:
+        """Install queued overlap policy (with catch-up) or next macro-chain step with 0 ms cloud pause."""
+        if self._stop.is_set() or self._last_epoch_reason in ("GOAL_UPDATED", "MODE_FLIP", "FOCUS_LOST", "DAMAGE_OR_FLASH"):
+            self._queued_policy = None
+            return False
+        queued = self._queued_policy
+        if queued is not None:
+            self._queued_policy = None
+            qpol, qpkt, _qep = queued
+            if (
+                self.state.control_mode == ControlMode.CAMERA_3D
+                and (qpol.aim_at_norm is not None or qpol.target_bbox_norm is not None)
+            ):
+                rx_now, ry_now = self.motor.rel_totals()
+                cu = self._ring_buffer.catch_up(
+                    req_frame_id=qpkt.frame_id,
+                    req_ts=qpkt.ts,
+                    target_bbox_norm=qpol.target_bbox_norm,
+                    target_xy_norm=qpol.aim_at_norm,
+                    calibrator=self._calibrator,
+                    latest_gray=fresh_pkt.bgr,
+                    latest_dx=rx_now,
+                    latest_dy=ry_now,
+                )
+                self._last_catchup_ms = cu.elapsed_ms
+                if not cu.ok:
+                    return False
+                qpol = replace(
+                    qpol,
+                    aim_at_norm=cu.aim_norm if qpol.aim_at_norm is not None else None,
+                    target_bbox_norm=cu.bbox_norm if qpol.target_bbox_norm is not None else None,
+                )
+            nxt = replace(
+                qpol,
+                policy_id=self.state.next_policy_id(),
+                world_epoch=self.state.world_epoch,
+                created_ts=time.monotonic(),
+            )
+            self._motion_start = None
+            self.state.active_policy = nxt
+            _log.info(f"mpc overlap activated id={nxt.policy_id} beh={nxt.behavior.value}")
+            return True
+        if finished_pol.chain and finished_pol.world_epoch == self.state.world_epoch:
+            nxt = replace(
+                finished_pol.chain[0],
+                policy_id=self.state.next_policy_id(),
+                world_epoch=self.state.world_epoch,
+                chain=finished_pol.chain[1:],
+                created_ts=time.monotonic(),
+            )
+            self._motion_start = None
+            self.state.active_policy = nxt
+            _log.info(f"chain step activated id={nxt.policy_id} beh={nxt.behavior.value} rem={len(nxt.chain)}")
+            return True
+        return False
+
     def _resolve_target_bbox(self, pol: PolicySpec) -> tuple[float, float, float, float] | None:
         if pol.target_anchor_id:
             for a in self.state.scene_elements:
@@ -1231,8 +1441,10 @@ class LiveSpine:
         if beh == ServoBehavior.AIM_AT:
             if pol.policy_id not in self._turned_policy_ids:
                 self._turned_policy_ids.add(pol.policy_id)
+                self._horiz_scan_deg = 0.0
                 if mode == ControlMode.CAMERA_3D and pol.aim_at_norm is not None:
                     ax, ay = pol.aim_at_norm
+                    self._spatial.observe(pol.target_label or "hedef", (ax, ay), self._est_yaw_deg, self._est_pitch_deg, self._calibrator)
                     dx_px, dy_px = self._calibrator.norm_to_px(ax - 0.5, ay - 0.5)
                     self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=True)
             return "done", (0.0, 0.0), 1.0, False
@@ -1249,11 +1461,20 @@ class LiveSpine:
                     yaw_deg, pitch_deg = 45.0, 0.0
                 else:
                     yaw_deg, pitch_deg = 0.0, 0.0
+                if abs(pitch_deg) >= 10.0:
+                    self._horiz_scan_deg = 0.0
+                elif abs(yaw_deg) >= 15.0:
+                    self._horiz_scan_deg += abs(yaw_deg)
                 if yaw_deg or pitch_deg:
                     dx_px, dy_px = self._calibrator.deg_to_px(yaw_deg, pitch_deg)
                     self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=not pol.move_keys)
                     if pol.move_keys:
                         self._motion_start = (pol.policy_id, time.monotonic())
+                if self._horiz_scan_deg >= 220.0 and abs(self._est_pitch_deg) < 15.0:
+                    self._last_action_outcome = (
+                        f"BİLGİ: Yatayda ~{int(self._horiz_scan_deg)}° tarandı (ufukta). "
+                        "Hedef yukarıda (turn_pitch_deg: +35) veya aşağıda (turn_pitch_deg: -30) olabilir; dikey açı dene!"
+                    )
             if not pol.move_keys:
                 return "done", (0.0, 0.0), 1.0, False
             self.motor.set_held_keys(pol.move_keys)
@@ -1298,6 +1519,38 @@ class LiveSpine:
                             if self.motor.check_safety():
                                 break
                             self._stop.wait(min(0.02, max(0.0, end_t - time.monotonic())))
+                    elif "click" in step:
+                        # Hard safety guard: never warp absolute cursor in CAMERA_3D
+                        if mode != ControlMode.CURSOR:
+                            continue
+                        cx_n, cy_n = float(step["click"][0]), float(step["click"][1])
+                        l, t, r, b = pkt.rect
+                        dx = int(round(l + cx_n * max(1, r - l)))
+                        dy = int(round(t + cy_n * max(1, b - t)))
+                        btn = str(step.get("button") or "left").strip().lower()
+                        use_shift = bool(step.get("shift"))
+                        if use_shift:
+                            self.motor.set_held_keys(["shift"])
+                        try:
+                            self.motor.click_desktop(dx, dy, button=btn, double=bool(step.get("double")), focus_settle_s=0.04)
+                        finally:
+                            if use_shift:
+                                self.motor.set_held_keys(())
+                        if "wait" in step:
+                            self._stop.wait(max(0.01, min(2.0, float(step["wait"]))))
+                    elif "drag" in step:
+                        if mode != ControlMode.CURSOR:
+                            continue
+                        x1_n, y1_n, x2_n, y2_n = (float(v) for v in step["drag"])
+                        l, t, r, b = pkt.rect
+                        dx1 = int(round(l + x1_n * max(1, r - l)))
+                        dy1 = int(round(t + y1_n * max(1, b - t)))
+                        dx2 = int(round(l + x2_n * max(1, r - l)))
+                        dy2 = int(round(t + y2_n * max(1, b - t)))
+                        btn = str(step.get("button") or "left").strip().lower()
+                        self.motor.drag_desktop(dx1, dy1, dx2, dy2, button=btn)
+                        if "wait" in step:
+                            self._stop.wait(max(0.01, min(2.0, float(step["wait"]))))
             finally:
                 self.motor.release_all()
             return "done", (0.0, 0.0), 1.0, False
@@ -1458,6 +1711,19 @@ class LiveSpine:
                             {"center_diff": round(max_cdiff, 4), "elapsed_s": round(pol_elapsed, 2)},
                         )
                         return "early_stop", vit_err, vit_conf, False
+                    # Condition-triggered break/change early-exit: advance chain/overlap immediately when center breaks!
+                    tr = self._policy_track
+                    if not keys and pol_elapsed >= 0.9 and max_cdiff >= 0.25 and tr is not None:
+                        now_c = time.monotonic()
+                        if now_c - float(tr.get("prev_center_ts", 0.0)) >= 0.22:
+                            cur_roi = self._center_roi_gray(pkt.bgr)
+                            prev_roi = tr.get("prev_center_roi")
+                            tr["prev_center_roi"] = cur_roi
+                            tr["prev_center_ts"] = now_c
+                            if prev_roi is not None and cur_roi.shape == prev_roi.shape:
+                                step_cdiff = float((cv2.absdiff(cur_roi, prev_roi) > 20).mean())
+                                if step_cdiff >= 0.28:
+                                    return "done", vit_err, vit_conf, False
                 if motion is not None and pol.stop_condition == "change_spike" and motion.diff_frac >= 0.20:
                     return "done", vit_err, vit_conf, False
                 return "active", vit_err, vit_conf, False
@@ -1669,17 +1935,37 @@ class LiveSpine:
                 self._stop.wait(rem)
 
     # ------------------------------------------------------------------ Loop 2 (Event-driven Cloud Brain)
-    def _planning_frame(self) -> tuple[FramePacket, int] | None:
-        # Never plan while a policy is active, during probing, or while the
-        # post-motion window still shows visible motion. No new motor authority.
+    def _planning_frame(self) -> tuple[FramePacket, int, bool] | None:
+        # Normal mode: wait for settled frame when idle.
+        # MPC Overlap mode: during the final `overlap_lead_s` of a sustained 3D policy, send one
+        # lookahead request so the next policy is queued before the current one finishes.
         while not self._stop.is_set():
             epoch = self.state.world_epoch
             active = self.state.active_policy
-            if active is not None:
-                self._stop.wait(0.015)
-                continue
             pkt = self.stream.latest()
             now = time.monotonic()
+            if active is not None:
+                if (
+                    self.cfg.enable_overlap_planning
+                    and self.state.control_mode == ControlMode.CAMERA_3D
+                    and active.behavior in (ServoBehavior.INTERACT_HOLD, ServoBehavior.TRACK_AND_APPROACH)
+                    and not active.chain
+                    and self._queued_policy is None
+                    and self._overlap_requested_pid != active.policy_id
+                    and pkt is not None
+                    and (now - pkt.ts) < 0.35
+                    and self.motor.is_focused()
+                    and not self._probing
+                ):
+                    started = self._motion_start
+                    elapsed = now - (started[1] if started and started[0] == active.policy_id else active.created_ts)
+                    rem_s = active.timeout_s - elapsed
+                    # Never interrupt short steps; only overlap near the end of sustained (>=2.2s) policies.
+                    if active.timeout_s >= 2.2 and elapsed >= 0.9 and rem_s <= min(self.cfg.overlap_lead_s, active.timeout_s * 0.45):
+                        self._overlap_requested_pid = active.policy_id
+                        return pkt, epoch, True
+                self._stop.wait(0.015)
+                continue
             if pkt is not None and now < self._settle_max_until:
                 telemetry = self.state.telemetry
                 if telemetry.diff_frac >= 0.06 or telemetry.flow_mag >= 0.8:
@@ -1690,7 +1976,7 @@ class LiveSpine:
                     and now - pkt.ts < 0.35 and self.motor.is_focused()
                     and epoch == self.state.world_epoch and self.state.active_policy is active
                     and self.state.telemetry.control_mode == self.state.control_mode):
-                return pkt, epoch
+                return pkt, epoch, False
             self._stop.wait(0.015)
         return None
 
@@ -1781,7 +2067,7 @@ class LiveSpine:
                 self.stop(f"budget_cap_${self._cost_usd:.4f}")
                 break
 
-            pkt, req_epoch = snapshot
+            pkt, req_epoch, is_overlap = snapshot
             strip = self._small_gray(pkt.bgr)[60:, :]
             if self._baseline_strip_gray is None:
                 self._baseline_strip_gray = strip
@@ -1806,8 +2092,9 @@ class LiveSpine:
                     pkt.bgr,
                     hud_bbox_norm=hud_box,
                     step_bbox_norm=step_box,
-                    main_w=768,
-                    main_h=432,
+                    main_w=640,
+                    main_h=360,
+                    strip_h=110,
                     quality=self.cfg.jpeg_quality,
                     crosshair=True,
                 )
@@ -1849,6 +2136,8 @@ class LiveSpine:
                              f"MEKÂNSAL HAFIZA: {spatial_line}\n"
                              f"SON OLAY: {intr.reason if intr else 'start'}\nSON EYLEM SONUCU: {outcome_line}\n"
                              f"SON ADIMLAR:\n{recent_hist}")
+            if is_overlap:
+                user_text += "\nDURUM: Aktif eylem bitmek üzere; sıradaki hamleyi hazırla."
             if self._effective_interactions > 0 or self._last_strip_diff >= 0.04:
                 user_text += (
                     f"\nİLERLEME: etkili_etkilesim={self._effective_interactions} | "
@@ -1858,6 +2147,7 @@ class LiveSpine:
             t0 = time.monotonic()
             request_start = time.perf_counter()
             self._loop2_calls += 1
+            self._brain_in_flight = True
             try:
                 raw_text, call_usd, used_model = self._invoke_brain(user_text, b64)
             except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -1866,11 +2156,13 @@ class LiveSpine:
                     self.stop(f"brain_error:{type(exc).__name__}")
                     break
                 continue
+            finally:
+                self._brain_in_flight = False
 
             ms = (time.perf_counter() - request_start) * 1000.0
             _log.info(f"request={self._loop2_calls} t_ms={(t0-self._t_start)*1000:.1f} age_ms={(prep-pkt.ts)*1000:.1f} "
                       f"prep_ms={(request_start-encoding_start)*1000:.1f} first_ms={self._first_text_ms:.1f} full_ms={ms:.1f} "
-                      f"overlap=False usd={call_usd:.6f}")
+                      f"overlap={is_overlap} usd={call_usd:.6f}")
             self._loop2_ms.append(ms)
             self._cost_usd += call_usd
             if used_model:
@@ -1935,6 +2227,27 @@ class LiveSpine:
                 mem_upd = parse_memory_json(raw_text)
                 if mem_upd:
                     self._working_memory.update(mem_upd)
+                for lbl, sx, sy in parse_seen_objects(raw_text):
+                    self._spatial.observe(lbl, (sx, sy), self._est_yaw_deg, self._est_pitch_deg, self._calibrator)
+                say_text = parse_say_text(raw_text)
+                if say_text:
+                    self._emit_spine_event("say", say_text, force=done)
+
+            # Overlap lookahead: queue policy if current action is still running (ignore premature done)
+            if is_overlap and self.state.active_policy is not None:
+                if pol is not None:
+                    self._queued_policy = (pol, pkt, req_epoch)
+                    self._history.append({
+                        "step": self._loop2_calls,
+                        "ms": round(ms, 1),
+                        "usd": round(call_usd, 6),
+                        "behavior": f"queued:{pol.behavior.value}",
+                        "thought": thought,
+                    })
+                    _log.info(f"overlap queued request={self._loop2_calls} beh={pol.behavior.value} ms={ms:.0f}")
+                else:
+                    self.state.wake_brain.set()
+                continue
             self._history.append({
                 "step": self._loop2_calls,
                 "ms": round(ms, 1),

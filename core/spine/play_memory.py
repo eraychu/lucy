@@ -97,6 +97,7 @@ def save_play_context(
         "mission_id": str(mission_id or prev.get("mission_id") or "")[:32],
         "working_memory": working_mem,
         "spatial": spatial_dict,
+        "compass": list(snapshot.get("compass") or [0.0, 0.0])[:2],
         "updated_at": round(time.time(), 3),
     }
     data[key] = entry

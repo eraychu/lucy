@@ -1345,7 +1345,7 @@ def test_approach_guard_and_hold_overlap() -> None:
         assert not motor.held_state()[1] and "STALE" not in prompt
         return '{"done":true,"summary":"ok"}', 0., "fake"
 
-    spine = LiveSpine(42, "test", cfg=SpineConfig(max_duration_s=7, enable_gpu_grounding=False),
+    spine = LiveSpine(42, "test", cfg=SpineConfig(max_duration_s=7, enable_gpu_grounding=False, enable_overlap_planning=False),
                       stream=WindowStream(42, synthetic_grab=grab), motor=motor,
                       brain_call=brain, mode_detector=lambda _: ControlMode.CAMERA_3D)
     spine._probed_3d = True
@@ -1628,7 +1628,7 @@ def test_post_motion_settle_and_visible_progress_ledger() -> None:
     progress_spine = LiveSpine(
         42,
         "progress test",
-        cfg=SpineConfig(target_fps=60, brain_heartbeat_s=5.0, max_duration_s=4.0, enable_gpu_grounding=False),
+        cfg=SpineConfig(target_fps=60, brain_heartbeat_s=5.0, max_duration_s=4.0, enable_gpu_grounding=False, enable_overlap_planning=False),
         stream=WindowStream(42, target_fps=60, synthetic_grab=grab),
         motor=motor,
         grounder=LocalGrounder(enabled=False),

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from core.spine.capture import WindowStream, grab_window_once, window_rect
-from core.spine.controller import LiveSpine, SpineConfig, SpineReport, parse_memory_json, parse_policy_json
+from core.spine.controller import LiveSpine, SpineConfig, SpineReport, parse_memory_json, parse_policy_json, parse_say_text, parse_seen_objects
 from core.spine.grounding import LocalGrounder, encode_b64, format_anchor_table, fuse_anchors, gpu_env_available, render_som_jpeg
 from core.spine.hud_canvas import HudSnapshot, TemporalHudDetector, render_composite_canvas
 from core.spine.motor import MotorArbiter, detect_control_mode
@@ -73,6 +73,8 @@ __all__ = [
     "normalize_window_key",
     "parse_memory_json",
     "parse_policy_json",
+    "parse_say_text",
+    "parse_seen_objects",
     "render_composite_canvas",
     "render_som_jpeg",
     "save_play_context",

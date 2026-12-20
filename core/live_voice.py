@@ -477,6 +477,13 @@ def generate_live_reaction(event_context: str, fallback: str = "", cache_key: st
     keep_silent=True (C4 izleme): [SESSIZ] cevabı boşa çevrilmeden aynen döner — susarken yazılan `[his: …]` hissi
     çağırana ulaşır; sessizliği çağıran (VoiceGate) uygular. Sessiz cevap tekrar-etme ipucuna girmez."""
     del cache_key
+    # Rule 1 (spine v2.1): zero parallel background `live` cloud calls while LiveSpine is active.
+    try:
+        from core.arac.spine import is_live_spine_active
+        if is_live_spine_active():
+            return ""
+    except (ImportError, AttributeError, RuntimeError):
+        pass
     line = _call_single(f"{event_context} {_NOT_DONE_FACT}" if forbid_done else event_context)
     if forbid_done:
         if not line or _SILENT_RE.search(line):
