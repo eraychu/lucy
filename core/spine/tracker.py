@@ -267,9 +267,9 @@ class CameraCalibrator:
 
     DEFAULT_PX_X = 650.0
     MIN_PX_X = 250.0
-    MAX_PX_X = 2500.0
+    MAX_PX_X = 12000.0
     MIN_PX_Y = 150.0
-    MAX_PX_Y = 2000.0
+    MAX_PX_Y = 12000.0
     HFOV_DEG = 90.0
 
     def __init__(
@@ -303,7 +303,7 @@ class CameraCalibrator:
         if w > 0 and h > 0:
             self.aspect = max(0.5, min(4.0, float(w) / float(h)))
             if not self.y_calibrated:
-                self.px_per_screen_y = self._clamp_y(self.px_per_screen_x / self.aspect)
+                self.px_per_screen_y = self._clamp_y(self.px_per_screen_x * self.vfov_deg() / self.HFOV_DEG)
 
     def _load(self) -> None:
         try:
@@ -371,39 +371,45 @@ class CameraCalibrator:
         px_per_deg_y = max(1e-3, self.px_per_screen_y / max(1e-3, self.vfov_deg()))
         return float(dx_px) / px_per_deg_x, -float(dy_px) / px_per_deg_y
 
+    @staticmethod
+    def _gain(sent: float, shift: float, fov: float) -> float:
+        angle = math.degrees(math.atan(2 * abs(shift) * math.tan(math.radians(fov / 2))))
+        return abs(sent) * fov / angle
+
     def accept_probe(self, before_bgr: np.ndarray, after_bgr: np.ndarray, probe_dx_px: float = 60.0) -> bool:
         norm_sx, _norm_sy, resp = measure_visual_shift(before_bgr, after_bgr)
-        if resp < 0.30 or abs(norm_sx) < 0.02 or (norm_sx * probe_dx_px) <= 0.0:
+        if resp < 0.30 or abs(_norm_sy) > 0.015 or not 0.02 <= abs(norm_sx) <= 0.25 or (norm_sx * probe_dx_px) <= 0.0:
             return False
-        implied_x = abs(probe_dx_px) / abs(norm_sx)
+        implied_x = self._gain(probe_dx_px, norm_sx, self.HFOV_DEG)
         if not (self.MIN_PX_X <= implied_x <= self.MAX_PX_X):
             return False
         self.px_per_screen_x = implied_x
-        self.px_per_screen_y = self._clamp_y(implied_x / self.aspect)
+        self.px_per_screen_y = self._clamp_y(implied_x * self.vfov_deg() / self.HFOV_DEG)
         self.samples = 1
         self.save()
         return True
 
-    def update_from_turn(self, before_bgr: np.ndarray, after_bgr: np.ndarray, sent_dx: float, sent_dy: float) -> bool:
-        norm_sx, norm_sy, resp = measure_visual_shift(before_bgr, after_bgr)
+    def update_from_turn(self, before_bgr: np.ndarray, after_bgr: np.ndarray, sent_dx: float, sent_dy: float,
+                         *, shift: tuple[float, float, float] | None = None) -> bool:
+        norm_sx, norm_sy, resp = shift or measure_visual_shift(before_bgr, after_bgr)
         if resp < 0.25:
             return False
-        alpha = 0.30 if self.samples < 3 else 0.18
+        alpha = 1.0 if not self.samples else 0.30 if self.samples < 3 else 0.18
         updated_x = False
         updated_y = False
         if abs(sent_dx) >= 25.0 and (norm_sx * sent_dx) > 0.0 and 0.02 <= abs(norm_sx) <= 0.45:
-            implied_x = abs(sent_dx) / abs(norm_sx)
-            if self.MIN_PX_X <= implied_x <= self.MAX_PX_X:
+            implied_x = self._gain(sent_dx, norm_sx, self.HFOV_DEG)
+            if self.MIN_PX_X <= implied_x <= self.MAX_PX_X and (not self.samples or 0.6 < implied_x / self.px_per_screen_x < 1.6):
                 self.px_per_screen_x = self._clamp_x((1.0 - alpha) * self.px_per_screen_x + alpha * implied_x)
                 updated_x = True
         if abs(sent_dy) >= 20.0 and (norm_sy * sent_dy) > 0.0 and 0.02 <= abs(norm_sy) <= 0.45:
-            implied_y = abs(sent_dy) / abs(norm_sy)
-            if self.MIN_PX_Y <= implied_y <= self.MAX_PX_Y:
+            implied_y = self._gain(sent_dy, norm_sy, self.vfov_deg())
+            if self.samples and self.MIN_PX_Y <= implied_y <= self.MAX_PX_Y and 0.6 < implied_y / self.px_per_screen_y < 1.6:
                 self.px_per_screen_y = self._clamp_y((1.0 - alpha) * self.px_per_screen_y + alpha * implied_y)
                 self.y_calibrated = True
                 updated_y = True
         if updated_x and not updated_y and not self.y_calibrated:
-            self.px_per_screen_y = self._clamp_y(self.px_per_screen_x / self.aspect)
+            self.px_per_screen_y = self._clamp_y(self.px_per_screen_x * self.vfov_deg() / self.HFOV_DEG)
         if updated_x or updated_y:
             self.samples += 1
             self.save()

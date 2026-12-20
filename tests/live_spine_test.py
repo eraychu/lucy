@@ -247,6 +247,8 @@ def test_full_three_loop_async_spine_and_live_steering() -> None:
         mode_detector=lambda _r: ControlMode.CAMERA_3D,
     )
 
+    spine._probed_3d = True  # Synthetic scene cannot respond to relative mouse input.
+
     def steer_later() -> None:
         time.sleep(0.75)
         spine.update_goal("yeni hedef")
@@ -600,6 +602,41 @@ def test_cursor_done_after_and_focus_settle() -> None:
     assert typed == "canlı", f"expected 'canlı', got {typed!r}"
 
 
+def test_combined_approach_releases_walk_before_button() -> None:
+    from types import SimpleNamespace
+    motor = MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=True)
+    spine = LiveSpine(42, "approach", cfg=SpineConfig(dry_run=True), motor=motor)
+    spine.state.control_mode = ControlMode.CAMERA_3D
+    pkt = FramePacket(1, time.monotonic(), np.zeros((180, 320, 3), np.uint8), (0, 0, 320, 180), "synthetic")
+    for pid, stalled in enumerate((False, True), start=1):
+        pol = PolicySpec(pid, 0, "hold", ServoBehavior.INTERACT_HOLD, move_keys=("w",), hold_button="left")
+        motion = SimpleNamespace(flow_mag=0.0 if stalled else 1.0)
+        spine._exec_policy_tick(pol, pkt, motion)
+        assert motor.held_state() == (("w",), ("left",))
+        if stalled:
+            spine._stuck_since = time.monotonic() - 0.4
+        spine._exec_policy_tick(pol, pkt, motion, 0.5 if stalled else 1.3)
+        assert motor.held_state() == ((), ("left",))
+        motor.release_all()
+
+
+def test_long_turn_and_slow_camera() -> None:
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as td:
+        cal = CameraCalibrator("slow", store_path=Path(td) / "gain.json")
+        tex = np.random.default_rng(9).integers(0, 256, (180, 320, 3), dtype=np.uint8)
+        assert not cal.accept_probe(tex, np.roll(tex, 12, axis=1), 240)
+        assert cal.accept_probe(tex, np.roll(tex, -12, axis=1), 240)
+        assert 4600 < cal.px_per_screen_x < 5500
+        motor = MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=True)
+        spine = LiveSpine(42, "turn", cfg=SpineConfig(dry_run=True), motor=motor, calibrator=cal)
+        assert spine._smooth_turn(1537, 0) == (1537, 0)
+        spine._stop.set()
+        assert spine._smooth_turn(-1537, 0) == (0, 0)
+
+
 def test_hud_ruler_and_camera_calibrator() -> None:
     import tempfile
 
@@ -629,13 +666,13 @@ def test_hud_ruler_and_camera_calibrator() -> None:
         # Out-of-range gain rejected (e.g. probe_dx=10 => implied 100 < 250)
         assert not cal.accept_probe(tex, shifted, probe_dx_px=10.0)
         assert cal.samples == 0
-        # Valid gain accepted (probe_dx=60 => implied 600 px/screen)
+        # Valid gain accepted (probe_dx=60 => rectilinear projection)
         assert cal.accept_probe(tex, shifted, probe_dx_px=60.0)
-        assert cal.samples == 1 and abs(cal.px_per_screen_x - 600.0) < 80.0
-        # Online EMA update smoothly nudges gain toward 900
+        assert cal.samples == 1 and abs(cal.px_per_screen_x - 477.4) < 25.0
+        # Online EMA update smoothly nudges gain toward 716
         old_x = cal.px_per_screen_x
         assert cal.update_from_turn(tex, shifted, sent_dx=90.0, sent_dy=0.0)
-        assert old_x < cal.px_per_screen_x < 900.0
+        assert old_x < cal.px_per_screen_x < 716.0
         # Persists and reloads cleanly
         cal2 = CameraCalibrator("javaw.exe", store_path=store)
         assert abs(cal2.px_per_screen_x - cal.px_per_screen_x) < 0.1 and cal2.samples == 2
@@ -1002,6 +1039,8 @@ def main() -> None:
         test_single_live_control_gate_registry,
         test_failover_cost_attribution_and_spine_retry_guard,
         test_cursor_done_after_and_focus_settle,
+        test_combined_approach_releases_walk_before_button,
+        test_long_turn_and_slow_camera,
         test_hud_ruler_and_camera_calibrator,
         test_one_shot_aim_fixed_angle_explore_and_pitch_clamp,
         test_compass_memory_and_ineffective_action_warning,

@@ -1,6 +1,13 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-20 (`core/spine` 3D control fixes + daytime live Minecraft 1.21.11 exam `drive-20261220-080105`).
+> Last updated 2026-12-20 · Minecraft 1.21.11 single-player, daylight, real visible Lucy via live_control, Deploy DeepSeek 1214 only.
+
+## 3D camera and timing · one real log collected, pauses remain
+- Final offline gate passed. 24/24 live_spine tests, lint including mypy, run_all -j 4 with 420 passed, 0 failed, 0 timeouts, 1 live avatar skip.
+- Two user-ready runs in isolated drive-20261220-083151 (logs and logs-second). First run after motor changes missed the tree, zero wood. 89.22 s turn, 82.55 s tool, 22 spine gateway calls including one beyond the last logged decision. Both initial probe sequences failed. Online turn measurement locked during a scan. Seven samples persisted in spine_calib.json, X/Y 2286.33/1544.68 px per assumed field of view. Example commands vs image estimates 387/0 vs 391/-3 and 470/85 vs 469/84. Phase correlation also gave false zeros on sparse scenes. No independent angular ground truth.
+- Second run after user reset and timing changes reused that calibration. 38.70 s turn, 33.36 s tool, 7 spine calls (one stale), 6 logged decisions with 2.63 s median inference. Menu, aim, approach, hold, pickup step, done. Crosshair on trunk, visible cracks, dropped log, first slot and held log confirmed. Eight keys/buttons up after each run. Both turns combined estimated USD 0.014137 from isolated usage (29 spine calls USD 0.007207) plus outer metrics.jsonl turns (USD 0.005393 + 0.001537). No Bedrock failover. Per-step estimates differ from the usage ledger. Excludes background activity.
+- Local evidence under C:/Users/Eraychu/.codex/visualizations/2026/12/20/01a291e1-42a7-7492-ba49-130c264b9fb8/ (before2.png, second2.png, second3.png, second4.png, second5.png). Copied verified javaw.exe calibration to previously absent local data/spine_calib.json, ignored by Git. Shared process key may need recalibration for another Java game or sensitivity.
+- Motor respects 45 px/tick without clipping total. Bounded adaptive probe and projection-aware gain, per-turn logs, movement time starts after aim. 3D skips generic grounding unless tracking a label. Wait for active 3D policy outcome before next cloud frame. Optional hold with movement stops walking on low flow or deadline, covered offline only. Live success used separate approach and interaction decisions. No game API. DeepSeek sufficed once with warm calibration. Cold start, broad 2D/3D transfer and continuous fluid play remain unproven. Next measure fresh-start feature tracking outside the static crosshair and target retention during local motion.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 

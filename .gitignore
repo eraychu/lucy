@@ -73,6 +73,7 @@ data/activity.json
 data/commitments.json
 # Eray's runtime preferences (defaults live in core/preferences.py DEFAULTS; untracked 2026-11-22)
 data/preferences.json
+data/spine_calib.json
 # Mission evidence (screen frames of Eray's desktop) and mission state: private runtime data
 data/evidence/
 data/missions/

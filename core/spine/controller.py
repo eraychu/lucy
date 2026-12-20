@@ -21,6 +21,7 @@ import json
 import re
 import threading
 import time
+import math
 from typing import Any, Callable
 
 import cv2
@@ -29,7 +30,7 @@ import numpy as np
 from core.jarvis_log import get_logger, swallowed as _swallowed
 from core.spine.capture import WindowStream
 from core.spine.grounding import LocalGrounder, encode_b64, format_anchor_table, render_som_jpeg
-from core.spine.motor import MotorArbiter, detect_control_mode
+from core.spine.motor import MotorArbiter, detect_control_mode, _MAX_REL_TICK
 from core.spine.state import (
     ControlMode,
     FramePacket,
@@ -38,7 +39,7 @@ from core.spine.state import (
     ServoBehavior,
     SharedSpineState,
 )
-from core.spine.tracker import CameraCalibrator, MotionSensor, PidAim, TemplateTracker
+from core.spine.tracker import CameraCalibrator, MotionSensor, PidAim, TemplateTracker, measure_visual_shift
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
 _log = get_logger("spine")
@@ -60,6 +61,9 @@ BRAIN_SYSTEM_PROMPT = (
     "- Hedefe dönüp yürümek için `behavior`: \"track_approach\" (`aim_at_norm`: [x, y] veya `target_bbox_norm`/`target_label`, "
     "`move_keys`: [\"w\"] veya [\"w\",\"shift\"], opsiyonel `on_stuck_keys`: [\"space\"]). "
     "3B'de kısa kontrollü yürüyüş yap (`timeout_s`: 1.0–1.5; dar hedefe yaklaşırken uzun kör yürüyüş yapma).\n"
+    "- 3B hedef ekranda görünüyorsa explore_scan yerine aim_at_norm ile doğrudan merkezini seç. "
+    "Yakın ve açık yolda yaklaşırken etkileşim güvenliyse tek interact_hold içinde aim_at_norm, move_keys=[\"w\"], "
+    "hold_button ve timeout_s=5 ver. Yürüyüş engelde veya 1.25 saniyede kesilir, düğme basılı kalır.\n"
     "- Bir bloğa/nesneye basılı tutarak etkileşmek (kırmak/toplamak/kullanmak) için `behavior`: \"interact_hold\" "
     "(`hold_button`: \"left\" veya \"right\", `timeout_s`: 3.5-6.0; nişangah zaten hedefteyse `target_bbox_norm`: null bırak). "
     "Bir blok kırıldığında/nesne düştüğünde yerden toplamak için kısa ileri adım (`track_approach`, `move_keys`: [\"w\"], `timeout_s`: 0.7, `aim_at_norm`: null) at.\n"
@@ -322,6 +326,11 @@ class LiveSpine:
         self._last_stuck_tap: float = 0.0
         self._brain_hold_until: float = 0.0
         self._probed_3d: bool = False
+        self._probing = False
+        self._approach_finished = False
+        self._probe_retry = 0.0
+        self._probe_attempts = 0
+        self._motion_start: tuple[int, float] | None = None
         self._aspect_set: bool = False
         self._est_yaw_deg: float = 0.0
         self._est_pitch_deg: float = 0.0
@@ -420,28 +429,38 @@ class LiveSpine:
         self._est_pitch_deg = pitch
 
     def _run_safe_3d_probe(self, pkt: FramePacket) -> None:
-        self._probed_3d = True
-        if self._calibrator.samples > 0 or self.cfg.dry_run:
+        cal = self._calibrator
+        if cal.samples or self.cfg.dry_run:
+            self._probed_3d = True
             return
-        if not self._calibrator.has_good_texture(pkt.bgr):
+        if time.monotonic() < self._probe_retry or self.state.active_policy is not None:
             return
-        before_bgr = pkt.bgr
-        for _ in range(3):
-            if self._stop.is_set() or self.motor.check_safety():
+        self._probe_retry = time.monotonic() + 0.5
+        if not cal.has_good_texture(pkt.bgr):
+            return
+        self._probe_attempts += 1
+        sent = 0.0
+        yaw = self._est_yaw_deg
+        for target in (60, 120, 240, 360):
+            if self._stop.is_set() or self.motor.check_safety() or self._mode_detector(pkt.rect) != ControlMode.CAMERA_3D:
                 return
-            self.motor.move_relative(20.0, 0.0)
-            self._stop.wait(0.016)
-        self._sync_compass()
-        self._stop.wait(0.05)
-        after_pkt = self.stream.latest()
-        if after_pkt is not None and after_pkt.frame_id != pkt.frame_id:
-            self._calibrator.accept_probe(before_bgr, after_pkt.bgr, 60.0)
-        for _ in range(3):
-            if self._stop.is_set() or self.motor.check_safety():
-                return
-            self.motor.move_relative(-20.0, 0.0)
-            self._stop.wait(0.016)
-        self._sync_compass()
+            dx, _ = self._smooth_turn(target - sent, 0, calibrate=False)
+            sent += dx
+            self._stop.wait(0.105)
+            after = self.stream.latest()
+            if after is None or after.frame_id == pkt.frame_id:
+                break
+            accepted = cal.accept_probe(pkt.bgr, after.bgr, sent)
+            _log.info(f"[calib] probe={sent} accepted={accepted} gain={cal.px_per_screen_x:.1f}/{cal.px_per_screen_y:.1f}")
+            if accepted:
+                break
+        if self._mode_detector(pkt.rect) == ControlMode.CAMERA_3D:
+            back, _ = self._smooth_turn(-sent, 0, calibrate=False)
+            if abs(sent + back) < 1:
+                self._est_yaw_deg = yaw
+            self._stop.wait(0.09)
+        self._probed_3d = bool(cal.samples) or self._probe_attempts >= 2
+        self._probe_retry = time.monotonic() + 4
 
     def _smooth_turn(
         self,
@@ -463,13 +482,14 @@ class LiveSpine:
             return 0.0, 0.0
 
         start_rel = self.motor.rel_totals()
-        steps = max(4, min(16, int(round(max(abs(dx_px), abs(dy_px)) / 24.0)) + 2))
+        steps = max(4, math.ceil(max(abs(dx_px), abs(dy_px)) / _MAX_REL_TICK))
         sx = dx_px / steps
         sy = dy_px / steps
         for _ in range(steps):
             if self._stop.is_set() or self.motor.check_safety():
                 break
-            self.motor.move_relative(sx, sy)
+            if not self.motor.move_relative(sx, sy):
+                break
             self._stop.wait(0.016)
         self._sync_compass()
         end_rel = self.motor.rel_totals()
@@ -477,10 +497,13 @@ class LiveSpine:
         actual_dy = float(end_rel[1] - start_rel[1])
 
         if calibrate and before_bgr is not None and not self._stop.is_set():
-            self._stop.wait(0.045)
+            self._stop.wait(0.09)
             after_pkt = self.stream.latest()
             if after_pkt is not None:
-                self._calibrator.update_from_turn(before_bgr, after_pkt.bgr, actual_dx, actual_dy)
+                shift = measure_visual_shift(before_bgr, after_pkt.bgr)
+                expected = self._calibrator.norm_to_px(*shift[:2])
+                _log.info(f"[calib] sent={actual_dx:.0f}/{actual_dy:.0f} visual={expected[0]:.0f}/{expected[1]:.0f} response={shift[2]:.2f}")
+                self._calibrator.update_from_turn(before_bgr, after_pkt.bgr, actual_dx, actual_dy, shift=shift)
         return actual_dx, actual_dy
 
     @staticmethod
@@ -631,7 +654,14 @@ class LiveSpine:
                 self.state.emit_interrupt("MODE_FLIP", {"mode": mode.value}, bump_epoch=True)
 
             if mode == ControlMode.CAMERA_3D and not self._probed_3d:
-                self._run_safe_3d_probe(pkt)
+                attempts = self._probe_attempts
+                self._probing = True
+                try:
+                    self._run_safe_3d_probe(pkt)
+                finally:
+                    self._probing = False
+                if attempts != self._probe_attempts:
+                    continue
 
             # 2. Cheap visual motion / optical-flow / red-edge sensor
             motion = self._motion.update(pkt.bgr) if is_new_frame else None
@@ -647,7 +677,8 @@ class LiveSpine:
             pol_elapsed = 0.0
 
             if pol is not None:
-                pol_elapsed = time.monotonic() - pol.created_ts
+                started = self._motion_start
+                pol_elapsed = time.monotonic() - (started[1] if started and started[0] == pol.policy_id else pol.created_ts)
                 if self._policy_track is None or self._policy_track["policy_id"] != pol.policy_id:
                     self._begin_policy_track(pol, pkt)
                 if motion is not None:
@@ -793,6 +824,8 @@ class LiveSpine:
                 if yaw_deg or pitch_deg:
                     dx_px, dy_px = self._calibrator.deg_to_px(yaw_deg, pitch_deg)
                     self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=not pol.move_keys)
+                    if pol.move_keys:
+                        self._motion_start = (pol.policy_id, time.monotonic())
             if not pol.move_keys:
                 return "done", (0.0, 0.0), 1.0, False
             self.motor.set_held_keys(pol.move_keys)
@@ -846,6 +879,8 @@ class LiveSpine:
         if mode == ControlMode.CAMERA_3D and beh in (ServoBehavior.INTERACT_HOLD, ServoBehavior.TRACK_AND_APPROACH):
             if pol.policy_id not in self._turned_policy_ids:
                 self._turned_policy_ids.add(pol.policy_id)
+                self._approach_finished = False
+                self._stuck_since = 0.0
                 aim_xy = pol.aim_at_norm
                 if aim_xy is None and (pol.target_bbox_norm is not None or pol.target_anchor_id or pol.target_label):
                     bbox = self._resolve_target_bbox(pol)
@@ -854,6 +889,10 @@ class LiveSpine:
                 if aim_xy is not None:
                     dx_px, dy_px = self._calibrator.norm_to_px(aim_xy[0] - 0.5, aim_xy[1] - 0.5)
                     self._smooth_turn(dx_px, dy_px, before_bgr=pkt.bgr, calibrate=True)
+                    if self._stop.is_set() or self.motor.check_safety() or self._mode_detector(pkt.rect) != mode:
+                        return "early_stop", (0.0, 0.0), 0.0, True
+                    self._motion_start = (pol.policy_id, time.monotonic())
+                    pol_elapsed = 0.0
                     post_pkt = self.stream.latest() or pkt
                     if self._policy_track is not None and self._policy_track["policy_id"] == pol.policy_id:
                         self._policy_track["start_gray"] = self._small_gray(post_pkt.bgr)
@@ -863,11 +902,24 @@ class LiveSpine:
             if beh == ServoBehavior.INTERACT_HOLD:
                 # Always keep space released during INTERACT_HOLD
                 keys = tuple(k for k in pol.move_keys if k != "space")
-                self.motor.set_held_keys(keys)
+                # Combined approach and hold: stop translation on low flow or
+                # at the bounded approach deadline, keep the requested button.
+                if keys and pol.hold_button and not self._approach_finished:
+                    if motion is not None:
+                        if motion.flow_mag >= 0.25:
+                            self._stuck_since = 0.0
+                        elif not self._stuck_since:
+                            self._stuck_since = time.monotonic()
+                    stalled = self._stuck_since and time.monotonic() - self._stuck_since >= 0.35
+                    if stalled or pol_elapsed >= min(1.25, pol.timeout_s / 2):
+                        self._approach_finished = True
+                        self._stuck_since = 0.0
+                        _log.info(f"[approach] stopped at {pol_elapsed:.2f}s low_flow={bool(stalled)}")
+                self.motor.set_held_keys(() if self._approach_finished else keys)
                 self.motor.set_held_buttons([pol.hold_button] if pol.hold_button else ())
                 if motion is not None:
                     max_cdiff = self._update_interact_center_diff(pkt.bgr)
-                    if pol_elapsed >= 1.1 and max_cdiff < 0.025:
+                    if not keys and pol_elapsed >= 1.1 and max_cdiff < 0.025:
                         self.motor.release_all()
                         self._ineffective_streak += 1
                         self._last_action_outcome = (
@@ -1024,6 +1076,12 @@ class LiveSpine:
                         last_ocr_epoch = ep
                         last_ocr_ts = t0
                 else:
+                    pol = self.state.active_policy
+                    if pol is None or not pol.target_label:
+                        self.state.scene_elements = ()
+                        self._loop1_ready.set()
+                        self._stop.wait(period)
+                        continue
                     modes = ("object", "icon")
                 try:
                     req_ep = self.state.world_epoch
@@ -1075,6 +1133,17 @@ class LiveSpine:
             if self.cfg.max_usd > 0 and self._cost_usd >= self.cfg.max_usd:
                 self.stop(f"budget_cap_${self._cost_usd:.4f}")
                 break
+
+            # A wake queued during inference belongs to the old frame. In 3D, wait
+            # for the motor outcome instead of planning from a pre-turn image.
+            if self.state.control_mode == ControlMode.CAMERA_3D:
+                while not self._stop.is_set() and self.state.control_mode == ControlMode.CAMERA_3D:
+                    active = self.state.active_policy
+                    if not self._probing and (active is None or active.world_epoch != self.state.world_epoch):
+                        break
+                    self._stop.wait(0.015)
+                self.state.wake_brain.clear()
+                self._stop.wait(0.08)
 
             while self._brain_hold_until > time.monotonic() and not self._stop.is_set():
                 self._stop.wait(min(0.05, max(0.0, self._brain_hold_until - time.monotonic())))
