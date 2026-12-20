@@ -1158,7 +1158,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             try:
                 from core import tool_policy as _tpol
                 policy_plan, _from_words = _lane.tool_policy(message, cap_plan, anlam_box)   # A3b: anlamdan
-                _tpol_hint = _tpol.hint_block(policy_plan)
+                _tpol_hint = _tpol.hint_block(policy_plan, tool_defs)
                 if _tpol_hint:
                     dyn.append(_tpol_hint)
                     _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
@@ -1502,6 +1502,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         finally:
             esc_stop_event.set()
             _htv.close()   # the shared pointer goes back if Eray did not touch it meanwhile
+            _visual_mod = sys.modules.get("core.arac.visual")
+            if _visual_mod is not None and hasattr(_visual_mod, "close_paused_session"):
+                _visual_mod.close_paused_session()
 
         # FAZ 3: Yalnız YAN ETKİLİ araç kullanan turlarda Critic + sınırlı Recovery.
         # Okuma/görme turları (see_screen, watch_context, read_file, web_search) critic'siz

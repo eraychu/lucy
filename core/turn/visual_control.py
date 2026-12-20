@@ -22,8 +22,11 @@ class AxisControl:
     """Choose a signed step toward a projected relative position. A missing sample breaks velocity history."""
 
     def __init__(self, reference, closing, departing, step, axis=1):
+        if axis not in (0, 1):
+            raise ValueError("Geçersiz eksen")
         self.reference = reference
         self.closing = closing
+        self.alternative = None
         self.departing = departing
         self.step = step
         self.axis = axis
@@ -31,9 +34,10 @@ class AxisControl:
         self.losses = self.recoveries = 0
         self.lost = False
 
-    def decide(self, points):
-        previous, self.previous = self.previous, points
+    def decide(self, points, *, closing=None):
+        previous, self.previous = self.previous, dict(points)
         if "self" not in points or self.reference not in points:
+            self.previous = {}
             self.losses += 1
             self.lost = True
             return 0
@@ -47,7 +51,7 @@ class AxisControl:
             return abs(sample[self.reference][other] - sample["self"][other])
 
         away = self.reference in previous and "self" in previous and distance(points) > distance(previous)
-        rule = self.departing if away else self.closing
+        rule = self.departing if away else (closing or self.closing)
         if rule.target not in points:
             return 0
         y = points[rule.target][axis]
