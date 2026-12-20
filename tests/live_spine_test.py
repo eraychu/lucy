@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 from types import SimpleNamespace
@@ -48,6 +49,9 @@ from core.spine import (  # noqa: E402
     parse_policy_json,
     render_som_jpeg,
 )
+from core.spine.controller import COMPACT_PROMPT  # noqa: E402
+from core.spine.state import ReflexTelemetry  # noqa: E402
+from core.spine.tracker import ApproachGuard  # noqa: E402
 
 
 class _FakeIO:
@@ -1312,7 +1316,6 @@ def test_3d_stuck_arrived_or_blocked_and_interact_early_exit() -> None:
 
 
 def test_approach_guard_and_hold_overlap() -> None:
-    from core.spine.tracker import ApproachGuard
     rng = np.random.default_rng(4)
     texture = rng.integers(0, 256, (180, 320, 3), dtype=np.uint8)
     guard = ApproachGuard(texture)
@@ -1335,24 +1338,315 @@ def test_approach_guard_and_hold_overlap() -> None:
     def brain(prompt: str, _image: str) -> tuple[str, float, str]:
         calls.append(prompt)
         if len(calls) == 1:
-            return '{"behavior":"interact_hold","hold_button":"left","timeout_s":1.8}', 0., "fake"
+            return '{"behavior":"interact_hold","hold_button":"left","timeout_s":1.0}', 0., "fake"
         if len(calls) == 2:
-            assert motor.held_state()[1] and "Düğme halen" in prompt
-            return '{"behavior":"explore_scan","turn_yaw_deg":30,"memory":{"lesson":"STALE"}}', 0., "fake"
+            assert not motor.held_state()[1] and "STALE" not in prompt
+            return '{"behavior":"explore_scan","turn_yaw_deg":30}', 0., "fake"
         assert not motor.held_state()[1] and "STALE" not in prompt
         return '{"done":true,"summary":"ok"}', 0., "fake"
 
-    spine = LiveSpine(42, "test", cfg=SpineConfig(max_duration_s=4, enable_gpu_grounding=False),
+    spine = LiveSpine(42, "test", cfg=SpineConfig(max_duration_s=7, enable_gpu_grounding=False),
                       stream=WindowStream(42, synthetic_grab=grab), motor=motor,
                       brain_call=brain, mode_detector=lambda _: ControlMode.CAMERA_3D)
     spine._probed_3d = True
     report = spine.run_until_done()
-    assert report.done and report.loop2_stale_dropped == 1 and motor.rel_totals() == (0, 0), report
+    assert report.done and report.loop2_stale_dropped == 0 and len(calls) >= 3, report
+    rx, ry = motor.rel_totals()
+    assert rx > 0 and ry == 0, (rx, ry)
+
+
+def test_reject_reasons_measurable_and_stop_hint() -> None:
+    changed = [False]
+    stage = [0]
+
+    def grab() -> FramePacket:
+        img = np.full((180, 320, 3), 40, dtype=np.uint8)
+        if changed[0]:
+            stage[0] = min(5, stage[0] + 1)
+            img[:36 * stage[0]] = 230
+        return FramePacket(1, time.monotonic(), img, (0, 0, 320, 180), "synthetic")
+
+    calls: list[str] = []
+
+    def brain(prompt: str, _image: str) -> tuple[str, float, str]:
+        calls.append(prompt)
+        if len(calls) == 1:
+            changed[0] = True
+            time.sleep(0.18)
+            return json.dumps({
+                "thought": "hold",
+                "behavior": "interact_hold",
+                "hold_button": "left",
+                "timeout_s": 1.0,
+            }), 0.0, "fake"
+        return json.dumps({"thought": "done", "done": True, "summary": "ok"}), 0.0, "fake"
+
+    spine = LiveSpine(
+        42,
+        "reject test",
+        cfg=SpineConfig(target_fps=60, brain_heartbeat_s=5.0, max_duration_s=4.0, enable_gpu_grounding=False),
+        stream=WindowStream(42, target_fps=60, synthetic_grab=grab),
+        motor=MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=False),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain,
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+    )
+    rep = spine.run_until_done()
+    assert rep.done and len(calls) == 2, (rep, len(calls))
+    assert rep.loop2_stale_dropped == 1, rep
+    assert rep.loop2_reject_reasons.get("global_diff") == 1, rep.loop2_reject_reasons
+
+    from core.arac import spine as spine_tool
+    from unittest.mock import patch
+
+    class _FakeSpine:
+        def __init__(self, hwnd, goal, cfg=None):
+            self._done_ev = threading.Event()
+
+        def stop(self, reason="stopped"):
+            pass
+
+        def run_until_done(self):
+            self._done_ev.set()
+            return SimpleNamespace(
+                goal="t", model="test", stop_reason="user_stop", done=False, summary="",
+                elapsed_s=0.1, loop0_frames=1, loop0_fps=10.0, loop1_runs=0, loop1_median_ms=0.0,
+                loop2_calls=1, loop2_median_ms=0.0, loop2_stale_dropped=1, cost_usd=0.0,
+                events_sent=0, capture_backend="synthetic",
+                loop2_reject_reasons={"global_diff": 2, "frame_stale": 1},
+            )
+
+    prev_last = spine_tool._ACTIVE.get("last")
+    try:
+        with patch("core.spine.LiveSpine", _FakeSpine), \
+             patch.object(spine_tool, "_resolve_hwnd", return_value=(42, "Fake", "")), \
+             patch("tools.hands.focus_window", return_value=(SimpleNamespace(hwnd=42), True, "")):
+            out = spine_tool._run_live({"window": "Fake", "goal": "test"}, SimpleNamespace(cancel_event=None))
+    finally:
+        spine_tool._ACTIVE["last"] = prev_last
+    assert "durum=user_stop" in out, out
+    assert "ret=frame_stale:1,global_diff:2" in out, out
+    assert "yeni live_control başlatma" in out, out
+
+
+def test_moving_background_and_bobbing_item_not_false_stale() -> None:
+    rng = np.random.default_rng(11)
+    base = cv2.GaussianBlur(
+        rng.integers(0, 256, (180, 320, 3), dtype=np.uint8), (5, 5), 0
+    )
+
+    def make_frame(i: int) -> np.ndarray:
+        roll = 2 if (i // 2) % 2 == 0 else 0
+        obj_dy = int(round(4 * np.sin(i * 0.8)))
+        frame = np.roll(base, roll, axis=1).copy()
+        cv2.circle(frame, (160, 90 + obj_dy), 12, (235, 235, 235), -1)
+        return frame
+
+    frames = [make_frame(i) for i in range(12)]
+    guard = ApproachGuard(frames[0])
+    motion = MotionSensor()
+    rd = motion.update(frames[0])
+    for frame in frames[1:]:
+        assert guard.retained(frame), "moving background/bobbing item falsely lost approach guard"
+        assert abs(guard._cum_dx) < 24 and abs(guard._cum_dy) < 24, (guard._cum_dx, guard._cum_dy)
+        rd = motion.update(frame)
+        assert not rd.sudden_change, rd
+    assert abs(guard._cum_dy) < 24, guard._cum_dy
+
+    class _FakeStream:
+        def __init__(self) -> None:
+            self.cur = None
+
+        def latest(self):
+            return self.cur
+
+    with tempfile.TemporaryDirectory() as td:
+        cal = CameraCalibrator("moving_test", store_path=Path(td) / "calib.json")
+        stream = _FakeStream()
+        spine = LiveSpine(
+            42,
+            "moving test",
+            cfg=SpineConfig(enable_gpu_grounding=False),
+            stream=stream,
+            motor=MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=True),
+            grounder=LocalGrounder(enabled=False),
+            brain_call=lambda _t, _i: ('{"done":true,"summary":"ok"}', 0.0, "fake"),
+            mode_detector=lambda _r: ControlMode.CAMERA_3D,
+            calibrator=cal,
+        )
+        spine._probed_3d = True
+        spine.state.control_mode = ControlMode.CAMERA_3D
+        epoch = spine.state.world_epoch
+        pol = PolicySpec(
+            policy_id=1,
+            world_epoch=epoch,
+            goal_text="moving test",
+            behavior=ServoBehavior.INTERACT_HOLD,
+            timeout_s=1.0,
+        )
+        pkt = FramePacket(1, time.monotonic(), frames[0], (0, 0, 320, 180), "synthetic")
+        stream.cur = FramePacket(2, time.monotonic(), frames[5], (0, 0, 320, 180), "synthetic")
+        ok, reason, metrics = spine._check_current(pkt, epoch, pol, done=False)
+        assert ok and reason == "ok", (reason, metrics)
+
+        bright = np.full((180, 320, 3), 255, dtype=np.uint8)
+        stream.cur = FramePacket(3, time.monotonic(), bright, (0, 0, 320, 180), "synthetic")
+        ok2, reason2, metrics2 = spine._check_current(pkt, epoch, pol, done=False)
+        assert not ok2 and reason2 == "global_diff", (reason2, metrics2)
+        assert metrics2["gdiff"] > 0.45, metrics2
+
+
+def test_post_motion_settle_and_visible_progress_ledger() -> None:
+    assert "Her etkili etkileşimden sonra" in COMPACT_PROMPT
+    assert "gereksiz devam etme" in COMPACT_PROMPT
+
+    class _FreshStream:
+        def __init__(self, img: np.ndarray) -> None:
+            self.is_closed = False
+            self._img = img
+            self._fid = 1
+
+        def set_frame(self, img: np.ndarray) -> None:
+            self._fid += 1
+            self._img = img
+
+        def latest(self):
+            return FramePacket(
+                self._fid, time.monotonic(), self._img.copy(), (0, 0, 320, 180), "synthetic"
+            )
+
+    dark = np.full((180, 320, 3), 40, dtype=np.uint8)
+    bright = np.full((180, 320, 3), 230, dtype=np.uint8)
+    td = tempfile.TemporaryDirectory()
+    cal = CameraCalibrator("settle_test", store_path=Path(td.name) / "calib.json")
+    stream = _FreshStream(dark)
+    spine = LiveSpine(
+        42,
+        "settle test",
+        cfg=SpineConfig(target_fps=60, enable_gpu_grounding=False),
+        stream=stream,
+        motor=MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=True),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=lambda _t, _i: ('{"done":true,"summary":"ok"}', 0.0, "fake"),
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+        calibrator=cal,
+    )
+    try:
+        spine._probed_3d = True
+        spine.state.control_mode = ControlMode.CAMERA_3D
+        spine._mode_ready.set()
+        spine.state.telemetry = ReflexTelemetry(
+            control_mode=ControlMode.CAMERA_3D, diff_frac=0.2, flow_mag=0.9
+        )
+        now = time.monotonic()
+        spine._settle_until = now + 0.12
+        spine._settle_max_until = now + 0.8
+        res: list[tuple[FramePacket, int] | None] = []
+        planner = threading.Thread(target=lambda: res.append(spine._planning_frame()), daemon=True)
+        planner.start()
+        time.sleep(0.06)
+        assert not res, "planning frame returned while settle telemetry still moving"
+        spine.state.telemetry = ReflexTelemetry(
+            control_mode=ControlMode.CAMERA_3D, diff_frac=0.0, flow_mag=0.0
+        )
+        planner.join(timeout=2.0)
+        assert not planner.is_alive() and res and res[0] is not None, res
+        assert res[0][1] == spine.state.world_epoch
+    finally:
+        spine._stop.set()
+
+    # Sudden change during settle must not bump the world epoch, then must after settle.
+    loop_stream = _FreshStream(dark)
+    loop_spine = LiveSpine(
+        42,
+        "settle epoch test",
+        cfg=SpineConfig(target_fps=60, enable_gpu_grounding=False),
+        stream=loop_stream,
+        motor=MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=True),
+        grounder=LocalGrounder(enabled=False),
+        brain_call=lambda _t, _i: ('{"done":true,"summary":"ok"}', 0.0, "fake"),
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+        calibrator=cal,
+    )
+    errors: list[BaseException] = []
+
+    def _run_loop0() -> None:
+        try:
+            loop_spine._loop0()
+        except (AssertionError, RuntimeError, ValueError, TypeError, OSError) as exc:  # pragma: no cover - surfaced in assertion below
+            errors.append(exc)
+
+    try:
+        loop_spine._probed_3d = True
+        loop_spine.state.control_mode = ControlMode.CAMERA_3D
+        start = time.monotonic()
+        loop_spine._settle_max_until = start + 0.6
+        t0 = threading.Thread(target=_run_loop0, daemon=True)
+        t0.start()
+        time.sleep(0.08)
+        loop_stream.set_frame(bright)
+        time.sleep(0.12)
+        assert not errors, errors
+        assert loop_spine.state.last_interrupt is not None
+        assert loop_spine.state.last_interrupt.reason == "SUDDEN_CHANGE"
+        assert loop_spine.state.world_epoch == 1, loop_spine.state.world_epoch
+
+        sleep_more = start + 0.66 - time.monotonic()
+        if sleep_more > 0:
+            time.sleep(sleep_more)
+        loop_spine._settle_max_until = 0.0
+        loop_stream.set_frame(dark)
+        time.sleep(0.12)
+        assert not errors, errors
+        assert loop_spine.state.world_epoch == 2, loop_spine.state.world_epoch
+    finally:
+        loop_spine._stop.set()
+        t0.join(timeout=1.0)
+
+    # Full flow: visible progress ledger appears on the next brain call.
+    motor = MotorArbiter(42, backend=_FakeIO(), query=_FakeQuery(fg=42), dry_run=False)
+    prompts: list[str] = []
+
+    def grab() -> FramePacket:
+        img = np.full((180, 320, 3), 40, dtype=np.uint8)
+        if motor.held_state()[1]:
+            img[66:114, 136:184] = 220
+            img[145:175, :] = 150
+        return FramePacket(1, time.monotonic(), img, (0, 0, 320, 180), "synthetic")
+
+    def brain(prompt: str, _image: str) -> tuple[str, float, str]:
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return json.dumps({
+                "thought": "hold left",
+                "behavior": "interact_hold",
+                "hold_button": "left",
+                "timeout_s": 0.8,
+            }), 0.0, "fake"
+        return json.dumps({"thought": "done", "done": True, "summary": "ok"}), 0.0, "fake"
+
+    progress_spine = LiveSpine(
+        42,
+        "progress test",
+        cfg=SpineConfig(target_fps=60, brain_heartbeat_s=5.0, max_duration_s=4.0, enable_gpu_grounding=False),
+        stream=WindowStream(42, target_fps=60, synthetic_grab=grab),
+        motor=motor,
+        grounder=LocalGrounder(enabled=False),
+        brain_call=brain,
+        mode_detector=lambda _r: ControlMode.CAMERA_3D,
+    )
+    rep = progress_spine.run_until_done()
+    assert rep.done and len(prompts) == 2, (rep, len(prompts))
+    assert "İLERLEME:" in prompts[1] and "etkili_etkilesim=1" in prompts[1], prompts[1]
+    td.cleanup()
 
 
 def main() -> None:
     tests = [
         test_approach_guard_and_hold_overlap,
+        test_reject_reasons_measurable_and_stop_hint,
+        test_moving_background_and_bobbing_item_not_false_stale,
+        test_post_motion_settle_and_visible_progress_ledger,
         test_epoch_preemption_rejects_stale_policy,
         test_motor_arbiter_focus_esc_and_subpixel_accumulator,
         test_template_tracker_motion_and_pid_aim,

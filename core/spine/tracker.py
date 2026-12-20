@@ -40,15 +40,21 @@ class ApproachGuard:
 
     def __init__(self, bgr: np.ndarray):
         self.prev = self._gray(bgr)
-        mask = np.zeros_like(self.prev)
-        mask[64:116, 132:188] = 255
-        mask[82:99, 152:169] = 0  # fixed reticle
-        self.points = cv2.goodFeaturesToTrack(self.prev, 32, 0.03, 5, mask=mask)
+        self._mask = np.zeros_like(self.prev)
+        self._mask[54:126, 120:200] = 255
+        self._mask[82:99, 152:169] = 0  # fixed reticle
+        self.points = self._detect(self.prev)
         self.origin = self.points
+        self._cum_dx = 0.0
+        self._cum_dy = 0.0
+        self._miss_streak = 0
 
     @staticmethod
     def _gray(bgr: np.ndarray) -> np.ndarray:
         return cv2.cvtColor(cv2.resize(bgr, (_WORK_W, _WORK_H)), cv2.COLOR_BGR2GRAY)
+
+    def _detect(self, gray: np.ndarray) -> np.ndarray | None:
+        return cv2.goodFeaturesToTrack(gray, 32, 0.03, 5, mask=self._mask)
 
     def retained(self, bgr: np.ndarray) -> bool:
         if self.points is None or len(self.points) < 4:
@@ -56,14 +62,38 @@ class ApproachGuard:
         gray = self._gray(bgr)
         opts = dict(winSize=(13, 13), maxLevel=2)
         dst, ok, err = cv2.calcOpticalFlowPyrLK(self.prev, gray, self.points, None, **opts)
-        back, valid, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, dst, None, **opts)
-        keep = ((ok & valid).astype(bool) & (err < 28)
-                & (np.linalg.norm(back - self.points, axis=2) < 1.5)).ravel()
-        if keep.sum() < max(4, len(keep) * 0.5):
+        if dst is None:
+            keep = np.zeros((len(self.points),), dtype=bool)
+        else:
+            back, valid, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, dst, None, **opts)
+            if back is None or ok is None or valid is None or err is None:
+                keep = np.zeros((len(self.points),), dtype=bool)
+            else:
+                keep = ((ok & valid).astype(bool) & (err < 28)
+                        & (np.linalg.norm(back - self.points, axis=2) < 1.5)).ravel()
+        kept = int(keep.sum())
+        if kept < 4 or kept < len(keep) * 0.35:
+            self._miss_streak += 1
+            if kept < 2 or self._miss_streak >= 2:
+                return False
+            self.prev = gray
+            return True
+        step = dst[keep] - self.points[keep]
+        dx, dy = np.median(step, axis=0)[0]
+        self._cum_dx += float(dx)
+        self._cum_dy += float(dy)
+        self._miss_streak = 0
+        self.prev = gray
+        self.points = dst[keep]
+        self.origin = self.points.copy()
+        if abs(self._cum_dx) >= 28.0 or abs(self._cum_dy) >= 28.0:
             return False
-        self.prev, self.points, self.origin = gray, dst[keep], self.origin[keep]
-        dx, dy = np.median(self.points - self.origin, axis=0)[0]
-        return bool(abs(dx) < 24 and abs(dy) < 24)
+        if len(self.points) < 10:
+            fresh = self._detect(gray)
+            if fresh is not None and len(fresh) >= 4:
+                self.points = fresh
+                self.origin = fresh.copy()
+        return True
 
 
 class TemplateTracker:

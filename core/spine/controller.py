@@ -108,7 +108,8 @@ track_approach: görünür hedef merkezine aim_at_norm, move_keys ["w"], timeout
 aim_at: aim_at_norm ile dön. explore_scan: görünmeyen hedef için turn_yaw_deg (+sağ) veya turn_pitch_deg (+yukarı).
 interact_hold: hold_button left/right, timeout_s, gerekiyorsa aim_at_norm. Yalnız yakın ve açık yolda move_keys ["w"] eklenebilir.
 action_chunk: action_chunk dizisi, ör. [{"key":"e"}]. Menüde cursor modunu bekle. Belirsizlikte veya beklerken idle.
-Sonuç etkisizse strateji değiştir. Gerektiğinde memory içinde yalnız değişen subgoals, spatial veya lesson kısa notunu ver. Başarıyı tahmin etme."""
+Sonuç etkisizse strateji değiştir. Gerektiğinde memory içinde yalnız değişen subgoals, spatial veya lesson kısa notunu ver. Başarıyı tahmin etme.
+Her etkili etkileşimden sonra ekrandaki durum/sayaç değişimini kontrol et; hedef kanıtlandıysa hemen {\"done\":true,\"summary\":\"...\"} dön, gereksiz devam etme."""
 
 
 @dataclass
@@ -127,7 +128,7 @@ class SpineConfig:
     dry_run: bool = False
     allow_esc_in_game: bool = False
     som_long_edge: int = 960
-    jpeg_quality: int = 76
+    jpeg_quality: int = 84
 
 
 @dataclass
@@ -149,6 +150,7 @@ class SpineReport:
     events_sent: int
     capture_backend: str
     history: list[dict[str, Any]] = field(default_factory=list)
+    loop2_reject_reasons: dict[str, int] = field(default_factory=dict)
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -566,6 +568,7 @@ class LiveSpine:
         self._first_text_ms = -1.0
         self._frame_ms: list[float] = []
         self._settle_until = 0.0
+        self._settle_max_until = 0.0
         self._stop_reason = ""
         self._done = False
         self._summary = ""
@@ -576,6 +579,7 @@ class LiveSpine:
         self._loop1_ms: list[float] = []
         self._loop2_calls = 0
         self._loop2_stale = 0
+        self._loop2_reject_reasons: dict[str, int] = {}
         self._loop2_ms: list[float] = []
         self._cost_usd = 0.0
         self._actual_model = self.cfg.model or "default"
@@ -601,6 +605,9 @@ class LiveSpine:
         self._policy_track: dict[str, Any] | None = None
         self._last_action_outcome: str = ""
         self._ineffective_streak: int = 0
+        self._baseline_strip_gray: np.ndarray | None = None
+        self._last_strip_diff: float = 0.0
+        self._effective_interactions: int = 0
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -626,6 +633,9 @@ class LiveSpine:
         self.state.goal_text = str(new_goal or "").strip()
         self.motor.release_all()
         self.state.active_policy = None
+        self._baseline_strip_gray = None
+        self._last_strip_diff = 0.0
+        self._effective_interactions = 0
         self.state.emit_interrupt("GOAL_UPDATED", {"goal": self.state.goal_text}, bump_epoch=True)
 
     def stop(self, reason: str = "stopped") -> None:
@@ -679,6 +689,7 @@ class LiveSpine:
             events_sent=self.motor.events_sent,
             capture_backend=self.stream.backend,
             history=list(self._history),
+            loop2_reject_reasons=dict(self._loop2_reject_reasons),
         )
 
     def _sync_compass(self) -> None:
@@ -846,6 +857,10 @@ class LiveSpine:
         max_diff = float(tr["max_diff"])
         beh = tr["behavior"]
 
+        if ((beh == ServoBehavior.INTERACT_HOLD.value and center_diff >= 0.15)
+                or (beh == ServoBehavior.CLICK_ANCHOR.value and total_diff >= 0.10)):
+            self._effective_interactions += 1
+
         if beh == ServoBehavior.INTERACT_HOLD.value and elapsed_s >= 1.0 and center_diff < 0.04 and max_diff < 0.08:
             self._ineffective_streak += 1
             self._last_action_outcome = (
@@ -914,8 +929,10 @@ class LiveSpine:
             # 1. Dual-mode mouse detection (CURSOR vs CAMERA_3D)
             mode = self._mode_detector(pkt.rect)
             if mode != self.state.control_mode:
-                self._settle_until = time.monotonic() + 0.08
+                now = time.monotonic()
+                self._settle_until = now + 0.08
                 self.state.control_mode = mode
+                self._settle_max_until = now + (0.45 if mode == ControlMode.CAMERA_3D else 0.25)
                 self.motor.release_all()
                 with self._tracker_lock:
                     self._tracker.clear()
@@ -923,6 +940,8 @@ class LiveSpine:
                 self.state.active_policy = None
                 self.state.active_anchor = None
                 self._policy_track = None
+                self._baseline_strip_gray = None
+                self._last_strip_diff = 0.0
                 self.state.emit_interrupt("MODE_FLIP", {"mode": mode.value}, bump_epoch=True)
 
             if mode == ControlMode.CAMERA_3D and not self._probed_3d:
@@ -939,7 +958,7 @@ class LiveSpine:
             motion = self._motion.update(pkt.bgr) if is_new_frame else None
             if motion is not None and motion.sudden_change:
                 self.state.emit_interrupt("SUDDEN_CHANGE", {"diff": round(motion.diff_frac, 3), "red": round(motion.red_edge_frac, 3)},
-                                          bump_epoch=self.state.active_policy is None)
+                                          bump_epoch=(self.state.active_policy is None and time.monotonic() >= self._settle_max_until))
 
             # 3. Execute active PolicySpec continuously
             pol = self.state.active_policy
@@ -967,7 +986,9 @@ class LiveSpine:
                 elif pol_elapsed >= pol.timeout_s:
                     self._finalize_policy_outcome(pol, pkt.bgr, pol_elapsed)
                     self.motor.release_all()
-                    self._settle_until = time.monotonic() + 0.08
+                    now = time.monotonic()
+                    self._settle_until = now + (0.20 if pol.behavior == ServoBehavior.CLICK_ANCHOR else 0.08)
+                    self._settle_max_until = now + (0.45 if self.state.control_mode == ControlMode.CAMERA_3D else 0.25)
                     self.state.active_policy = None
                     self.state.active_anchor = None
                     pol_status = "done"
@@ -979,7 +1000,9 @@ class LiveSpine:
                             end_pkt = self.stream.latest() or pkt
                             self._finalize_policy_outcome(pol, end_pkt.bgr, pol_elapsed)
                         self.motor.release_all()
-                        self._settle_until = time.monotonic() + (0.20 if pol.behavior == ServoBehavior.CLICK_ANCHOR else 0.08)
+                        now = time.monotonic()
+                        self._settle_until = now + (0.20 if pol.behavior == ServoBehavior.CLICK_ANCHOR else 0.08)
+                        self._settle_max_until = now + (0.45 if self.state.control_mode == ControlMode.CAMERA_3D else 0.25)
                         self.state.active_policy = None
                         self.state.active_anchor = None
                         if pol_status == "done" and pol.done_after and not tr_lost and not self._stop.is_set():
@@ -1418,58 +1441,101 @@ class LiveSpine:
                 self._stop.wait(rem)
 
     # ------------------------------------------------------------------ Loop 2 (Event-driven Cloud Brain)
-    def _planning_frame(self) -> tuple[FramePacket, int, PolicySpec | None] | None:
-        # Never plan across a click, turn, walk or calibration. Only the stationary
-        # tail of an existing hold may overlap. No new motor authority is granted.
+    def _planning_frame(self) -> tuple[FramePacket, int] | None:
+        # Never plan while a policy is active, during probing, or while the
+        # post-motion window still shows visible motion. No new motor authority.
         while not self._stop.is_set():
             epoch = self.state.world_epoch
             active = self.state.active_policy
-            now = time.monotonic()
             if active is not None:
-                start = self._motion_start
-                elapsed = now - (start[1] if start and start[0] == active.policy_id else active.created_ts)
-                if not (self.state.control_mode == ControlMode.CAMERA_3D
-                        and active.behavior == ServoBehavior.INTERACT_HOLD
-                        and active.world_epoch == epoch and not active.done_after
-                        and (not active.move_keys or self._approach_finished)
-                        and elapsed > 1.2 and 0.25 < active.timeout_s - elapsed <= 1.25
-                        and self.state.telemetry.held_buttons and not self.state.telemetry.held_keys):
+                self._stop.wait(0.015)
+                continue
+            pkt = self.stream.latest()
+            now = time.monotonic()
+            if pkt is not None and now < self._settle_max_until:
+                telemetry = self.state.telemetry
+                if telemetry.diff_frac >= 0.06 or telemetry.flow_mag >= 0.8:
                     self._stop.wait(0.015)
                     continue
-            pkt = self.stream.latest()
             if (self._mode_ready.is_set() and pkt is not None and not self._probing
                     and pkt.ts >= max(self._settle_until, self._brain_hold_until)
                     and now - pkt.ts < 0.35 and self.motor.is_focused()
                     and epoch == self.state.world_epoch and self.state.active_policy is active
                     and self.state.telemetry.control_mode == self.state.control_mode):
-                return pkt, epoch, active
+                return pkt, epoch
             self._stop.wait(0.015)
         return None
 
-    def _still_current(self, pkt: FramePacket, epoch: int, pol: PolicySpec | None, overlap: bool) -> bool:
+    def _record_reject(self, reason: str, *, count_stale: bool = True) -> None:
+        self._loop2_reject_reasons[reason] = self._loop2_reject_reasons.get(reason, 0) + 1
+        if count_stale:
+            self._loop2_stale += 1
+
+    def _check_current(self, pkt: FramePacket, epoch: int, pol: PolicySpec | None, *,
+                       done: bool = False) -> tuple[bool, str, dict[str, float]]:
         fresh = self.stream.latest()
-        if (self._stop.is_set() or self.state.world_epoch != epoch or not self.motor.is_focused()
-                or fresh is None or fresh.rect != pkt.rect or fresh.bgr.shape != pkt.bgr.shape
-                or time.monotonic() - fresh.ts > 0.35 or fresh.ts < self._settle_until
-                or self._mode_detector(fresh.rect) != self.state.control_mode):
-            return False
+        now = time.monotonic()
+        if self._stop.is_set():
+            return False, "stopped", {}
+        if self.state.world_epoch != epoch:
+            return False, "epoch_changed", {}
+        if not self.motor.is_focused():
+            return False, "focus_lost", {}
+        if fresh is None:
+            return False, "no_frame", {}
+        if fresh.rect != pkt.rect:
+            return False, "rect_changed", {}
+        if fresh.bgr.shape != pkt.bgr.shape:
+            return False, "shape_changed", {}
+        if now - fresh.ts > 0.35:
+            return False, "frame_stale", {}
+        if fresh.ts < self._settle_until:
+            return False, "settling", {}
+        if self._mode_detector(fresh.rect) != self.state.control_mode:
+            return False, "mode_changed", {}
         if self.state.control_mode != ControlMode.CAMERA_3D:
-            return True
-        before = cv2.resize(pkt.bgr, (128, 72), interpolation=cv2.INTER_AREA)
-        after = cv2.resize(fresh.bgr, (128, 72), interpolation=cv2.INTER_AREA)
+            return True, "ok", {}
+
+        before = cv2.GaussianBlur(
+            cv2.resize(pkt.bgr, (128, 72), interpolation=cv2.INTER_AREA), (5, 5), 0)
+        after = cv2.GaussianBlur(
+            cv2.resize(fresh.bgr, (128, 72), interpolation=cv2.INTER_AREA), (5, 5), 0)
         diff = cv2.absdiff(before, after).max(axis=2)
-        if float((diff > 25).mean()) > (0.08 if overlap else 0.22):
-            return False
-        x, y = pol.aim_at_norm if pol and pol.aim_at_norm else (0.5, 0.5)
-        if pol and not pol.aim_at_norm and pol.target_bbox_norm:
-            a, b, c, d = pol.target_bbox_norm
-            x, y = (a+c)/2, (b+d)/2
-        for cx, cy in ((0.5, 0.5), (x, y)):
-            i, j = int(128*cx), int(72*cy)
-            roi = diff[max(0,j-4):j+5, max(0,i-4):i+5]
-            if float((roi > 25).mean()) > (0.12 if overlap else 0.30):
-                return False
-        return True
+        gdiff = float((diff > 25).mean())
+
+        def roi_diff(cx: float, cy: float) -> float:
+            i, j = int(round(128 * cx)), int(round(72 * cy))
+            x0, x1 = max(0, i - 8), min(128, i + 9)
+            y0, y1 = max(0, j - 6), min(72, j + 7)
+            roi = diff[y0:y1, x0:x1]
+            return float((roi > 25).mean()) if roi.size else 0.0
+
+        cdiff = roi_diff(0.5, 0.5)
+        tx, ty = 0.5, 0.5
+        if pol is not None:
+            if pol.aim_at_norm is not None:
+                tx, ty = pol.aim_at_norm
+            elif pol.target_bbox_norm is not None:
+                a, b, c, d = pol.target_bbox_norm
+                tx, ty = (a + c) / 2.0, (b + d) / 2.0
+        tdiff = roi_diff(tx, ty)
+        metrics = {"gdiff": gdiff, "cdiff": cdiff, "tdiff": tdiff}
+        if gdiff > 0.45:
+            return False, "global_diff", metrics
+        if gdiff > 0.24 and max(cdiff, tdiff) > 0.25:
+            return False, "global_diff", metrics
+        if (not done and pol is not None
+                and pol.behavior in (ServoBehavior.AIM_AT, ServoBehavior.TRACK_AND_APPROACH,
+                                     ServoBehavior.INTERACT_HOLD)):
+            if cdiff > 0.45:
+                return False, "center_roi_diff", metrics
+            if (pol.aim_at_norm is not None or pol.target_bbox_norm is not None) and tdiff > 0.45:
+                return False, "target_roi_diff", metrics
+        return True, "ok", metrics
+
+    def _still_current(self, pkt: FramePacket, epoch: int, pol: PolicySpec | None,
+                       overlap: bool = False) -> bool:
+        return self._check_current(pkt, epoch, pol, done=False)[0]
 
     def _loop2(self) -> None:
         while not self._stop.is_set():
@@ -1487,7 +1553,17 @@ class LiveSpine:
                 self.stop(f"budget_cap_${self._cost_usd:.4f}")
                 break
 
-            pkt, req_epoch, pending = snapshot
+            pkt, req_epoch = snapshot
+            strip = self._small_gray(pkt.bgr)[60:, :]
+            if self._baseline_strip_gray is None:
+                self._baseline_strip_gray = strip
+                self._last_strip_diff = 0.0
+            elif strip.shape == self._baseline_strip_gray.shape:
+                self._last_strip_diff = float(
+                    (cv2.absdiff(strip, self._baseline_strip_gray) > 18).mean())
+            else:
+                self._baseline_strip_gray = strip
+                self._last_strip_diff = 0.0
             self.state.wake_brain.clear()
             prep = time.monotonic()
             encoding_start = time.perf_counter()
@@ -1530,8 +1606,11 @@ class LiveSpine:
                              f"{self._pitch_dir_label(tel.est_pitch_deg)}\nÇALIŞMA BELLEĞİ: {mem_line}\n"
                              f"SON OLAY: {intr.reason if intr else 'start'}\nSON EYLEM SONUCU: {outcome_line}\n"
                              f"SON ADIMLAR:\n{recent_hist}")
-            if pending:
-                user_text += "\nDüğme halen basılı. Görüntü aynı kalırsa bırakıldıktan sonraki tek adımı seç. Başarı ilan etme."
+            if self._effective_interactions > 0 or self._last_strip_diff >= 0.04:
+                user_text += (
+                    f"\nİLERLEME: etkili_etkilesim={self._effective_interactions} | "
+                    f"alt_serit_fark={self._last_strip_diff:.3f}"
+                )
             self._first_text_ms = -1
             t0 = time.monotonic()
             request_start = time.perf_counter()
@@ -1548,7 +1627,7 @@ class LiveSpine:
             ms = (time.perf_counter() - request_start) * 1000.0
             _log.info(f"request={self._loop2_calls} t_ms={(t0-self._t_start)*1000:.1f} age_ms={(prep-pkt.ts)*1000:.1f} "
                       f"prep_ms={(request_start-encoding_start)*1000:.1f} first_ms={self._first_text_ms:.1f} full_ms={ms:.1f} "
-                      f"overlap={pending is not None} usd={call_usd:.6f}")
+                      f"overlap=False usd={call_usd:.6f}")
             self._loop2_ms.append(ms)
             self._cost_usd += call_usd
             if used_model:
@@ -1560,13 +1639,16 @@ class LiveSpine:
             pol, done, summary, thought = parse_policy_json(
                 raw_text, policy_id=pid, world_epoch=req_epoch, goal_text=self.state.goal_text
             )
-            if pending and not self._wait_for_release(pending):
-                break
-            needs_fresh_decision = done or (pol is not None and (
-                pol.done_after or pol.behavior in (ServoBehavior.ACTION_CHUNK, ServoBehavior.CLICK_ANCHOR)))
-            if (pending and needs_fresh_decision) or not self._still_current(pkt, req_epoch, pol, pending is not None):
-                self._loop2_stale += 1
-                _log.info(f"stale request={self._loop2_calls}")
+            if pol is None and not done:
+                self._record_reject("parse_err", count_stale=False)
+            ok, reason, metrics = self._check_current(pkt, req_epoch, pol, done=done)
+            if not ok:
+                self._record_reject(reason, count_stale=True)
+                _log.info(
+                    f"stale request={self._loop2_calls} reason={reason} "
+                    f"gdiff={metrics.get('gdiff', 0.0):.3f} cdiff={metrics.get('cdiff', 0.0):.3f} "
+                    f"tdiff={metrics.get('tdiff', 0.0):.3f}"
+                )
                 self.state.wake_brain.set()
                 continue
             if pol or done:
@@ -1598,17 +1680,9 @@ class LiveSpine:
                 break
             if pol is not None:
                 if not self.state.install_policy(pol, require_epoch=req_epoch):
-                    self._loop2_stale += 1
+                    self._record_reject("install_epoch_mismatch", count_stale=True)
+                    _log.info(f"stale request={self._loop2_calls} reason=install_epoch_mismatch")
                 self.state.wake_brain.set()
-
-    def _wait_for_release(self, pending: PolicySpec) -> bool:
-        while not self._stop.is_set():
-            if self.state.active_policy is not pending:
-                fresh = self.stream.latest()
-                if fresh is not None and fresh.ts >= self._settle_until:
-                    return True
-            self._stop.wait(0.015)
-        return False
 
     def _invoke_brain(self, user_text: str, b64_jpeg: str) -> tuple[str, float, str]:
         if self._brain_call is not None:

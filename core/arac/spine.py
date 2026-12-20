@@ -173,13 +173,20 @@ def _run_live(args: dict, b) -> str:
                 _ACTIVE["spine"] = None
             _ACTIVE["last"] = rep
 
+    reasons = getattr(rep, "loop2_reject_reasons", None) or {}
+    ret_txt = (", ret=" + ",".join(f"{k}:{v}" for k, v in sorted(reasons.items()))) if reasons else ""
+    stop_hint = ""
+    if rep.stop_reason in ("esc_pressed", "user_stop", "cancelled", "focus_lost"):
+        stop_hint = (
+            " (Kullanıcı/odak durdurdu; yeni live_control başlatma, mevcut durumu kullanıcıya kısaca bildir.)"
+        )
     return (
         f"Canlı kontrol ({label}) bitti: durum={rep.stop_reason}, tamamlandı={rep.done}. "
         f"Özet: {rep.summary or '(yok)'}. "
         f"{rep.elapsed_s:.2f} sn, Loop0={rep.loop0_frames} kare ({rep.loop0_fps:.1f} FPS, {rep.capture_backend}), "
         f"Loop1={rep.loop1_runs} GPU tarama (medyan {rep.loop1_median_ms:.1f} ms), "
         f"Loop2={rep.loop2_calls} karar (medyan {rep.loop2_median_ms:.0f} ms, bayat atılan {rep.loop2_stale_dropped}), "
-        f"girdi={rep.events_sent}, maliyet≈${rep.cost_usd:.5f} ({rep.model})."
+        f"girdi={rep.events_sent}, maliyet≈${rep.cost_usd:.5f} ({rep.model}){ret_txt}.{stop_hint}"
     )
 
 
