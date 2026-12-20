@@ -63,6 +63,14 @@ class _Win32Query:
         self.u.GetClipCursor.restype = wintypes.BOOL
         self.u.GetAsyncKeyState.argtypes = [ctypes.c_int]
         self.u.GetAsyncKeyState.restype = ctypes.c_short
+        self.u.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        self.u.GetCursorPos.restype = wintypes.BOOL
+
+    def cursor_pos(self) -> tuple[int, int] | None:
+        pt = wintypes.POINT()
+        if self.u.GetCursorPos(ctypes.byref(pt)):
+            return (int(pt.x), int(pt.y))
+        return None
 
     def foreground(self) -> int:
         return int(self.u.GetForegroundWindow() or 0)
@@ -140,6 +148,13 @@ def detect_control_mode(target_rect: tuple[int, int, int, int] | None = None) ->
     if q is None:
         return ControlMode.CURSOR
     return q.detect_control_mode(target_rect)
+
+
+def get_cursor_pos() -> tuple[int, int] | None:
+    q = _query()
+    if q is None:
+        return None
+    return q.cursor_pos()
 
 
 class MotorArbiter:
@@ -323,38 +338,92 @@ class MotorArbiter:
         with self._lock:
             return int(self.total_rel_dx), int(self.total_rel_dy)
 
+    def move_desktop(self, x: int, y: int) -> bool:
+        """Move desktop cursor to physical coordinates `(x, y)` in CURSOR mode."""
+        reason = self.check_safety()
+        if reason:
+            return False
+        with self._lock:
+            if not self.dry_run:
+                self._note_own_input()
+                io = self._io()
+                if hasattr(io, "move_abs"):
+                    io.move_abs(int(x), int(y))
+                elif _WIN32 and self._backend is None:
+                    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+            self.events_sent += 1
+        return True
+
     def click_desktop(
         self,
         x: int,
         y: int,
         *,
         button: str = "left",
+        mods: tuple[str, ...] = (),
         double: bool = False,
-        focus_settle_s: float = 0.13,
+        focus_settle_s: float = 0.08,
     ) -> bool:
-        """Click at physical desktop coordinates (CURSOR mode only) with optional focus-settle sleep."""
+        """Click at physical desktop coordinates (CURSOR mode only).
+
+        Uses explicit settle sequence (`move_abs` -> 25 ms settle -> `mods down` -> `button down` ->
+        35 ms hold -> `button up` -> `mods up`) to prevent OpenGL/GLFW ghost clicks.
+        """
         reason = self.check_safety()
         if reason:
             return False
         btn = str(button or "left").lower()
         if btn not in ("left", "right", "middle"):
             btn = "left"
+        from tools.input_hands import resolve_key
+
+        mod_keys = []
+        for raw_m in mods or ():
+            m = str(raw_m or "").strip().lower()
+            if m in ("shift", "ctrl", "alt"):
+                k = resolve_key(m)
+                if k is not None and all(ek.name != k.name for ek in mod_keys):
+                    mod_keys.append(k)
+
         with self._lock:
             if not self.dry_run:
                 self._note_own_input()
                 io = self._io()
-                io.click_at_down(int(x), int(y), btn)
+                if hasattr(io, "move_abs"):
+                    io.move_abs(int(x), int(y))
+                elif _WIN32 and self._backend is None:
+                    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+                time.sleep(0.025)
+                pressed_mods = []
                 try:
-                    time.sleep(0.03)
+                    for mk in mod_keys:
+                        io.key(mk.vk, True, mk.ext)
+                        self._held_keys[mk.name] = mk
+                        pressed_mods.append(mk)
+                    clicks = 2 if double else 1
+                    for ci in range(clicks):
+                        if ci > 0:
+                            time.sleep(0.06)
+                        if hasattr(io, "button"):
+                            io.button(btn, True)
+                        else:
+                            io.click_at_down(int(x), int(y), btn)
+                        self._held_buttons.add(btn)
+                        try:
+                            time.sleep(0.035)
+                        finally:
+                            if hasattr(io, "button"):
+                                io.button(btn, False)
+                            else:
+                                io.click_at_up(int(x), int(y), btn)
+                            self._held_buttons.discard(btn)
                 finally:
-                    io.click_at_up(int(x), int(y), btn)
-                if double:
-                    time.sleep(0.06)
-                    io.click_at_down(int(x), int(y), btn)
-                    try:
-                        time.sleep(0.03)
-                    finally:
-                        io.click_at_up(int(x), int(y), btn)
+                    for mk in reversed(pressed_mods):
+                        try:
+                            io.key(mk.vk, False, mk.ext)
+                        except (OSError, RuntimeError, AttributeError):
+                            _swallowed()
+                        self._held_keys.pop(mk.name, None)
             self.events_sent += 1
         if not self.dry_run and focus_settle_s > 0:
             end_t = time.monotonic() + min(0.5, float(focus_settle_s))

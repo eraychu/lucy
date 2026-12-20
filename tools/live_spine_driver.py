@@ -98,20 +98,15 @@ def main() -> None:
 
     model_spec = MODELS.get(args.model.lower(), args.model)
     cfg = SpineConfig(
-        target_fps=60,
-        ground_hz=3.5,
-        brain_heartbeat_s=2.8,
         max_duration_s=args.seconds,
         max_usd=args.max_usd,
-        max_brain_calls=args.max_calls,
+        max_steps=args.max_calls,
         model=model_spec,
         purpose="spine",
-        enable_gpu_grounding=True,
-        enable_ocr_in_cursor=args.ocr,
         include_popups=args.include_popups,
         dry_run=args.dry_run or (not args.run),
     )
-    print(f"Starting LiveSpine: model={model_spec} dry_run={cfg.dry_run} seconds={cfg.max_duration_s} max_usd=${cfg.max_usd:.2f}", flush=True)
+    print(f"Starting LiveSpine v3: model={model_spec} dry_run={cfg.dry_run} seconds={cfg.max_duration_s} max_usd=${cfg.max_usd:.2f}", flush=True)
     print("Safety: Esc / Pause / Alt-Tab stops immediately and releases all keys.", flush=True)
     spine = LiveSpine(hwnd, args.goal, cfg=cfg)
     rep = spine.run_until_done()
@@ -123,17 +118,16 @@ def main() -> None:
         "done": rep.done,
         "summary": rep.summary,
         "elapsed_s": rep.elapsed_s,
-        "loop0_frames": rep.loop0_frames,
-        "loop0_fps": rep.loop0_fps,
-        "loop1_runs": rep.loop1_runs,
-        "loop1_median_ms": rep.loop1_median_ms,
-        "loop2_calls": rep.loop2_calls,
-        "loop2_stale_dropped": rep.loop2_stale_dropped,
-        "loop2_median_ms": rep.loop2_median_ms,
+        "steps": rep.steps,
+        "brain_calls": rep.brain_calls,
+        "median_brain_ms": rep.median_brain_ms,
+        "parse_errors": rep.parse_errors,
+        "calib_px_x": rep.calib_px_x,
+        "calib_px_y": rep.calib_px_y,
+        "calib_samples": rep.calib_samples,
         "cost_usd": rep.cost_usd,
         "events_sent": rep.events_sent,
         "capture_backend": rep.capture_backend,
-        "history": rep.history,
     }
     print(json.dumps(out, ensure_ascii=False, indent=2), flush=True)
 

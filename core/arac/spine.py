@@ -1,11 +1,9 @@
 """Unified real-time computer & game control tool (`live_control`).
 
-Connects Lucy's main brain directly to `core/spine`:
-- `inspect`: one-shot per-window WGC capture + RX 6650 XT DirectML GPU Set-of-Mark grounding (icons + OCR + objects)
-  and attaches the annotated picture directly into `core.turn.eyes` when active.
-- `run`: launches the 3-loop asynchronous `LiveSpine` (30-60 Hz local tracker/servo + DirectML GPU grounding +
-  event-driven strategic brain) on any Windows window (desktop app, browser, or 2D/3D game) with instant Esc/focus-loss
-  safety and guaranteed key release.
+Connects Lucy's main brain directly to `core/spine` (v3):
+- `inspect`: one-shot per-window WGC capture + optional local GPU Set-of-Mark grounding (desktop inspection only).
+- `run`: launches the synchronous v3 `LiveSpine` (`Observe -> Reason -> Act -> Verify`, 0 MB 3D VRAM)
+  on any Windows window (desktop app, browser, or 2D/3D game) with <=20 ms Esc/focus-loss safety and guaranteed key release.
 - `status` / `stop`: inspect or immediately stop an active live spine.
 """
 from __future__ import annotations
@@ -185,14 +183,13 @@ def _run_live(args: dict, b) -> str:
             return f"YAPILMADI — pencere öne getirilemedi ({label}): {detail}"
         time.sleep(0.08)
 
-    seconds = max(3.0, min(120.0, float(args.get("seconds") or 20.0)))
+    seconds = max(3.0, min(120.0, float(args.get("seconds") or 45.0)))
     max_usd = max(0.01, min(1.5, float(args.get("max_usd") or 0.25)))
     model = str(args.get("model") or "").strip()
     mission_id = str(args.get("mission_id") or "").strip()
     win_key = normalize_window_key(label)
     saved_ctx = None if bool(args.get("reset_memory", False)) else load_play_context(win_key)
     init_mem = saved_ctx.get("working_memory") if isinstance(saved_ctx, dict) else None
-    init_spatial = saved_ctx.get("spatial") if isinstance(saved_ctx, dict) else None
     init_compass: tuple[float, float] | None = None
     if isinstance(saved_ctx, dict):
         raw_c = saved_ctx.get("compass")
@@ -217,7 +214,6 @@ def _run_live(args: dict, b) -> str:
             goal,
             cfg=cfg,
             initial_memory=init_mem,
-            initial_spatial=init_spatial,
             initial_compass=init_compass,
             on_event=bridge.handle,
         )
@@ -298,8 +294,6 @@ def _run_live(args: dict, b) -> str:
                 _ACTIVE["spine"] = None
             _ACTIVE["last"] = rep
 
-    reasons = getattr(rep, "loop2_reject_reasons", None) or {}
-    ret_txt = (", ret=" + ",".join(f"{k}:{v}" for k, v in sorted(reasons.items()))) if reasons else ""
     stop_hint = ""
     if rep.stop_reason in ("esc_pressed", "user_stop", "cancelled", "focus_lost"):
         stop_hint = (
@@ -308,10 +302,10 @@ def _run_live(args: dict, b) -> str:
     return (
         f"Canlı kontrol ({label}) bitti: durum={rep.stop_reason}, tamamlandı={rep.done}. "
         f"Özet: {rep.summary or '(yok)'}. "
-        f"{rep.elapsed_s:.2f} sn, Loop0={rep.loop0_frames} kare ({rep.loop0_fps:.1f} FPS, {rep.capture_backend}), "
-        f"Loop1={rep.loop1_runs} GPU tarama (medyan {rep.loop1_median_ms:.1f} ms), "
-        f"Loop2={rep.loop2_calls} karar (medyan {rep.loop2_median_ms:.0f} ms, bayat atılan {rep.loop2_stale_dropped}), "
-        f"girdi={rep.events_sent}, maliyet≈${rep.cost_usd:.5f} ({rep.model}){ret_txt}.{stop_hint}"
+        f"{rep.elapsed_s:.2f} sn, {rep.steps} adım ({rep.capture_backend}), "
+        f"beyin={rep.brain_calls} çağrı (medyan {rep.median_brain_ms:.0f} ms, hata={rep.parse_errors}), "
+        f"girdi={rep.events_sent}, kalib={rep.calib_px_x:.0f}px(n={rep.calib_samples}), "
+        f"maliyet≈${rep.cost_usd:.5f} ({rep.model}).{stop_hint}"
     )
 
 
@@ -333,7 +327,7 @@ def _yurut(args: dict, b) -> str:
             last = _ACTIVE.get("last")
         if sp is not None:
             rep = sp.report()
-            return f"Canlı kontrol sürüyor: {rep.goal} ({rep.elapsed_s:.1f} sn, {rep.loop0_fps:.1f} FPS, ${rep.cost_usd:.4f})."
+            return f"Canlı kontrol sürüyor: {rep.goal} ({rep.elapsed_s:.1f} sn, {rep.steps} adım, ${rep.cost_usd:.4f})."
         if last is not None:
             return f"Son canlı kontrol: {last.stop_reason}, tamamlandı={last.done}, {last.elapsed_s:.1f} sn, ${last.cost_usd:.4f}."
         return "Canlı kontrol oturumu yok."
@@ -347,9 +341,9 @@ ARACLAR = (
         ad="live_control",
         tarif=(
             "Bütünleşik canlı görsel-motor omurgası (herhangi bir Windows penceresi, tarayıcı veya 2B/3B oyun): "
-            "inspect ile pencereyi WGC + yerel GPU (DirectML) üzerinden numaralı [1],[2]... çapalarla anında tarar; "
-            "run ile 30-60 Hz yerel görsel takip/refleks + GPU grounding + asenkron karar döngüsüyle hedefi gerçek "
-            "zamanlı yürütür (Esc veya odak kaybında anında durup tüm tuşları bırakır)."
+            "inspect ile masaüstü penceresini WGC + yerel GPU (DirectML) üzerinden numaralı [1],[2]... çapalarla tarar; "
+            "run ile senkron görsel kapalı-döngü (0 MB 3B VRAM, otomatik kamera kalibrasyonu, 5 evrensel eylem) "
+            "üzerinden hedefi gerçek zamanlı yürütür (Esc veya odak kaybında <=20 ms'de durup tüm tuşları bırakır)."
         ),
         sema={
             "type": "object",
@@ -357,7 +351,7 @@ ARACLAR = (
                 "action": {"type": "string", "enum": ["inspect", "run", "status", "stop"]},
                 "window": {"type": "string", "description": "Hedef pencere başlık parçası veya 0x tutamacı (boşsa öndeki)."},
                 "goal": {"type": "string", "description": "run için gerçekleştirilecek hedef (kendi sözlerinle)."},
-                "seconds": {"type": "number", "description": "run üst süresi (3-120 sn, varsayılan 20)."},
+                "seconds": {"type": "number", "description": "run üst süresi (3-120 sn, varsayılan 45)."},
                 "max_usd": {"type": "number", "description": "run harcama sınırı (USD, varsayılan 0.25)."},
                 "ocr": {"type": "boolean", "description": "inspect için yerel OCR metin tespiti (varsayılan true)."},
                 "include_popups": {"type": "boolean", "description": "Açılır menü/dropdown yakalamak için monitör kırpması."},
