@@ -1225,6 +1225,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         _acted_ok = False
         answer = spoken = _gate = None   # spoken: what was voiced of the final answer (R10-1); _gate: `_critic_gate`, once
         held_voice = False   # the final answer waits for the critic's verdict (a judged turn is not voiced before it)
+        goal_revisions: list[str] = []
         esc_stop_event = threading.Event()
         esc_triggered = threading.Event()
         missing_write_proof = threading.Event()
@@ -1285,7 +1286,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 # kalır, tur sonunda `leftover` → sonraki tur olur (yapılamayacak ek yutulmaz).
                 revision = hold.revision if hold else 0
                 if can_use_tools:
-                    _ekler = _addenda.drain_messages(save_message)
+                    _ekler = _addenda.drain_messages(save_message, revisions=goal_revisions)
                     if _ekler:   # Eray's addendum is new information for the fuse (not a loop)
                         draft = None
                         fuse.progress("bilgi", _loop_fuse.signature("ek", {"m": [m.get("content") for m in _ekler]}))
@@ -1516,6 +1517,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             # Critic'e ROUTER'ın özeti değil, kullanıcının GERÇEK mesajı verilir. Aksi halde
             # özet/bağlamdaki araç adları "zorunlu araç" sanılıp yanlış red üretiliyordu.
             _critic_goal = message or str((route_info or {}).get("query") or "").strip()
+            _critic_goal = _addenda.review_goal(_critic_goal, goal_revisions)
             _crit = {}
             try:
                 with _voice_draft.proposal(hold, revision, cancel_event, pause_event):

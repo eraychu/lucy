@@ -134,7 +134,17 @@ def _said_aloud_fact(e: dict) -> str:
             f"«{line}».")
 
 
-def drain_messages(save: Callable[[str, str], object] | None = None) -> list[dict]:
+def review_goal(original: str, revisions: list[str]) -> str:
+    """Keep the newest direction first even in the critic's truncated preview."""
+    if not revisions:
+        return original
+    return ("Güncel talimat (çelişirse öncelikli): " + revisions[-1]
+            + "".join("\nÖnceki ek: " + line for line in reversed(revisions[:-1]))
+            + "\nİlk istek: " + original)
+
+
+def drain_messages(save: Callable[[str, str], object] | None = None, *,
+                   revisions: list[str] | None = None) -> list[dict]:
     """Beyin: bu iş parçacığının kullanıcı turunun ekleri model mesajı olarak (ajan turu başında; tur yoksa boş).
     `save`: beynin geçmiş kaydı (`save_message`) — beynin OKUDUĞU ek Eray'ın sözü olarak konuşma geçmişine bir kez
     yazılır (sonraki turda "notu aldın mı?" bağlamı kaybolmaz). Okunmayan ek burada yazılmaz: sonraki tur olur ve o
@@ -148,6 +158,10 @@ def drain_messages(save: Callable[[str, str], object] | None = None) -> list[dic
     out = []
     for e in drain(lane.turn_task(threading.current_thread())):
         unclear = is_unclear(e)
+        # Only addressed steering actually consumed by this turn. Approval
+        # answers, status chat and Lucy's own spoken words are not new goals.
+        if revisions is not None and e["kaynak"] == "ara" and not unclear:
+            revisions.append(e["text"])
         if e["kaynak"] not in ("durum", "belirsiz"):   # these do not widen his request / authority (not read as one, or not clearly his)
             provenance.extend(e["text"], e.get("aileler"), e.get("kanal", ""))
         elif e["kaynak"] == "belirsiz":

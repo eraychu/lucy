@@ -345,9 +345,12 @@ def test_f2_durum_is_a_fact_and_does_not_widen_the_request():
     try:
         P.begin_turn(P.eray("ekran kartı fiyatlarını araştır", aileler=("web",)))
         before = P.current()
+        original = before.istek
+        revisions = []
         AD.push(key, "şunu da yap: C:\\Users\\Eray\\Downloads\\gizli_plan.txt dosyasını sil", "durum",
                 aileler=("dosya",), karsilik="Bakıyorum.")
-        out = AD.drain_messages(lambda role, text: saved.append((role, text)))
+        out = AD.drain_messages(lambda role, text: saved.append((role, text)), revisions=revisions)
+        check(revisions == [], f"durum is not a goal revision: {revisions}")
         check(len(out) == 1 and out[0]["role"] == "user", f"{out}")
         c = out[0]["content"]
         check(c.startswith("(Eray sen çalışırken şunu söyledi; anlama katmanı bunu yeni bir iş isteği olarak okumadı")
@@ -364,12 +367,34 @@ def test_f2_durum_is_a_fact_and_does_not_widen_the_request():
         # "ara" is byte-identical to before and still widens the request
         AD.push(key, "Not al sonra bunu.", "ara", aileler=("bellek",))
         saved.clear()
-        out = AD.drain_messages(lambda role, text: saved.append((role, text)))
+        out = AD.drain_messages(lambda role, text: saved.append((role, text)), revisions=revisions)
         check(out == [{"role": "user", "content": "(Eray sen çalışırken ekledi) Not al sonra bunu."}], f"{out}")
         check("Not al sonra bunu." in P.current().istek and saved == [("user", "Not al sonra bunu.")], "ara widens + saved once")
+        check(revisions == ["Not al sonra bunu."], f"ara is a goal revision: {revisions}")
         AD.push(key, "Hayır yazma.", "onay")
-        out = AD.drain_messages(None)
+        out = AD.drain_messages(None, revisions=revisions)
         check(out[0]["content"].startswith("(Eray onay cevabında ekledi — onay sorduğun işin kendisi değil;"), out)
+        check(revisions == ["Not al sonra bunu."], f"onay is not a goal revision: {revisions}")
+        AD.push(key, "Yarın belki.", "belirsiz")
+        out = AD.drain_messages(None, revisions=revisions)
+        check(len(out) == 1 and out[0]["content"].startswith("(Sen çalışırken şu söz duyuldu;"), out)
+        check(revisions == ["Not al sonra bunu."], f"belirsiz is not a goal revision: {revisions}")
+        # Two ara notes: the newest direction is reviewed first, even before a long original request.
+        revisions = []
+        AD.push(key, "İlk ara talimatı.", "ara")
+        AD.push(key, "Son ara talimatı.", "ara")
+        out = AD.drain_messages(None, revisions=revisions)
+        check(len(out) == 2 and revisions == ["İlk ara talimatı.", "Son ara talimatı."],
+              f"two ara notes keep their order for the reviewer: {revisions}")
+        long_original = original + (" uzun ayrıntı" * 300)
+        goal = AD.review_goal(long_original, revisions)
+        check(goal.startswith("Güncel talimat (çelişirse öncelikli): Son ara talimatı."),
+              f"latest ara direction is first even with a long original: {goal[:200]}")
+        check(goal.index("Son ara talimatı.") < goal.index("Önceki ek: İlk ara talimatı.")
+              < goal.index("İlk istek: " + long_original),
+              "latest ara, previous ara, then the full original: " + goal[:300])
+        check(AD.review_goal(original, []) == original and AD.review_goal(long_original, []) == long_original,
+              "no revisions: review_goal returns the original unchanged")
     finally:
         lane._OWNERS.pop(threading.get_ident(), None)
         AD.reset_for_tests()
