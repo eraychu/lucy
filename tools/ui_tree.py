@@ -125,54 +125,110 @@ def inspect_ui_tree(max_items: int = 45, max_depth: int = 6, window: str = "") -
         return f"HATA (UI Ağacı): {e}"
 
 
-def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth: int = 7, root=None):
-    if auto is None or not str(target_name or "").strip():
-        return None
-    fg = root or auto.GetForegroundControl()
-    if not fg:
-        return None
-    needle = target_name.strip().casefold()
+def _fold_en(text: str) -> str:
+    return text.replace("\u0130", "i").casefold().replace("\u0307", "")
+
+
+def _fold_tr(text: str) -> str:
+    return text.replace("\u0130", "i").replace("I", "ı").lower()
+
+
+def _scan_controls(target_name: str, prefer_edit: bool = False, max_depth: int = 7, root=None):
+    """Single-pass UIA scan: (best_ctrl_or_none, exact_count_at_best_tier, similar_names)."""
+    needle = str(target_name or "").strip()
+    if not needle:
+        return None, 0, []
+    fg = root if root is not None else (auto.GetForegroundControl() if auto is not None else None)
+    try:
+        has_children = fg is not None and callable(getattr(fg, "GetChildren", None))
+    except Exception:  # noqa: BLE001 — unusual root stub falls back cleanly
+        _swallowed()
+        has_children = False
+    if not has_children:
+        return None, 0, []
+
+    n_en, n_tr = _fold_en(needle), _fold_tr(needle)
+    w_en, w_tr = n_en.split(), n_tr.split()
     best_ctrl = None
     best_score = -1
-    tied = False
+    exact_count = 0
+    similar: list[str] = []
+    seen_similar: set[str] = set()
 
     def _walk(ctrl, depth):
-        nonlocal best_ctrl, best_score, tied
+        nonlocal best_ctrl, best_score, exact_count
         if depth > max_depth:
             return
         try:
             name = (ctrl.Name or "").strip()
             ctype = ctrl.ControlTypeName
             rect = ctrl.BoundingRectangle
-            if rect and rect.width() > 2 and rect.height() > 2 and name:
-                low = name.casefold()
-                score = 0
-                if low == needle:
-                    score = 90
-                elif needle in low:
-                    score = 70
-                elif all(w in low for w in needle.split()):
-                    score = 55
-                if score > 0:
-                    if prefer_edit and ctype in _EDIT_TYPES:
-                        score += 10
-                    elif not prefer_edit and ctype in _CLICKABLE_TYPES:
-                        score += 10
-                    if prefer_edit and ctype not in _EDIT_TYPES:
-                        score = 0
-                    if score == best_score:
-                        tied = True
-                    if score > best_score and score > 0:
-                        tied = False
+            eligible = (not prefer_edit) or (ctype in _EDIT_TYPES)
+            if eligible and rect and rect.width() > 2 and rect.height() > 2 and name:
+                l_en, l_tr = _fold_en(name), _fold_tr(name)
+                if l_en == n_en or l_tr == n_tr:
+                    score = 100 if (prefer_edit or ctype in _CLICKABLE_TYPES) else 90
+                    if score > best_score:
                         best_score = score
                         best_ctrl = ctrl
+                        exact_count = 1
+                    elif score == best_score:
+                        exact_count += 1
+                elif all(w in l_en for w in w_en) or all(w in l_tr for w in w_tr):
+                    if l_tr not in seen_similar:
+                        seen_similar.add(l_tr)
+                        similar.append(name)
             for child in ctrl.GetChildren():
                 _walk(child, depth + 1)
-        except Exception:
+        except Exception:  # noqa: BLE001 — a stub/provider node error must not break the walk
             _swallowed()
 
     _walk(fg, 0)
-    return None if tied else best_ctrl
+    return (best_ctrl if exact_count == 1 else None), exact_count, similar
+
+
+def _format_not_found(target_name: str, prefer_edit: bool, window: str, exact_count: int, similar: list[str]) -> str:
+    what = "metin kutusu" if prefer_edit else "UI öğesi"
+    if exact_count > 1:
+        return (f"YAPILMADI — '{target_name}' için birden fazla eşleşen {what} var ({exact_count} adet); "
+                "tahmin etmedim, Eray'a sor.")
+    if similar:
+        return (f"BULUNAMADI: '{target_name}' tam eşleşmedi; benzerleri: {', '.join(similar[:5])}. "
+                "Tahmin etmedim, tam adıyla seç veya Eray'a sor.")
+    return f"BULUNAMADI: '{target_name}' isimli {what} {'seçilen' if window else 'aktif'} pencerede yok."
+
+
+def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth: int = 7, root=None):
+    """Exact stripped case-insensitive name match only; a tie at the best tier refuses to guess (None)."""
+    if auto is None:
+        return None
+    ctrl, _exact_count, _similar = _scan_controls(target_name, prefer_edit=prefer_edit, max_depth=max_depth, root=root)
+    return ctrl
+
+
+_DEFAULT_FIND_CONTROL = _find_control_by_name
+
+
+def _control_not_found_message(target_name: str, prefer_edit: bool = False, window: str = "", root=None,
+                               max_depth: int = 7) -> str:
+    _ctrl, exact_count, similar = _scan_controls(target_name, prefer_edit=prefer_edit, max_depth=max_depth, root=root)
+    return _format_not_found(target_name, prefer_edit, window, exact_count, similar)
+
+
+def _resolve_control(target_name: str, prefer_edit: bool = False, window: str = "", root=None, max_depth: int = 7):
+    """Single-pass lookup -> (ctrl, err). Respects monkeypatched `_find_control_by_name` in tests."""
+    if _find_control_by_name is _DEFAULT_FIND_CONTROL:
+        if auto is None:
+            return None, _format_not_found(target_name, prefer_edit, window, 0, [])
+        ctrl, exact_count, similar = _scan_controls(target_name, prefer_edit=prefer_edit, max_depth=max_depth, root=root)
+        if ctrl is not None:
+            return ctrl, ""
+        return None, _format_not_found(target_name, prefer_edit, window, exact_count, similar)
+    ctrl = _find_control_by_name(target_name, prefer_edit=prefer_edit, max_depth=max_depth, root=root)
+    if ctrl is not None:
+        return ctrl, ""
+    return None, _control_not_found_message(target_name, prefer_edit=prefer_edit, window=window, root=root,
+                                            max_depth=max_depth)
 
 
 def click_ui_element(target_name: str, double_click: bool = False, right_click: bool = False, window: str = "") -> str:
@@ -187,9 +243,9 @@ def click_ui_element(target_name: str, double_click: bool = False, right_click: 
         root, err = _root_control(window, need_front=True)
         if root is None:
             return err
-        ctrl = _find_control_by_name(target_name, prefer_edit=False, root=root)
+        ctrl, msg = _resolve_control(target_name, prefer_edit=False, window=window, root=root)
         if ctrl is None:
-            return f"BULUNAMADI: '{target_name}' isimli UI öğesi {'seçilen' if window else 'aktif'} pencerede yok."
+            return msg
         rect = ctrl.BoundingRectangle
         cx = int((rect.left + rect.right) / 2)
         cy = int((rect.top + rect.bottom) / 2)
@@ -222,9 +278,9 @@ def type_into_ui_element(target_name: str, text: str, press_enter: bool = False,
         root, err = _root_control(window, need_front=True)
         if root is None:
             return err
-        ctrl = _find_control_by_name(target_name, prefer_edit=True, root=root)
+        ctrl, msg = _resolve_control(target_name, prefer_edit=True, window=window, root=root)
         if ctrl is None:
-            return f"BULUNAMADI: '{target_name}' isimli metin kutusu {'seçilen' if window else 'aktif'} pencerede yok."
+            return msg
         rect = ctrl.BoundingRectangle
         cx = int((rect.left + rect.right) / 2)
         cy = int((rect.top + rect.bottom) / 2)

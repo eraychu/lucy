@@ -215,10 +215,9 @@ class Backend:
         root, err = ui_tree._root_control(window, need_front=False)
         if root is None:
             return None, err
-        ctrl = ui_tree._find_control_by_name(name, prefer_edit=prefer_edit, root=root)
+        ctrl, msg = ui_tree._resolve_control(name, prefer_edit=prefer_edit, window=window, root=root)
         if ctrl is None:
-            what = "metin kutusu" if prefer_edit else "UI öğesi"
-            return None, f"BULUNAMADI: '{name}' isimli {what} {'seçilen' if window else 'aktif'} pencerede yok."
+            return None, msg
         return self._target(ctrl, root), ""
 
     def _target(self, ctrl, root) -> Target:
@@ -947,4 +946,3 @@ def _keyboard_type(out: Outcome, target_name: str, text: str, press_enter: bool,
     if his[0]:
         line += be.give_back(his, post_fg)
     return line
-

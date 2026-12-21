@@ -705,6 +705,11 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
         if _is_protected_path(target, write_mode=True):
             return "HATA: Güvenlik nedeniyle korumalı dosyalar düzenlenemez."
         if not target.is_file():
+            if not target.exists():
+                similar = _similar_names(target)
+                if similar:
+                    return (f"HATA: Dosya bulunamadı: {target}. Aynı klasörde benzerleri: {', '.join(similar)}. "
+                            "Tahminle düzenleme; Eray'a hangisi olduğunu sor.")
             return f"HATA: Dosya bulunamadı: {target}"
         if not old_text:
             return "HATA: Değiştirilecek eski metin (old_text) boş olamaz."
