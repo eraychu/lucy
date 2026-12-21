@@ -1,5 +1,15 @@
 # AI_HANDOFF — the board
 
+## 21 Aralık 2026 — Günlük kullanım ve kesinti incelemesi
+
+- Kullanıcı oturumu 17:26:20–17:43, PID 8044. Önceki geliştirici denemeleri ayrıldı. Kapanış öncesi ve sonrası günlükler, SQLite yedeği, süreç örnekleri ve dosya özetleri yerel LucyAudit/20261221-172620 altında. Süreç kapandı. 30 ses çözümü, 12 girişim, 25 araç çağrısı. Özel kayıtları repoya ekleme.
+- İlk iki sesli yanıt 15,5 ve 17,1 sn. Bağlam hazırlığı 142 ve 65 ms. Ekran için atılan taslaklar, ek model çağrıları ve sağlayıcı gecikmesi var. Ses sonu ayarını suçlayacak kanıt yok. Açık sekme yerine yeni tarayıcı seçildi. 435 sn süren ekran aracının içinde duraklama da var. Düzeltmeyle devam birleşince yalnız ek bilgi kaydedilebiliyordu. Tıklamalar aynı yükseklikte veya küçük farklarla yinelendi. Asıl sayfanın kareleri yok, piksel farkı görev başarısını kanıtlamaz.
+- Düzeltme ve devam artık aynı işe bağlanır, bekletmeyle gelen ek saklanır. Bekleyen işin durumu, geç karar, gereksiz ses taslağı, kanıtsız eylem beyanı, kullanıcı devralması ve sonuç kaydı düzeltildi. Mevcut pencere ve UIA önceliği, düzeltmeyi aktarma ve sonuçsuz tıklamayı yeniden konumlandırma yönergeleri eklendi. Görsel düğme adayları yalnız ipucudur, otomatik kaydırma yok.
+- Deploy DeepSeek 1214 ile izole tarayıcıda 3/3 önce ve sonra. Merkezden en büyük dikey sapma 15,6 → 0,4 px. Küçük örnek, değişken sağlayıcı. Qt girişli iki ifadede araç sınırı taklidiyle sonuç doğrulanamayınca doğru bildirim. Duraklatılmış işte 5/5 anlam kararı. Sentetik WAV düzeltme ve söz kesme son denemeleri geçti, birer yazma, eski yanıt yok, düzeltmede ses 33 sn. Önceki iki düzeltme denemesi zaman aşımı ve HTTP 500 ile başarısız. Fiziksel mikrofon, gerçek site ve kesintisiz uzun görev doğrulanmadı.
+- DeepSeek 1214 tam çevriminde izole ağaçta 406 geçti, 18 hata, 1 atlandı. 18 dosya ana ortamda düzeltmeler sonrası ayrı ayrı geçti. Son eklemeler dahil tek seferde temiz tam koşu yok. Lint geçti.
+- Sabit pencere başlığı ve taklit araçlarla son iki Deploy denemesi 35 ve 79 sn. İkisi de doğrulanamadı dedi. İkincisi gereksiz 7 çağrı ve farklı araçlarla deneme yaptı, nihai tekrar etmedim ifadesi güvenilmez. Gerçek tıklama yok. Önceki PowerShell önerisi çalıştırılmadı. Açık sorunlar araçlar arası tekrar ve gecikme.
+- Kod b84b04d ve 171314f. Sonraki kontrol için açık pencere kimliği ve araç öncesi görüntü kaynağını kaydet, doğrulanmamış sonucu uzun görevde gözle. Hızlı çekirdek 10/10.
+
 ## 21 Aralık 2026 · Kota sonrası devam · Genel bilgisayar kullanımı
 
 - Duraklama kodu ve üç araç 1e6fec0 ile korundu. Son birleşik normal koşu 421 geçti, 0 hata, 0 zaman aşımı, 1 canlı görsel test atlandı. Lint geçti. Önceki Deploy kısıtlı koşuda 15 sağlayıcı testi, ara sürümde üç dosya boyutu testi başarısızdı. Son normal koşuda hepsi geçti. Güvenlik testi farklı imleç hedefleriyle geçti. Önceki hareketin kaynağı hâlâ bilinmiyor.
