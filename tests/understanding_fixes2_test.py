@@ -658,8 +658,13 @@ def r6_1_interruption_vazgec_no_old_job():
           f"r6#1: araya giren anlama eski işi kapatmaz: {box['applied']} {_ledger(C)}")
     su_an = (seen_hints[0] or {}).get("lucy_su_an", "")
     check("videoyu indir" in su_an and "süren bir iş yok" in su_an, f"r6#1: anlama Lucy'nin ne yaptığını görür: {seen_hints}")
-    src = (ROOT / "mind" / "turn_control.py").read_text(encoding="utf-8")   # Task 0: _understand_interruption burada
-    check("hints=_interruption.doing_now(user_text, status, running), running=running)" in src,
+    with patch.object(D, "_turn_running", return_value="job47"), \
+            patch.object(D, "_start_understanding", wraps=D._start_understanding) as start, \
+            patch("core.understanding.understand", return_value=None):
+        D._understand_interruption("bekle", "videoyu indir", "indiriliyor", True)
+    sent = start.call_args.kwargs
+    info = sent["hints"]["lucy_su_an"]
+    check(sent["running"] == "job47" and "job47" in info and "duraklatıldı" in info and "şu an çalışıyor" not in info,
           "r6#1: araya giren söz süren işle (defter kimliği) anlaşılır")
     check("lucy_su_an" in U.SYSTEM and "şu an çalışıyor" in U.SYSTEM,
           "istem süren işin defterde 'şu an çalışıyor' olduğunu anlatır")

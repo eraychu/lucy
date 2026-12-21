@@ -66,7 +66,12 @@ def _yeni_sekme_yurut(args: dict, b) -> str:
 ARACLAR = (
     Arac(
         ad='browser_open',
-        tarif='Gerçek Chromium/Edge tarayıcı penceresinde URL açar ve sayfadaki numaralı [1], [2]... öğeleri döndürür.',
+        tarif=("Görünür Chromium/Edge tarayıcısında URL açar ve sayfadaki numaralı [1], [2]... öğeleri döndürür. "
+               "Açıkça yeni bir site/sayfa açma isteğinde sayfa içi tıklama/yazma/gezinme gerekiyorsa ya da açıkça yeni "
+               "sekme istendiyse kullan; sayfa içi işlem yoksa `open_target` yeterlidir. Eray'ın mevcut ön plan "
+               "penceresinde/sekmesinde işlem yapmak için kullanma; hedef ya da gezinme belirsizse işlemden önce tek "
+               "kısa soru sor. Açıkça istenmedikçe aynı adresi kopya sekmede açma, sayfayı yenileme, URL'ini "
+               "değiştirme ya da oturum/etkin sekmeyi değiştirme."),
         sema={'type': 'object',
               'properties': {'url': {'type': 'string',
                                      'description': "Açılacak web adresi (ör: 'https://github.com')."}},
@@ -78,7 +83,9 @@ ARACLAR = (
     ),
     Arac(
         ad='browser_state',
-        tarif=("Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur. "
+        tarif=("Lucy'nin `browser_open` ile yönettiği açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı "
+               "öğelerini ve görünür metnini okur; Eray'ın ön plandaki penceresini/sekmesini incelemez (onun için "
+               "`inspect_ui_tree`, görsel/özel arayüz için `ekranda_yap`). "
                "İsteğe bağlı wait_text ve/veya wait_url ile yalnızca gözlem yaparak eşleşmeyi bekler; eylem yapmaz, "
                'yeniden denemez.'),
         sema={'type': 'object',

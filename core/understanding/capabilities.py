@@ -85,13 +85,13 @@ CATALOG: dict[str, Yetenek] = dict([
        "Uygulama içinde 3-vites hız sırası: (1) Standart Windows uygulamalarında (Not Defteri, Ayarlar, dosya gezgini vb.) "
        "önce hızlı UIA/doğrudan girdi araçlarını kullan (`type_text`, `press_keys`, `type_into_ui_element`, "
        "`click_ui_element`, gerekirse `inspect_ui_tree`; hedef pencereyi `window` parametresiyle ver); "
-       "(2) Yalnızca UIA'nın göremediği görsel/özel arayüzlerde `live_control` (action='run') kullan; "
+       "(2) UIA'nın göremediği sabit görsel arayüzlerde varsa `ekranda_yap`, hareketli hedeflerde `live_control`; "
        "(3) 3B/gerçek zamanlı oyunlarda `live_control`."),
     _y("medya", "çalan müziği/videoyu oynatmak, duraklatmak, sonraki/önceki, çalan şeyin (müzik, video, oyun) ya da bilgisayarın ses düzeyi (kapatmak değil)", "tool",
        {"media_control"},
        "Medya işleri için `media_control` kullan; pencere/ekran araçlarıyla dolaşma."),
     _y("ekran", "ekranda ne olduğuna bakmak, ekrandaki yazıyı/hatayı okumak; Eray ekrandaki bir şeyi (ayar, seçenek, menü) gösterip ona göre cevap istiyorsa o şeye bakmak", "tool", {"see_screen", "watch_context"},
-       "Ekran için `see_screen` (gerekirse monitor=2), izlenen içerik için `watch_context`. Gördüğün dışında uydurma; "
+       "Ekli güncel görüntüyü kullan. Yoksa, yetersizse veya ekran değiştiyse `see_screen` (gerekirse monitor=2), izlenen içerik için `watch_context`. Gördüğün dışında uydurma; "
        "göremiyorsan bunu söyle. Bir penceredeki öğeleri numaralı GPU çapalarıyla canlı incelemek için `live_control` "
        "(action='inspect') kullanılabilir."),
     # 2026-12-13 (QUARANTINE_RC F4): handing her a game is its own goal, not a screen look (a screen family taints the turn

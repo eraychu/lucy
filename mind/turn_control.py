@@ -204,6 +204,8 @@ def _start_understanding(text, hints=None, running=None):
             from core.understanding import turn_facts
             kaynak = "voice" if turn_facts._spoken(text) else "yazi"
             anlam = understanding.understand(text, source=kaynak, hints=hints)
+            if box.get("abandoned"):
+                return  # The interruption has no consumer. Do not apply a late command to a different job.
             box["anlam"] = anlam
             if anlam is not None:   # its reading of misheard words reaches the brain turn as a fact (turn_facts)
                 from core.understanding import turn_facts
@@ -260,7 +262,12 @@ def _understand_interruption(text, user_text, status, paused, worker=None, heari
     box["running"] = running
     box["key"] = key
     box["paused"] = bool(paused)
-    box["ev"].wait(8.0)
+    # A live job must not resume with a stale action just because its decision
+    # took longer than the chat wait. Use the same budget as the pending request.
+    from core import llm_gateway
+    wait_s = max(8.0, llm_gateway.timeout_for("understand") + 0.5) if running else 8.0
+    if not box["ev"].wait(wait_s) and box.get("anlam") is None:
+        box["abandoned"] = True
     # CT1 final N1: söz iş açılmadan geldiyse iş anlama sürerken başlamış olabilir — karar ve durdurma TAZE süren işle
     # (eskiden "onu boşver" kimliksiz durduruyordu: iş "durduruldu" ama nedeni yazılmıyordu).
     if worker is not None:
@@ -269,7 +276,8 @@ def _understand_interruption(text, user_text, status, paused, worker=None, heari
             running = box["running"] = _turn_running(worker)
     act = decide_interruption(box["anlam"], paused, running)
     _log_interruption(act, box["anlam"], paused, running, box["key"])
-    from core.understanding.turn import resume_after_add
+    from core.understanding.turn import pause_with_add, resume_after_add
+    box["pause_with_add"] = act == "duraklat" and pause_with_add(box["anlam"], running)
     box["resume_after_add"] = resume_after_add(box["anlam"], paused, running)
     return box, act
 

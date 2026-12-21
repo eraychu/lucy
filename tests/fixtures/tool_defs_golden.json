@@ -1,7 +1,7 @@
 {
  "_doc": "Pre-migration bytes of the tool schemas (arac_kaydi R1/R2 golden; default flags).",
  "sha256": {
-  "BUILTIN_TOOL_DEFINITIONS": "a507222fb15e25413ff8ed4b96c216b972dc62d9fc3f23519769fa32758a4a3f",
+  "BUILTIN_TOOL_DEFINITIONS": "3f3b7852e60e82b90b294a9b72df35e54bab80b3036db5563b2619ed99fc7141",
   "SEE_SCREEN_DEF": "ddc197321ab5f57ed1b6da604687a7e3d9c2ddfe7f4458b1a7ae320fbbf6b036",
   "EXTRA_AUTONOMOUS_DEFS": "4c50cefce13deff1ab29f99476449b3ff753d02f1c3b069ae51f03be7085bc9c",
   "gorev": "8ab857a3f1d24fd441ace4b3220b0084eeed350db3796ae4167bd00881573bc6"
@@ -31,7 +31,7 @@
     "type": "function",
     "function": {
      "name": "browser_open",
-     "description": "Gerçek Chromium/Edge tarayıcı penceresinde URL açar ve sayfadaki numaralı [1], [2]... öğeleri döndürür.",
+     "description": "Görünür Chromium/Edge tarayıcısında URL açar ve sayfadaki numaralı [1], [2]... öğeleri döndürür. Açıkça yeni bir site/sayfa açma isteğinde sayfa içi tıklama/yazma/gezinme gerekiyorsa ya da açıkça yeni sekme istendiyse kullan; sayfa içi işlem yoksa `open_target` yeterlidir. Eray'ın mevcut ön plan penceresinde/sekmesinde işlem yapmak için kullanma; hedef ya da gezinme belirsizse işlemden önce tek kısa soru sor. Açıkça istenmedikçe aynı adresi kopya sekmede açma, sayfayı yenileme, URL'ini değiştirme ya da oturum/etkin sekmeyi değiştirme.",
      "parameters": {
       "type": "object",
       "properties": {
@@ -50,7 +50,7 @@
     "type": "function",
     "function": {
      "name": "browser_state",
-     "description": "Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur. İsteğe bağlı wait_text ve/veya wait_url ile yalnızca gözlem yaparak eşleşmeyi bekler; eylem yapmaz, yeniden denemez.",
+     "description": "Lucy'nin `browser_open` ile yönettiği açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur; Eray'ın ön plandaki penceresini/sekmesini incelemez (onun için `inspect_ui_tree`, görsel/özel arayüz için `ekranda_yap`). İsteğe bağlı wait_text ve/veya wait_url ile yalnızca gözlem yaparak eşleşmeyi bekler; eylem yapmaz, yeniden denemez.",
      "parameters": {
       "type": "object",
       "properties": {

@@ -171,9 +171,19 @@ def stream(brain, messages, gate, cancel_event):
     _lat_mark("llm_call")
     # A provider can append a call *after* a sentence. Never voice that preamble
     # as an answer before the tool and its verification have even run.
+    from core.turn import look_ahead
+
+    def obsolete():
+        # A settled screen lane needs the captured frame. Its earlier draft
+        # cannot be reused, even if the provider finishes the tool call.
+        return (gate.tripped and getattr(gate, "escalate", False)
+                and look_ahead.enabled() and look_ahead.wanted(getattr(gate, "plan", None)))
+
     response, heard = answer_stream.create(brain.client, request, lambda part: None, cancel_event,
-                                           stop=lambda: gate.cancelled)
+                                           stop=lambda: gate.cancelled or obsolete())
     _lat_mark("llm_first_done")
+    if obsolete():
+        return "", None
     msg = response.choices[0].message
     text = msg.content or ""
     if msg.tool_calls or text_call.written(text):

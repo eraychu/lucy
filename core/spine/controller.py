@@ -22,6 +22,7 @@ from core.spine.capture import WindowStream, is_black_frame
 from core.spine.motor import MotorArbiter, detect_control_mode, get_cursor_pos
 from core.spine.state import ControlMode, FramePacket, SpineConfig, SpineEvent, SpineReport, StepRecord
 from core.spine.visual import (
+    button_hints,
     compute_frame_diff,
     compute_flow_mag,
     encode_b64,
@@ -458,6 +459,8 @@ class LiveSpine:
     def _choose_effort(self, mode: ControlMode) -> str:
         if self.cfg.strategic or self._strategic or self._last_parse_err:
             return "low"
+        if mode == ControlMode.CURSOR:
+            return "none"
         if len(self._history) > self._history_start:
             last = self._history[-1]
             if (not last.screen_changed) or last.stuck:
@@ -486,6 +489,24 @@ class LiveSpine:
                 f" | KALIB: {self.calibrator.px_per_screen_x:.0f}px/ekran(n={self.calibrator.samples})"
             )
         lines.append(mode_line + " | DERİN: " + str(self._choose_effort(mode) == "low"))
+        if mode == ControlMode.CURSOR:
+            hints = button_hints(pkt.bgr)
+            if hints:
+                lines.append(
+                    "DÜĞME ADAYLARI (yalnız geometrik aday; hedef etiketi ve kullanıcı düzeltmesiyle görsel "
+                    "eşleştir, tam merkezi tercih et, otomatik tıklama yok):\n"
+                    + "\n".join(f"  {hint}" for hint in hints)
+                )
+            if len(self._history) > self._history_start:
+                last_rec = self._history[-1]
+                if (last_rec.mode == mode.value and last_rec.action == "ui"
+                        and "click(" in last_rec.detail and last_rec.target_xy is not None
+                        and ((not last_rec.screen_changed) or last_rec.stuck)):
+                    tx, ty = last_rec.target_xy
+                    lines.append(
+                        f"SON TIKLAMA SONUÇSUZ: [{tx:.3f}, {ty:.3f}] noktasına tıklama ekranı değiştirmedi. "
+                        "Aynı noktayı kör tekrar deneme; düğme sınırlarından yeniden konumlandır."
+                    )
         if self._plan:
             lines.append("PLAN:\n" + "\n".join(f"  {p}" for p in self._plan))
         if self._state_note:

@@ -20,6 +20,14 @@ _FLOW_W, _FLOW_H = 160, 90
 _FLOW_MASK = np.ones((_FLOW_H, _FLOW_W), dtype=bool)
 _FLOW_MASK[int(_FLOW_H * 0.78):, :] = False                # Exclude bottom 22% HUD/hotbar
 _FLOW_MASK[int(_FLOW_H * 0.55):, int(_FLOW_W * 0.65):] = False  # Exclude bottom-right hand/item corner
+_BUTTON_MAX_W = 1200
+_BUTTON_MIN_W_FRAC = 0.02
+_BUTTON_MIN_H_FRAC = 0.015
+_BUTTON_MIN_AREA_FRAC = 0.0005
+_BUTTON_MAX_FRAC = 0.95
+_BUTTON_MIN_ASPECT = 1.3
+_BUTTON_MIN_FILL = 0.78
+_BUTTON_MAX_HINTS = 16
 
 
 def encode_jpeg(bgr: np.ndarray, *, quality: int = 80) -> bytes:
@@ -56,6 +64,76 @@ def compute_flow_mag(prev_bgr: np.ndarray | None, curr_bgr: np.ndarray) -> float
     )
     mag = np.hypot(flow[..., 0], flow[..., 1])
     return float(mag[_FLOW_MASK].mean())
+
+
+def button_hints(bgr: np.ndarray) -> list[str]:
+    """Return short Turkish hints for up to 16 button-like rectangular contours in an unannotated frame."""
+    if not isinstance(bgr, np.ndarray) or bgr.size == 0 or bgr.ndim < 2:
+        return []
+    if bgr.ndim == 2:
+        frame = cv2.cvtColor(bgr, cv2.COLOR_GRAY2BGR)
+    elif bgr.shape[2] == 4:
+        frame = cv2.cvtColor(bgr, cv2.COLOR_BGRA2BGR)
+    else:
+        frame = bgr
+    h, w = frame.shape[:2]
+    if h < 8 or w < 8:
+        return []
+    if w > _BUTTON_MAX_W:
+        fh = max(1, int(round(h * (_BUTTON_MAX_W / w))))
+        frame = cv2.resize(frame, (_BUTTON_MAX_W, fh), interpolation=cv2.INTER_AREA)
+    else:
+        fh = h
+    fw = int(frame.shape[1])
+    gray = cv2.medianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), 3)
+    edges = cv2.Canny(gray, 50, 150)
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+
+    candidates: list[tuple[float, int, int, int, int]] = []
+    for cnt in contours:
+        area = float(cv2.contourArea(cnt))
+        if area <= 0.0:
+            continue
+        x, y, bw, bh = cv2.boundingRect(cnt)
+        wf, hf = bw / fw, bh / fh
+        if wf < _BUTTON_MIN_W_FRAC or hf < _BUTTON_MIN_H_FRAC:
+            continue
+        if wf > _BUTTON_MAX_FRAC or hf > _BUTTON_MAX_FRAC or wf * hf < _BUTTON_MIN_AREA_FRAC:
+            continue
+        if bw < bh * _BUTTON_MIN_ASPECT:
+            continue
+        fill = area / float(max(1, bw * bh))
+        if fill <= _BUTTON_MIN_FILL:
+            continue
+        candidates.append((area, x, y, bw, bh))
+
+    candidates.sort(key=lambda c: (c[0], c[3] * c[4]), reverse=True)
+    kept: list[tuple[int, int, int, int]] = []
+    for _area, x, y, bw, bh in candidates:
+        cx, cy = x + bw / 2.0, y + bh / 2.0
+        dup = False
+        for kx, ky, kw, kh in kept:
+            if (abs(cx - (kx + kw / 2.0)) <= max(4.0, 0.01 * fw)
+                    and abs(cy - (ky + kh / 2.0)) <= max(4.0, 0.01 * fh)
+                    and abs(bw - kw) <= max(4.0, 0.012 * fw)
+                    and abs(bh - kh) <= max(4.0, 0.012 * fh)):
+                dup = True
+                break
+        if dup:
+            continue
+        kept.append((x, y, bw, bh))
+        if len(kept) >= _BUTTON_MAX_HINTS:
+            break
+
+    kept.sort(key=lambda b: (b[1] + b[3] / 2.0, b[0] + b[2] / 2.0))
+    hints: list[str] = []
+    for x, y, bw, bh in kept:
+        cx = (x + bw / 2.0) / fw
+        cy = (y + bh / 2.0) / fh
+        hints.append(
+            f"Düğme adayı: merkez=({cx:.3f}, {cy:.3f}) boyut=({bw / fw:.3f}, {bh / fh:.3f})"
+        )
+    return hints
 
 
 def render_cursor_frame(

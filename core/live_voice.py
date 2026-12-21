@@ -741,7 +741,7 @@ def _hands_block(hands: dict, label_hint: str = "", now: float | None = None) ->
             w = hands["step"].get("window")
             lines.append("- Ekran elinin şu anki adımı" + (f" («{w}» penceresinde)" if w else "") + f": {hands['step']['note']}")
         if hands["done"]:
-            lines.append("- Bu işte bitirdiğin: " + ", ".join(
+            lines.append("- Çağrısı biten araçlar (başarı kanıtı değil): " + ", ".join(
                 f"{activity_label.noun(n)} ({_secs(t - at)} önce)" for n, at in hands["done"]) + ".")
     else:
         lines.append(f"- Şu an yaptığın: {label_hint}.")
@@ -781,7 +781,7 @@ def status_reply(question: str, status: str, commit: bool = True, anlam_box=None
     """Eray bir araç turu sürerken araya girdi: aynı ses (persona, sohbet, ruh hali, verdiği sözler) + elinin GERÇEK
     durumu (`hands_now`: hangi araç, ne zamandır; araç çıktısı yok) ile cevap. Sözü olduğu gibi son mesajdır (üçüncü
     şahıs anlatı değil); işin bitip bitmediği istemde GERÇEK durum olarak durur (`_hands_block`: cevap yazıldı mı, bulgu
-    yok mu) — söz sözcük listesiyle denetlenmez (review A13, 2026-12-08); konuşma geçmişi işin henüz söylenmemiş cevabını
+    yok mu). Duraklamada kanıtsız işlem iddiaları yerine gerçek durum söylenir. Geçmiş işin henüz söylenmemiş cevabını
     göstermez. Etiketler (`[tavir:]`, `[sitem:]`) söze girmez, sahibine gider (`_voiced`). Model [SESSIZ] derse (iş cevabı
     yazılmışken sunulan seçenek) söz yok. Model hiçbir şey üretemezse tek yedek, yalnız o an gerçekten çalışan araç
     varsa: "Şu an <etkinlik>." (gerçek durum, karakter cümlesi değil).
@@ -822,8 +822,19 @@ def status_reply(question: str, status: str, commit: bool = True, anlam_box=None
     except _CTX_ERRORS:
         _swallowed()
         job_q = ""
+    paused = bool(anlam_box and anlam_box.get("paused"))
+    if paused:
+        fallback = "İşlem duraklatıldı. Devam komutunu bekliyorum."
+        block = ("[GERÇEK DURUM] İş duraklatıldı. Çalıştığını, devam ettiğini, "
+                 "işin bittiğini ya da iptal edildiğini söyleme.")
+        if hands:
+            block += f"\nİstek: {hands.get('goal', '')}. Son kayıt: {(hands.get('step') or {}).get('note', '')}"
     extra = "\n".join(p for p in (block, job_q, _interruption_facts(), reading, avoid) if p)
     line = _call(q, extra, job_running=True, turns=turns) if q else ""
+    if paused:
+        from core.mind.claims import claims_action
+        if claims_action(line):
+            line = ""
     tags_of, remember = "", ""   # what a VOICED line writes: her tags (raw), the repeat-guard text
     if line and _SILENT_RE.search(line):
         out = ""   # her own choice to say nothing (offered when the job's answer is already written) is kept

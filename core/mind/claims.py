@@ -26,6 +26,8 @@ _W = r"(?<![a-zçğıöşü])"
 # Birinci tekil, bilgisayar eylemi, geçmiş/şimdiki zaman; ya da edilgen "…ldı/…ndi" sonuç bildirimi.
 ACTION_CLAIM_RE = re.compile(
     _W + r"(?:"
+    r"tıkla(?:dım|ndı)|tıklıyorum|tıklanıyor|bas(?:tım|ıyorum)(?=\s*(?:[.!…]|$))|"
+    r"(?:düğme(?:ye|sine)|tuş(?:a|una)|buton(?:a|una)|simge(?:ye|sine)) bas(?:tım|ıyorum)|"
     r"sil(?:dim|iyorum|iniyor|indi)|kapat(?:tım|ıyorum)|kapatıldı|aç(?:tım|ıyorum)|açıldı|"
     r"indir(?:dim|iyorum)|indirildi|gönder(?:dim|iyorum)|gönderildi|kaydet(?:tim)|kaydediyorum|kaydedildi|"
     r"oluştur(?:dum|uyorum)|oluşturuldu|taşı(?:dım|yorum)|taşındı|kopyala(?:dım|yorum)|kopyalandı|"

@@ -175,7 +175,8 @@ def eller_bos_ve_bayat_etiket():
     with patch.object(LV, "_ds", fake), calm():
         out = LV.status_reply("Baksana.", "ekrana bakıyorum")   # status label is stale: the tool finished 7 s ago
     sys_txt = msgs_text(fake)
-    check("Şu an hiçbir araç çalıştırmıyorsun" in sys_txt and "Bu işte bitirdiğin: ekran bakışı" in sys_txt, sys_txt[-700:])
+    check("Şu an hiçbir araç çalıştırmıyorsun" in sys_txt and
+          "Çağrısı biten araçlar (başarı kanıtı değil): ekran bakışı" in sys_txt, sys_txt[-700:])
     check("Şu an yaptığın: ekrana bakıyorum" not in sys_txt, "bayat etiket olgu gibi sunulmaz")
     check(out == "", f"çalışan araç yokken yedek 'Şu an …' yok (yalan olurdu): {out!r}")
     event(AE, "tool_started", "tk2", "web_search", 2)

@@ -30,17 +30,11 @@ def _turs(anlam: Anlam, running: str = "") -> set:
     return {d.tur for d in anlam.changes() if not _job_targeted(d, running)}
 
 
-def resumes_paused(anlam: Anlam | None, paused: bool, running: str = "") -> bool:
-    """Paused job resumes only on an explicit, applicable `devam_et` together with unambiguous addressed steering."""
-    if not paused or anlam is None or anlam.kime != "lucy":
-        return False
-    turs = _turs(anlam, running)
-    if "devam_et" not in turs:
-        return False
-    if turs & {"durdur", "beklet", "vazgec", "programi_kapat"}:
-        return False
-    return bool(getattr(anlam, "yonlendirme", False) is True
-                and not anlam.netlestir and not anlam.is_sonucu_sorusu)
+def pause_with_add(anlam: Anlam | None, running: str) -> bool:
+    """Keep an addressed correction even when the same utterance requests a pause."""
+    return bool(running and anlam and anlam.kime == "lucy" and not anlam.netlestir
+                and not anlam.is_sonucu_sorusu and getattr(anlam, "yonlendirme", False) is True
+                and _turs(anlam, running) == {"beklet"})
 
 
 def resume_after_add(anlam: Anlam | None, paused: bool, running: str = "") -> bool:

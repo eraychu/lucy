@@ -234,7 +234,10 @@ def decide_interruption():
 
 
 def resume_after_add():
-    from core.understanding.turn import decide_interruption as I, resume_after_add as R
+    from core.understanding.turn import decide_interruption as I, resume_after_add as R, pause_with_add as P
+    wait = A(durum_degisikligi=[{"tur": "beklet"}], yonlendirme=True)
+    check(P(wait, "t1") and not R(wait, True, "t1"), "beklerken düzeltmeyi sakla, devam etme")
+    check(not P(A(durum_degisikligi=[{"tur": "beklet"}]), "t1"), "salt beklet ek iş değildir")
 
     base = dict(durum_degisikligi=[{"tur": "devam_et"}], yonlendirme=True)
     a = A(**base)

@@ -147,7 +147,9 @@ def doing_now(user_text: str, status: str, running: str, paused: bool = False) -
     soz = " ".join(str(user_text or "").split())[:120]
     duraklatildi = "; Lucy duraklatıldı, açık bir devam_et gelene kadar bekliyor" if paused else ""
     if running:
+        if paused:
+            return {"lucy_su_an": f"Eray'ın «{soz}» isteği acik_isler'de {running}{duraklatildi}"}
         durum = " ".join(str(status or "").split())[:80]
         return {"lucy_su_an": f"Eray'ın «{soz}» isteği için şu an bir iş yapıyor (durum: {durum}); bu iş acik_isler'de "
-                              f"{running} (şu an çalışıyor){duraklatildi}"}
+                              f"{running} (şu an çalışıyor)"}
     return {"lucy_su_an": f"Eray'ın «{soz}» sözüne şu an cevap hazırlıyor (süren bir iş yok){duraklatildi}"}

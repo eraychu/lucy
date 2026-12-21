@@ -150,7 +150,8 @@ def extend_plan(messages: list, updates: list, revisions: list[str]) -> None:
         messages.append({"role": "system", "content": (
             "Yalnız açıkça düzeltilen kısmı değiştir. İlk istekten geçerli hedef, yasak ve "
             "korunacakları sürdür. Eski sonucu yeni hedefe sayma. Önce mevcut etkiyi kontrol et. "
-            "Belirsizlik sonucu değiştiriyorsa tek kısa soru sor."
+            "Ekran işini devrediyorsan geçerli kullanıcı düzeltmelerini, önceki isabetsiz hamleyi ve "
+            "korunacak sekmeyi alt göreve açıkça aktar. Belirsizlik sonucu değiştiriyorsa tek kısa soru sor."
         )})
 
 

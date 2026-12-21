@@ -296,7 +296,7 @@ def _run_live(args: dict, b) -> str:
                 _ACTIVE["last"] = rep
 
     stop_hint = ""
-    if rep.stop_reason in ("esc_pressed", "user_stop", "cancelled", "focus_lost"):
+    if rep.stop_reason in ("esc_pressed", "user_stop", "cancelled", "focus_lost", "user_takeover"):
         stop_hint = (
             " (Kullanıcı/odak durdurdu; yeni live_control başlatma, mevcut durumu kullanıcıya kısaca bildir.)"
         )

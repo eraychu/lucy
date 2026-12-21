@@ -375,6 +375,13 @@ def run_text_mode(jarvis):
                     break
                 if act == "duraklat":
                     pause_event.set()
+                    if box_i.get("pause_with_add") and box_i.get("key"):
+                        pending = _add_to_turn(said, prompt_text, box_i, t, anlam_box)
+                        if pending and pending[0] == "ek":
+                            if hold:
+                                hold.revise()
+                            if pending[1:] not in ek_keys:
+                                ek_keys.append(pending[1:])
                     print("\n[LUCY] Görev duraklatıldı. Devam etmek için 'devam' yaz/söyle.")
                 elif act == "devam":
                     pause_event.clear()
@@ -1374,6 +1381,13 @@ def run_voice_mode(jarvis):
                 break
             if act == "duraklat":
                 pause_event.set()
+                if box_i.get("pause_with_add") and box_i.get("key"):
+                    pending = _add_to_turn(interruption, user_text, box_i, t, anlam_box)
+                    if pending and pending[0] == "ek":
+                        if hold:
+                            hold.revise()
+                        if pending[1:] not in ek_keys:
+                            ek_keys.append(pending[1:])
                 speak_live_event(speaker, "Eray beklemeni istedi, durakladın.", "Bekliyorum.")
                 continue
             if act == "devam":

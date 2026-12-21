@@ -242,8 +242,14 @@ def attempt_scope():
         raise
     finally:
         snap = counters.snapshot()
-        emit("effect_summary", **snap, outcome=outcome)
-        emit("attempt_finish", outcome=outcome, duration_ms=(time.monotonic() - t0) * 1000.0)
+        # Completing the Python call is independent of observing the requested effect.
+        effect = ("failed" if snap["effect_failed"] else "unverified" if snap["effect_unverified"]
+                  else "interrupted" if snap["interrupted"] or snap["skipped"]
+                  else "failed" if snap["failed"] else "verified" if snap["effect_verified"]
+                  else "not_applicable")
+        emit("effect_summary", **snap, outcome=outcome, effect_status=effect)
+        emit("attempt_finish", outcome=outcome, effect_status=effect,
+             duration_ms=(time.monotonic() - t0) * 1000.0)
         _ATTEMPT.reset(ta)
         _COUNTERS.reset(tc)
 
