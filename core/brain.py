@@ -420,6 +420,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         self._session_min_id = get_latest_message_id()
         # Önceki oturumun konuşmasını arka planda özetle (açılışı bekletmez); sonuç sonraki ask()'larda bağlama girer.
         threading.Thread(target=self._summarize_previous_sessions, daemon=True).start()
+        threading.Thread(target=self._warm_local_dialogue, daemon=True).start()
 
         self.tasks = BackgroundTaskManager(self.run_background_task)
         self.scheduler = JarvisScheduler(self.tasks.submit)
@@ -512,9 +513,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         except Exception as error:
             print(f"LUCY OTURUM ÖZETİ UYARISI > {error}")
 
+    def _warm_local_dialogue(self):
         try:
             from memory import local_dialogue
-
             local_dialogue.warm()
         except Exception:  # noqa: BLE001 — missing runtime must not block startup or lexical recall
             _swallowed()
@@ -1063,7 +1064,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     return "" if _foreign else (_commit_user() or "")
             if _hands:
                 # The escape only counts when the understanding says the words were for her (core/turn/chat_escape.verdict).
-                _hv = _chat_escape.verdict(anlam_box, wait=0.0 if hasattr(gate, "settle") else None)
+                _hv = _chat_escape.verdict(anlam_box, wait=0.0 if hasattr(gate, "settle") else None, message=message)
                 if _hv in ("ignore", "clarify"):
                     if not _said.strip() or _is_cancelled():
                         # nothing said: no reply. His words are his row unless they were not hers (the empty-stream branch below
@@ -1074,7 +1075,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     print("[ANLAM] need_hands kapalı: söz Lucy'ye değil ya da netleşmedi; söylenen cümleler kaydedilir")
                     _hands, answer, raw_answer = False, _said, _said_raw
                 elif _hv != "ok":
-                    print("[ANLAM] need_hands yok sayıldı: anlam gelmedi ya da okunamadı; tur sohbet cevabı olarak kalır")
+                    print(f"[ANLAM] need_hands yok sayıldı: anlam gelmedi ya da okunamadı (ev={bool(anlam_box and anlam_box['ev'].is_set())}); tur sohbet cevabı olarak kalır")
                     _hands = False
                     if not answer.strip():
                         return _commit_user() or ""   # nothing said and no hands: a quiet chat turn, never a silent tool turn
@@ -1107,7 +1108,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 # only on the understanding's word, like every other entry into it (review M2). Not for her / unclear / not
                 # arrived: a quiet chat turn (Eray's row only when the words were his to say to her), never hands on words
                 # nobody understood.
-                _hv = _chat_escape.verdict(anlam_box, wait=0.0 if hasattr(gate, "settle") else None)
+                _hv = _chat_escape.verdict(anlam_box, wait=0.0 if hasattr(gate, "settle") else None, message=message)
                 if _hv != "ok":
                     print("[ANLAM] boş sohbet akışı: anlam eller açılmasına izin vermedi; tur sessiz bir sohbet turu olarak kalır")
                     return "" if _foreign else (_commit_user() or "")
@@ -1131,7 +1132,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 _first_resp = _pull.typed(self, messages, _first_resp, _is_cancelled, message)
             _first_msg = _first_resp.choices[0].message
             if _chat_escape.has_call(_first_msg) and not _is_cancelled():
-                _hv = _chat_escape.verdict(anlam_box)   # the same gate as the spoken stream
+                _hv = _chat_escape.verdict(anlam_box, message=message)   # the same gate as the spoken stream
                 if _hv == "ignore":
                     return ""   # not for her / to be ignored: nothing said, nothing saved
                 if _hv != "ok":   # "clarify" (unclear words, the loop asks) and "undecided" alike: her chat answer stands

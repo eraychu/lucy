@@ -131,19 +131,21 @@ def _wait_arrival(anlam_box, seconds: float) -> None:
         anlam_box["ev"].wait(seconds)
 
 
-def verdict(anlam_box, wait=None) -> str:
+def verdict(anlam_box, wait=None, message: str = "") -> str:
     """May her `need_hands` take effect? (security fix round 1, 2026-12-08). The escape opens tools on a turn whose lane was
     chosen as chat, possibly before the understanding decided that the words were for her at all, so it only counts when
     the understanding says so:
     - "ok": no understanding box at all (today only the critic's recovery turn, which keeps the outer turn's provenance
       box, taint and door, and the dev tool `tools/computer_eval.py`; initiative, will and own-life never call `ask`. A new
       caller without a box gets hands here: give it a box or its own check), or the understanding arrived, is not None
-      and reads the words as addressed to her and answerable (`decide_turn` == "cevap");
+      and reads the words as addressed to her and answerable (`decide_turn` == "cevap"), or the understanding failed on
+      a non-voice door (`qt`/`http`/phone — zero ambient-audio risk; caller still marks scope unknown);
     - "ignore": the understanding says the words were not for her / are to be ignored (feedback, sleep, quick action...);
     - "clarify": the words are for her but unclear (`decide_turn` == "netlestir"): no hands, no work; the voice loop asks
       Eray (mind/dialog_loop). It is NOT "not for her": what she already said aloud is recorded, never dropped;
-    - "undecided": the understanding has not arrived within the existing understanding timeout (`lane.SETTLE_WAIT_SEC`), or
-      failed (None): the turn stays a chat answer (fail closed; hands are never opened on words nobody understood).
+    - "undecided": on a voice (`ses`) turn (or unknown channel), the understanding has not arrived within the existing
+      understanding timeout (`lane.SETTLE_WAIT_SEC`), or failed (None): the turn stays a chat answer (fail closed; hands
+      are never opened on spoken words nobody understood).
     `wait`: seconds to wait for an understanding that has not arrived yet (None = the existing timeout; 0 = do not wait,
     e.g. when `LaneGate.settle` has just waited for it)."""
     if anlam_box is None:
@@ -159,6 +161,16 @@ def verdict(anlam_box, wait=None) -> str:
             ev.wait(lane.SETTLE_WAIT_SEC if wait is None else max(0.0, float(wait)))
     anlam = anlam_box.get("anlam") if ev.is_set() else None
     if anlam is None:
+        if message:
+            try:
+                from perception import remote_input
+
+                if remote_input.channel_of(message) != "ses":
+                    return "ok"
+            except Exception:  # noqa: BLE001 — fail closed when channel cannot be checked
+                from core.jarvis_log import swallowed
+
+                swallowed()
         return "undecided"
     from core.understanding.turn import decide_turn
 
