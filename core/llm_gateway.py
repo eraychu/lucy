@@ -622,6 +622,20 @@ _NOCACHE_MARK = "_lucy_nocache"   # a user message the Claude adapter writes no 
 _PRIVATE_MARKS = (_EFFORT_MARK, _THINK_MARK, _NOCACHE_MARK)
 
 
+_DEPLOY_CHAT_EFFORT = {"low": "none", "medium": "none", "high": "high", "xhigh": "max", "max": "max"}
+
+
+def _extract_effort_mark(messages: list) -> str:
+    """Return the last `_lucy_effort` marker in `messages` (before `_strip_effort_marks` drops it), or ""."""
+    found = ""
+    for m in messages:
+        if isinstance(m, dict) and _EFFORT_MARK in m:
+            val = str(m.get(_EFFORT_MARK) or "").strip().lower()
+            if val:
+                found = val
+    return found
+
+
 def _strip_effort_marks(messages: list) -> list:
     """Other providers never see the private effort / thinking keys; a message that only carried them is dropped."""
     if not any(isinstance(m, dict) and any(k in m for k in _PRIVATE_MARKS) for m in messages):
@@ -695,7 +709,9 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         # Bağdaştırıcı bu özel anahtarla düşünme/effort profilini seçer ve istekten çıkarır.
         out["_lucy_purpose"] = purpose
         return out
+    turn_effort = ""
     if isinstance(out.get("messages"), list):
+        turn_effort = _extract_effort_mark(out["messages"])
         msgs = _strip_cache_marks(_strip_effort_marks(out["messages"]))
         out["messages"] = msgs if model_sees(provider, str(out.get("model") or "")) else _strip_tool_images(msgs)
     if isinstance(out.get("tools"), list):
@@ -721,6 +737,8 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
             effort = DEPLOY_PLANNER_EFFORT[purpose]
         elif _is_work(purpose) or purpose in DEPLOY_MAX_PURPOSES:
             effort = "max"
+        elif purpose == "chat" and turn_effort in _DEPLOY_CHAT_EFFORT:
+            effort = _DEPLOY_CHAT_EFFORT[turn_effort]
         else:
             effort = "high"
         out.setdefault("reasoning_effort", effort)

@@ -419,6 +419,16 @@ def test_zaman_asimi_yedek_varken_tum_saglayici_sogur_ve_iki_arguman_uyumlu():
         gw.reset_fuse_for_tests()
 
 
+def test_deploy_chat_tur_effort_isaretine_uyar():
+    no_mark = gw._prepare("deploy", "chat", {"messages": [{"role": "user", "content": "selam"}]})
+    check(no_mark.get("reasoning_effort") == "high", f"işaretsiz deploy chat varsayılanı high: {no_mark}")
+    for mark, want in (("low", "none"), ("medium", "none"), ("high", "high"), ("xhigh", "max"), ("max", "max")):
+        msgs = [{"role": "system", "content": "", "_lucy_effort": mark}, {"role": "user", "content": "selam"}]
+        out = gw._prepare("deploy", "chat", {"messages": msgs})
+        check(out.get("reasoning_effort") == want, f"deploy chat {mark} -> {want}: {out}")
+        check(all("_lucy_effort" not in m for m in out["messages"]), f"_lucy_effort temizlenir ({mark})")
+
+
 def main():
     failed = []
     for name, fn in list(globals().items()):
