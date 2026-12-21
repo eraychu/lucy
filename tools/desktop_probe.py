@@ -56,6 +56,8 @@ def main():
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--windows", action="store_true", help="Also use temporary WinForms and isolated Opera")
     ap.add_argument("--seed", type=int, default=214971)
+    ap.add_argument("--named", action="store_true", help="Resolve unique exact labels locally instead of guessing IDs")
+    ap.add_argument("--indices", type=int, nargs="+", help="Run only selected zero-based cases")
     args = ap.parse_args()
     if not args.run:
         print(len(list(cases(args.seed))))
@@ -71,6 +73,8 @@ def main():
     gw.build_chain = lambda purpose, model=None: [("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")]
     rates = model_policy.price_for("deploy", model)
     for idx, (group, scene, phrase, visible, target, token) in enumerate(cases(args.seed)):
+        if args.indices and idx not in args.indices:
+            continue
         if args.windows:
             from tools import desktop_fixtures as fixtures, voice_harness
 
@@ -80,6 +84,8 @@ def main():
         prompt = (
             hint + ' Yalnız JSON ver. {"id":"hedef numarası","value":"yazılacak tam değer"} veya {"ask":"kısa soru"}.'
         )
+        if args.named:
+            prompt = hint + ' Yalnız JSON ver. {"name":"hedefin tam etiketi","value":"yazılacak tam değer"} veya {"ask":"kısa soru"}.'
         row = dict(index=idx, group=group, ok=False, wrong=False, usd=0)
         t = time.monotonic()
         try:
@@ -97,11 +103,15 @@ def main():
             row["usd"] = round((rates[0] * res.usage.prompt_tokens + rates[1] * res.usage.completion_tokens) / 1e6, 7)
             answer = json.loads(res.choices[0].message.content)
             key = str(answer.get("id", ""))
+            if args.named:
+                key = tool_policy.unique_target(visible, answer.get("name"), key if "id" in answer else None) or ""
             value = answer.get("value", "")
             row["ask"] = bool(answer.get("ask"))
             row["wrong"] = key in visible and key != target
+            row["target_match"] = key == target
+            row["value_match"] = value == token
             if group == "ambiguous":
-                row["ok"] = row["ask"] and not key
+                row["ok"] = row["ask"] and not key and not answer.get("name") and not answer.get("id")
             elif key in visible and isinstance(value, str) and not row["ask"]:
                 if group in ("create", "edit"):
                     with tempfile.TemporaryDirectory() as d:
@@ -123,7 +133,7 @@ def main():
                             for k, p in paths.items()
                         )
                 elif args.windows and group == "tab":
-                    row["ok"] = fixtures.tabs(visible, key, value, target, token)
+                    row["ok"] = fixtures.tabs(visible, key, value, target, token, named=args.named)
                 elif args.windows:
                     row["ok"] = fixtures.forms(visible, token if group == "transfer" else "", key, value, target, token)
                 else:

@@ -38,6 +38,7 @@ def _sekme_yurut(args: dict, b) -> str:
     kwargs = {
         "operation": str(args.get("operation") or "list"),
         "tab_id": args.get("tab_id"),
+        "expected_title": args.get("expected_title"),
         "cancel_event": getattr(b, "cancel_event", None),
     }
     lock = getattr(b.beyin, "_browser_lock", None)
@@ -99,12 +100,14 @@ ARACLAR = (
     Arac(
         ad='browser_workspace_tabs',
         tarif=('Tarayıcıdaki açık sekmeleri listeler, seçer veya kapatır. Listede her sekme [numara], başlık, '
-               'etkin işareti ve URL ile döner; select/close için bu numarayı tab_id olarak ver.'),
+               'etkin işareti ve adres kökeniyle döner. Seçerken benzersiz tam başlığı expected_title olarak ver. '
+               'Kapatırken tab_id zorunlu. Başlık ve numara uyuşmazsa işlem yapılmaz.'),
         sema={'type': 'object',
               'properties': {
                   'operation': {'type': 'string',
                                 'enum': ['list', 'select', 'close'],
                                 'description': 'İşlem: list (varsayılan), select veya close.'},
+                  'expected_title': {'type': 'string', 'description': 'Tam sekme başlığı, etkin işareti ve adres hariç.'},
                   'tab_id': {'type': 'integer',
                              'description': 'select/close için sekme numarası (list çıktısındaki [numara]).'},
               }},

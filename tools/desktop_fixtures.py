@@ -82,7 +82,7 @@ $t.Start()
         ]
 
 
-def tabs(labels, key, value, target, expected):
+def tabs(labels, key, value, target, expected, *, named=False):
     import re
     from tools import browser as b
 
@@ -115,7 +115,9 @@ def tabs(labels, key, value, target, expected):
                 return False
             listing = actor.call("tabs", operation="list")
             (tid,) = re.findall(r"^\[(\d+)\] " + re.escape(labels[key]) + r"(?: \(etkin\))?(?: — .*)?$", listing, re.M)
-            actor.call("tabs", operation="select", tab_id=int(tid))
+            selection = {"expected_title": labels[key]} if named else {"tab_id": int(tid)}
+            if not actor.call("tabs", operation="select", **selection).startswith(f"Sekme {tid} seçildi"):
+                return False
             state = actor.call("state")
             (eid,) = re.findall(r"^\[(\d+)\] <[^>]+> TestField", state, re.M)
             actor.call("type", element_id=int(eid), text=value, press_enter=False)

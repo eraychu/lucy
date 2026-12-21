@@ -1672,6 +1672,17 @@ class _BrowserActor:
             return "\n".join(lines)
 
         raw_id = kwargs.get("tab_id")
+        expected = kwargs.get("expected_title")
+        if expected is not None:
+            from core.tool_policy import unique_target
+            if raw_id is not None and type(raw_id) is not int:
+                return _hata("geçersiz tab_id")
+            if operation == "close" and raw_id is None:
+                return _hata("kapatmak için tab_id gerekli")
+            titles = {i: _summary(p)[0] for i, p in list(tabs.items())}
+            raw_id = unique_target(titles, expected, raw_id)
+            if raw_id is None:
+                return _hata("sekme başlığı benzersiz değil veya numarayla uyuşmuyor. Sekmeleri yeniden kontrol et.")
         if raw_id is None or (isinstance(raw_id, str) and not raw_id.strip()):
             return _hata("tab_id gerekli")
         if isinstance(raw_id, bool) or not isinstance(raw_id, int):
@@ -1692,6 +1703,8 @@ class _BrowserActor:
                 _BrowserActor._managed_tabs(self)
             return _hata(f"sekme bulunamadı: {tid}")
         title, url = _summary(page)
+        if expected is not None and title != expected:
+            return _hata("sekme başlığı değişti")
         label = title or "(başlık yok)"
         suffix = f" — {url}" if url else ""
         if operation == "select":
@@ -1873,10 +1886,11 @@ def browser_open(url: str, new_tab: bool = False, cancel_event=None) -> str:
     return _ACTOR.call("open", url=url, new_tab=bool(new_tab), cancel_event=cancel_event)
 
 
-def browser_workspace_tabs(operation: str = "list", tab_id=None, cancel_event=None) -> str:
+def browser_workspace_tabs(operation: str = "list", tab_id=None, cancel_event=None, expected_title=None) -> str:
     if _cancel_requested(cancel_event):
         return _CANCELED_MSG
-    return _ACTOR.call("tabs", operation=operation, tab_id=tab_id, cancel_event=cancel_event)
+    return _ACTOR.call("tabs", operation=operation, tab_id=tab_id, cancel_event=cancel_event,
+                       expected_title=expected_title)
 
 
 def browser_state(wait_text: str = "", wait_url: str = "", timeout_ms=None, cancel_event=None) -> str:

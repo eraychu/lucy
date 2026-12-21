@@ -50,6 +50,12 @@ class BrowserWorkspaceTest(unittest.TestCase):
         ids = _tab_ids(listing)
         self.assertEqual(set(ids), {"A", "B"})
         self.assertEqual(_active(listing), "B")
+        for operation in ("select", "close"):
+            conflict = self.actor.call("tabs", operation=operation, tab_id=ids["B"], expected_title="Tab A")
+            self.assertTrue(conflict.startswith("HATA:"), conflict)
+        self.assertEqual(_active(self.actor.call("tabs", operation="list")), "B")
+        self.assertIn("seçildi", self.actor.call("tabs", operation="select", expected_title="Tab A"))
+        self.assertEqual(_active(self.actor.call("tabs", operation="list")), "A")
         b_id = int(re.search(r"\[(\d+)\] <button> Button B", state_b).group(1))
         self.actor.call("tabs", operation="select", tab_id=ids["A"])
         state_a = self.actor.call("state")
@@ -84,6 +90,14 @@ class BrowserWorkspaceTest(unittest.TestCase):
             [self.actor._tab_summary(page) for page in pages],
             [("HTTP", "https://example.test:8443"), ("Data", "data:")],
         )
+
+    def test_exact_target_requires_unique_label_and_consistent_id(self):
+        from core.tool_policy import unique_target
+        labels = {1: "Pano eski", 2: "Pano", 3: "Pano"}
+        self.assertIsNone(unique_target(labels, "Pano", 2))
+        self.assertIsNone(unique_target(labels, "Pano eski", 2))
+        self.assertIsNone(unique_target(labels, "Pan"))
+        self.assertEqual(unique_target(labels, "Pano eski"), 1)
 
     def test_registered_metadata_shape(self):
         from core.arac.tarayici import ARACLAR
