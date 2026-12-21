@@ -27,6 +27,8 @@ if str(ROOT) not in sys.path:
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdtemp(prefix="jarvis_test_logs_")
 
 from perception import anticheat as ac  # noqa: E402
+from core import tool_result  # noqa: E402
+from core.turn import chain, effect_verify  # noqa: E402
 from tools import browser as B  # noqa: E402
 from tools import ui_tree  # noqa: E402
 from tools import uia_hands as U  # noqa: E402
@@ -327,9 +329,25 @@ def click_checks() -> None:
     be = FakeBackend(els)
     with Run(be):
         r = U.click("Tamam")
-        check("button: Invoke, named, no focus / pointer", r.startswith("ÇAĞRILDI: 'Tamam' (ButtonControl)")
+        check("button: Invoke, named, no focus / pointer, starts uncertain",
+              r.startswith("DOĞRULANAMADI —") and "ÇAĞRILDI: 'Tamam' (ButtonControl)" in r
               and "odak ve imleç alınmadan: Invoke" in r, r)
         check("button: Invoke gives no read-back -> says so, claims no success", U.UNCHANGED_LINE in r and "TIKLANDI" not in r, r)
+        cls = tool_result.classify(r, "click_ui_element")
+        check("unchanged Invoke result is classified unverified", cls.status == "unverified" and not cls.ok, cls.status)
+        skip = chain.skip_text([("click_ui_element", r)], "write_file", {"path": "x.txt", "content": "y"})
+        check("chain: a change after the unverified Invoke is held back",
+              bool(skip) and skip.startswith(chain.NOT_RUN_HEAD) and "click_ui_element" in skip and "unverified" in skip,
+              str(skip))
+        read_skip = chain.skip_text([("click_ui_element", r)], "read_file", {"path": "x.txt"})
+        check("chain: a look-up after the unverified Invoke still runs", read_skip is None, str(read_skip))
+        proof = effect_verify.TurnEvidence()
+        with effect_verify.per_call() as ev:
+            proof.observe("click_ui_element", {}, ev, r)
+        check("TurnEvidence: unchanged click marks uncertainty and stops to verify the target",
+              proof.uncertain.is_set() and not proof.verified
+              and proof.uncertainty_message() == "Hedefte beklenen değişikliği doğrulayamadım. Burada durdum.",
+              proof.uncertainty_message())
         check("button: untouched proof in the line", "imleç aynı kaldı (500,400)" in r and "ön pencere aynı kaldı" in r, r)
         check("pattern path never reaches the input hands or fronts a window", be.injected == [], str(be.injected))
         r = U.click("Seç")
@@ -439,11 +457,13 @@ def limits_checks() -> None:
         r = U.type_text("Gönder", "x", window="Test")
         check("same guard for typing", r.startswith("YAPILMADI") and "başka bir öğeyi" in r, r)
         r = U.click("Gönder")
-        check("no window named = same root as the judge: no guard", r.startswith("ÇAĞRILDI"), r)
+        check("no window named = same root as the judge: no guard",
+              r.startswith("DOĞRULANAMADI —") and "ÇAĞRILDI:" in r, r)
     be = FakeBackend({"Gönder": btn()}, judge={})
     with Run(be):
         r = U.click("Gönder", window="Test")
-        check("judge found none (fail-closed) or the same element: the hand acts", r.startswith("ÇAĞRILDI"), r)
+        check("judge found none (fail-closed) or the same element: the hand acts",
+              r.startswith("DOĞRULANAMADI —") and "ÇAĞRILDI:" in r, r)
 
     # kill switch
     be = FakeBackend({"Tamam": btn()})
@@ -458,7 +478,8 @@ def limits_checks() -> None:
         with Run(be), _World(protected):
             check("sensor precondition", bool(ac.protected_game(fresh=True)) is protected)
             r = U.click("Tamam")
-            check(f"real sensor, protected={protected}: the hand acts", r.startswith("ÇAĞRILDI"), r)
+            check(f"real sensor, protected={protected}: the hand acts",
+                  r.startswith("DOĞRULANAMADI —") and "ÇAĞRILDI:" in r, r)
 
 
 # ----------------------------------------------------------------------------- 5. typing

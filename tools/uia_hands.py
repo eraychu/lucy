@@ -681,6 +681,7 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
     if run.performed and run.after is not None:
         parts.append(facts(run.before, run.after) or "")
         if not visible_change(run.before, run.after):
+            parts.insert(0, "DOĞRULANAMADI — yeniden tıklamadan önce sonucu kontrol et.")
             parts.append(UNCHANGED_LINE)
     else:   # still inside the call (a modal dialog holds Invoke), or the read-back hung
         post = _snapshot(be, None, be.wins(tgt.pid))
