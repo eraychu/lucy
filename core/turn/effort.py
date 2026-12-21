@@ -164,6 +164,8 @@ def round_outcomes(calls) -> list[Outcome]:
     out = []
     for name, args, text in calls or ():
         t = str(text or "")
+        if tool_result.pending_click(name, t):
+            continue  # A new status awaits model review. Neither a failed approach nor a verified action.
         if t.lstrip().startswith(NOT_RUN_HEAD):
             continue   # a step held back behind a failed one never ran: not an approach that failed (core/turn/chain.py)
         a = args if isinstance(args, dict) else {}

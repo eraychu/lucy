@@ -27,6 +27,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from tools import uia_feedback
 from core.turn.voice_draft import dispatch_guard, may_dispatch
 from core.jarvis_log import swallowed as _swallowed
 
@@ -549,6 +550,7 @@ class _Run:
     before: dict | None = None
     after: dict | None = None
     wins_before: dict | None = None
+    feedback: str = ""
     shots: object = None
     acting: bool = False
     performed: bool = False
@@ -641,6 +643,10 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
         state = be.read_state(tgt, pats)
         run.before = _snapshot(be, state, be.wins(tgt.pid))
         run.wins_before = run.before["wins"]
+        labels = None
+        if (way is _INVOKE and not double and not right and tgt.ctype == "ButtonControl"
+                and tgt.visible and not tgt.offscreen and not tgt.password and tgt.pid and tgt.root_hwnd):
+            labels = uia_feedback.snapshot(tgt)
         if tgt.offscreen:
             try:
                 be.scroll_into_view(pats)
@@ -659,6 +665,10 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
             return
         run.performed = True
         run.after = _snapshot(be, be.read_state(tgt, pats), be.wins(tgt.pid))
+        if labels and not visible_change(run.before, run.after) and allowed():
+            time.sleep(0.15)  # Invoke can post a message and return before the UI updates.
+            if allowed():
+                run.feedback = uia_feedback.observation(labels, uia_feedback.snapshot(tgt))
 
     done, _val, exc = be.call(work, wait)
     early = _early(be, wait, run, done, exc, "UI Tıklama")
@@ -680,7 +690,9 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
     parts = [head]
     if run.performed and run.after is not None:
         parts.append(facts(run.before, run.after) or "")
-        if not visible_change(run.before, run.after):
+        if done and run.feedback:
+            parts.insert(0, run.feedback)
+        elif not visible_change(run.before, run.after):
             parts.insert(0, "DOĞRULANAMADI — yeniden tıklamadan önce sonucu kontrol et.")
             parts.append(UNCHANGED_LINE)
     else:   # still inside the call (a modal dialog holds Invoke), or the read-back hung

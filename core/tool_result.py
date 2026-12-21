@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 
 STATUSES = ("ok", "error", "denied", "blocked", "timeout", "empty", "unverified", "deferred")
+SIBLING_FEEDBACK_PREFIX = "YAN ÖĞE METNİ DEĞİŞTİ —"
 
 _RULES: list[tuple[str, re.Pattern]] = [
     ("denied", re.compile(r"^\s*Kullanıcı onay vermedi")),
@@ -62,6 +63,10 @@ _FILE_BATCH = frozenset({"make_dir", "move_path", "copy_path", "zip_paths", "unz
 _DOC_OUTPUT = frozenset({"write_document", "edit_document", "make_qr", "save_screenshot", "transcribe_media"})
 
 
+def pending_click(tool, text) -> bool:
+    return tool == "click_ui_element" and unwrap(text).lstrip().startswith(SIBLING_FEEDBACK_PREFIX)
+
+
 def classify(text, tool: str = "") -> ToolResult:
     """Araç çıktısı → yapısal sonuç. Boş çıktı `empty` sayılır."""
     t = str(text or "")
@@ -76,6 +81,8 @@ def classify(text, tool: str = "") -> ToolResult:
         return ToolResult("error", t, tool)
     if tool == "ekranda_yap" and head.startswith(("[ekranda_yap] Çizim tuvalde ama",
                                                  "[ekranda_yap] Yapıldı (elin sözü;")):
+        return ToolResult("unverified", t, tool)
+    if pending_click(tool, head):
         return ToolResult("unverified", t, tool)
     for status, rx in _RULES:
         if rx.search(head):

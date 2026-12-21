@@ -313,6 +313,40 @@ def evidence_checks() -> None:
 
 
 # ----------------------------------------------------------------------------- 3. act_click / click (fake backend)
+def feedback_checks() -> None:
+    from types import SimpleNamespace as NS
+    from unittest.mock import patch
+    from core.turn import effort
+    from tools import uia_feedback as feedback
+
+    label = NS(ControlTypeName="TextControl", ProcessId=7, IsPassword=False, IsOffscreen=False,
+               Name="", GetRuntimeId=lambda: (42, -3), GetNextSiblingControl=lambda: None)
+    parent = NS(ProcessId=7, ClassName="App", GetRuntimeId=lambda: (42, 5), GetFirstChildControl=lambda: label)
+    target = NS(pid=7, elem=NS(GetParentControl=lambda: parent))
+    before = feedback.snapshot(target)
+    label.Name = "Seçildi"
+    after = feedback.snapshot(target)
+    for prop, value in (("IsPassword", True), ("IsOffscreen", True), ("ProcessId", 8), ("ControlTypeName", "EditControl")):
+        with patch.object(label, prop, value):
+            check("ignore " + prop, not feedback.snapshot(target))
+    check("unchanged or replaced label", not feedback.observation(before, before)
+          and not feedback.observation(before, {99: "başka"}))
+    check("ambiguous changes", not feedback.observation({1: "", 2: ""}, {1: "a", 2: "b"}))
+    with Run(FakeBackend({"Tamam": btn()})), patch.object(feedback, "snapshot", side_effect=[before, after]):
+        result = U.click("Tamam")
+    name, args = "click_ui_element", {"target_name": "Tamam"}
+    wrapped = f'<dis_veri kaynak="test">{result}</dis_veri>'
+    check("empty to visible, no success", "Seçildi" in result and U.UNCHANGED_LINE not in result
+          and tool_result.classify(wrapped, name).status == "unverified", result)
+    check("hold dependent action", bool(chain.skip_text([(name, wrapped)], name, {"target_name": "İleri"})))
+    proof = effect_verify.TurnEvidence()
+    with effect_verify.per_call() as ev:
+        proof.observe(name, args, ev, wrapped)
+    check("reconsider without retry", not proof.uncertain.is_set() and not proof.verified
+          and not proof.admit(name, {"target_name": " TAMAM "}) and proof.admit(name, {"target_name": "İleri"}))
+    check("no premature failure advice", not effort.Ladder().after_round([(name, args, wrapped)]).failed)
+
+
 def click_checks() -> None:
     print("click ways")
     els = {
@@ -776,6 +810,7 @@ def browser_checks() -> None:
 def main() -> int:
     table_checks()
     evidence_checks()
+    feedback_checks()
     click_checks()
     limits_checks()
     type_checks()

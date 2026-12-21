@@ -12,10 +12,17 @@ import contextlib
 import contextvars
 import time
 import threading
+import unicodedata
 
 VERIFIED = "verified"
 UNVERIFIED = "unverified"
 NOT_APPLICABLE = "not_applicable"
+
+
+def _norm_target(value) -> str:
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in ("Mn", "Cf"))
+    return " ".join(text.split())
 
 
 class TurnEvidence:
@@ -27,8 +34,16 @@ class TurnEvidence:
         self._lock = threading.Lock()
         self._live_started = False
         self._missing_result = ""
+        self._unsafe_click_targets: set[str] = set()
 
     def admit(self, name, args):
+        args = args if isinstance(args, dict) else {}
+        if name == "click_ui_element":
+            target = _norm_target(args.get("target_name"))
+            if target:
+                with self._lock:
+                    if target in self._unsafe_click_targets:
+                        return False
         if name != "live_control" or str(args.get("action")).strip().lower() != "run":
             return True
         with self._lock:
@@ -42,6 +57,13 @@ class TurnEvidence:
 
         if verified_for(evidence, name):
             self.verified.append(name)
+            return
+        args = args if isinstance(args, dict) else {}
+        if tool_result.pending_click(name, result):
+            target = _norm_target(args.get("target_name"))
+            if target:
+                with self._lock:
+                    self._unsafe_click_targets.add(target)
             return
         live = name == "live_control" and str(args.get("action")).strip().lower() == "run"
         guarded = name in ("type_into_ui_element", "click_ui_element", "edit_file",
