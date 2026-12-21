@@ -99,9 +99,9 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("oyun", "Eray'ın bir oyunu Lucy'ye devretmesi: oyunu onun oynamasını istemesi (\"şu oyunu sen oyna\", \"ben "
        "gelene kadar oyna\", \"oyunu sana bırakıyorum\"); oyunu yalnız açmak ya da kapatmak değil", "tool",
        {"get_active_context"},
-       "Oyunu canlı görmek ve oynamak için doğrudan `live_control(action='run', seconds=90, window=..., goal=...)` "
-       "kullan; `run` duraklatma menüsünü ve 3B/2B geçişini kendi halleder (öncesinde gereksiz `inspect` veya "
-       "`press_keys` ile vakit kaybetme). Durdurmak için `action='stop'`. Oturum başlamadan oynadığını söyleme."),
+       "Oyunu canlı görmek ve oynamak için doğrudan `live_control` (action='run', seconds=90, window=..., goal=...) "
+       "kullan; action='run' duraklatma menüsünü ve 3B/2B geçişini kendi halleder (öncesinde gereksiz inspect veya "
+       "tuş basma ile vakit kaybetme). Durdurmak için action='stop'. Oturum başlamadan oynadığını söyleme."),
     _y("anlatim", "izlenen videoyu sürekli anlatmak/yorumlamak ya da bunu bırakmak", "tool",
        {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
        "Sürekli anlatım için `start_video_commentary` (mode=\"anlatim\"); anlatım yalnız `watch_context`/`see_screen` "
