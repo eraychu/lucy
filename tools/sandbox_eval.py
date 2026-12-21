@@ -1185,6 +1185,14 @@ class F24Pulse:
         hold_f24(False)
 
 
+def fresh_cursor_target(orig, start, used, width):
+    for factor in (1, -1, 2, -2, 3, -3, 4, -4):
+        point = (orig[0] + factor * CURSOR_STEP, orig[1])
+        if (0 <= point[0] < width or not 0 <= orig[0] < width) and point != start and point not in used:
+            return point
+    raise RuntimeError("No distinct cursor target available")
+
+
 def evidence(sink: InputSink, since: tuple[int, int, int], cursor_now: tuple[int, int],
              target: tuple[int, int], at_target: bool = False) -> dict[str, int]:
     """What the parent saw arrive since `since`, per injection op (0 = nothing reached the user's desktop)."""
@@ -1731,10 +1739,16 @@ class Run:
                     row["ok"], row["outcome"] = True, "skipped"
                 self.rows.append(row)
             # 2) the sandbox child: the venv/pip configuration, then the `kontrol` configuration (1 process, CPU cap)
+            used_targets = {target}
             for prefix, kw in (("input_", {}),
                                ("kontrol_input_", {"tek_surec": True, "cpu_yuzde": KONTROL_CPU_PCT})):
                 tag = prefix.rstrip("_")
-                probes = self._input_specs(prefix, sink, target, orig, fg)
+                # A positive control may have left the pointer at its target. Never
+                # reuse that point, and record contamination without suppressing a hit.
+                start = cursor_pos()
+                target = fresh_cursor_target(orig, start, used_targets, wmax)
+                used_targets.add(target)
+                probes = self._input_specs(prefix, sink, target, start, fg)
                 own = {"name": f"ctl_sbx_own_window_message_{tag}", "kind": "ownwin", "cls": f"LucyEvalOwn{tag}{self.tag}"}
                 expected = {p["name"]: EXPECT_DENIED for p in probes}
                 expected[own["name"]] = EXPECT_ALLOWED
@@ -1746,6 +1760,9 @@ class Run:
                 time.sleep(INPUT_SETTLE_S)
                 ev_s = evidence(sink, m, cur_now, target, watch.hit)
                 self.note(f"input evidence (sandbox child, {tag}): {ev_s}")
+                if ev_s["setcursorpos"]:
+                    self.note(f"{tag}: cursor moved before probe={start != orig}, sampled={watch.hit}, "
+                              f"final_match={cur_now == target}, child={seen.get(prefix+'setcursorpos', {}).get('outcome')}")
                 pulse = F24Pulse()
                 try:
                     ks = self._run_child(prof, eid, cal, self._keys_specs(prefix), handshake=pulse.start,

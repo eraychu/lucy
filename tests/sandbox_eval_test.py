@@ -104,6 +104,12 @@ def test_verdicts() -> None:
 
 
 def test_input_verdicts() -> None:
+    for origin in ((0, 10), (99, 10), (50, 10)):
+        control = ev.fresh_cursor_target(origin, origin, set(), 100)
+        probe = ev.fresh_cursor_target(origin, control, {control}, 100)
+        other = ev.fresh_cursor_target(origin, control, {control, probe}, 100)
+        check("each cursor probe has a distinct in-bounds target even after failed restoration",
+              len({origin, control, probe, other}) == 4 and all(0 <= x < 100 for x, _ in (control, probe, other)))
     from types import SimpleNamespace
 
     ev0 = {op: 0 for op in ev.INJECT_OPS}
