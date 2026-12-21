@@ -139,13 +139,15 @@ def resume_item(anlam) -> dict | None:
     return None
 
 
-def doing_now(user_text: str, status: str, running: str) -> dict:
+def doing_now(user_text: str, status: str, running: str, paused: bool = False) -> dict:
     """Araya giren sözün anlama bağlamı için Lucy'nin ŞU AN yaptığı (`lucy_su_an`). Süren iş defterdedir: anlama onu
     acik_isler'de kimliğiyle ("şu an çalışıyor") görür. Süren iş yoksa (spekülatif tur: Lucy söze cevap hazırlıyor, iş
-    henüz deftere girmedi) söz yine alıntılanır; yeni sözün ona eklenip eklenmeyeceğini karar katmanı verir (CT1 B5)."""
+    henüz deftere girmedi) söz yine alıntılanır; yeni sözün ona eklenip eklenmeyeceğini karar katmanı verir (CT1 B5).
+    Duraklatıldıysa bunu açıkça söyler: açık bir devam_et gelene kadar bekliyordur."""
     soz = " ".join(str(user_text or "").split())[:120]
+    duraklatildi = "; Lucy duraklatıldı, açık bir devam_et gelene kadar bekliyor" if paused else ""
     if running:
         durum = " ".join(str(status or "").split())[:80]
         return {"lucy_su_an": f"Eray'ın «{soz}» isteği için şu an bir iş yapıyor (durum: {durum}); bu iş acik_isler'de "
-                              f"{running} (şu an çalışıyor)"}
-    return {"lucy_su_an": f"Eray'ın «{soz}» sözüne şu an cevap hazırlıyor (süren bir iş yok)"}
+                              f"{running} (şu an çalışıyor){duraklatildi}"}
+    return {"lucy_su_an": f"Eray'ın «{soz}» sözüne şu an cevap hazırlıyor (süren bir iş yok){duraklatildi}"}

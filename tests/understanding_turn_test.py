@@ -233,6 +233,51 @@ def decide_interruption():
     check(I(None, False) == "durum", "anlaşılamazsa iş sürer, Lucy durumu söyler (anlaşılamayan sözde iş yapılmaz)")
 
 
+def resume_after_add():
+    from core.understanding.turn import decide_interruption as I, resume_after_add as R
+
+    base = dict(durum_degisikligi=[{"tur": "devam_et"}], yonlendirme=True)
+    a = A(**base)
+    check(I(a, True, "t1") == "ekle", "duraklatılmış işe yönlendirmeli devam_et ekle kararı")
+    check(R(a, True, "t1") is True, "duraklatılmış işe eklenen açık devam_et duraklatmayı kaldırır")
+    check(R(a, False, "t1") is False, "duraklatılmamışsa resume_after_add yok")
+    check(R(a, True, "") is False, "süren iş yoksa resume_after_add yok")
+    check(R(None, True, "t1") is False, "anlam yoksa resume_after_add yok")
+    check(R(A(durum_degisikligi=[{"tur": "devam_et"}], kime="baska", yonlendirme=True), True, "t1") is False,
+          "başkasına söz resume_after_add değil")
+    check(R(A(durum_degisikligi=[{"tur": "devam_et"}]), True, "t1") is False, "yonlendirme yoksa resume_after_add yok")
+    check(R(A(**dict(base, netlestir="hangi iş?")), True, "t1") is False, "netleştirme resume_after_add değil")
+    check(R(A(**dict(base, is_sonucu_sorusu=True)), True, "t1") is False, "sonuç sorusu resume_after_add değil")
+    check(R(A(durum_degisikligi=[{"tur": "devam_et"}, {"tur": "beklet"}], yonlendirme=True), True, "t1") is False,
+          "başka değişiklik varken resume_after_add yok")
+    check(R(A(durum_degisikligi=[{"tur": "devam_et", "is_id": "t2"}], yonlendirme=True), True, "t1") is False,
+          "başka işe devam_et resume_after_add değil")
+
+
+def resume_after_add_wiring():
+    import mind.turn_control as TC
+
+    class Ev:
+        def wait(self, timeout=None):
+            return True
+
+    seen = {}
+
+    def fake_start(text, hints=None, running=None):
+        seen["hints"] = hints
+        return {"ev": Ev(), "anlam": A(durum_degisikligi=[{"tur": "devam_et"}], yonlendirme=True)}
+
+    with patch.object(TC, "_start_understanding", fake_start), \
+            patch.object(TC, "_turn_running", lambda worker=None: "t1"), \
+            patch.object(TC, "_log_interruption", lambda *a, **k: None):
+        box, act = TC._understand_interruption("devam et, kırmızıyı seç", "önceki", "durum", True, hearing="düşük güven")
+    check(isinstance(seen["hints"].get("lucy_su_an"), str) and "duraklatıldı" in seen["hints"]["lucy_su_an"],
+          "duraklatılmış iş anlamaya söylenir (lucy_su_an metni)")
+    check(seen["hints"].get("duyma") == "düşük güven", "duyma ipucu korunur")
+    check(act == "ekle" and box["paused"] is True and box["resume_after_add"] is True and box["running"] == "t1",
+          "anlama kutusu paused ve resume_after_add taşır")
+
+
 def quick_actions_run_verified():
     from core.understanding import turn as T
 
@@ -281,6 +326,8 @@ def main():
         decide_turn()
         posture_request_goes_to_her_full_reply()
         decide_interruption()
+        resume_after_add()
+    resume_after_add_wiring()
     quick_actions_run_verified()
     voice_loop_has_no_keyword_gates()
     print(f"ANLAMA TUR KARARI TESTI GECTI ({PASS} kontrol)")

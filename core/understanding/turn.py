@@ -30,6 +30,32 @@ def _turs(anlam: Anlam, running: str = "") -> set:
     return {d.tur for d in anlam.changes() if not _job_targeted(d, running)}
 
 
+def resumes_paused(anlam: Anlam | None, paused: bool, running: str = "") -> bool:
+    """Paused job resumes only on an explicit, applicable `devam_et` together with unambiguous addressed steering."""
+    if not paused or anlam is None or anlam.kime != "lucy":
+        return False
+    turs = _turs(anlam, running)
+    if "devam_et" not in turs:
+        return False
+    if turs & {"durdur", "beklet", "vazgec", "programi_kapat"}:
+        return False
+    return bool(getattr(anlam, "yonlendirme", False) is True
+                and not anlam.netlestir and not anlam.is_sonucu_sorusu)
+
+
+def resume_after_add(anlam: Anlam | None, paused: bool, running: str = "") -> bool:
+    """An addendum while paused is also an explicit resume: clear pause once the addendum lands on that turn."""
+    if not paused or not running or anlam is None or anlam.kime != "lucy":
+        return False
+    if getattr(anlam, "yonlendirme", False) is not True:
+        return False
+    if anlam.netlestir or anlam.is_sonucu_sorusu:
+        return False
+    if _turs(anlam, running) != {"devam_et"}:
+        return False
+    return decide_interruption(anlam, paused, running) == "ekle"
+
+
 def holds_playback(anlam: Anlam | None) -> bool:
     """A no-reply verdict can still tell Lucy to stop the clip that was playing."""
     return bool(anlam and anlam.kime == "lucy" and _turs(anlam) & {"durdur", "beklet", "sessizlik"})

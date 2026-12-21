@@ -253,13 +253,13 @@ def _understand_interruption(text, user_text, status, paused, worker=None, heari
     # Tur kimliği anlama iş parçacığı başlamadan alınır: yük altında beyin anlama sürerken turu kapatırsa kimlik
     # silinir; geç alınan "" kimlik eki "birleşik" yapıp biten işin cevabını atıyordu (Y1 bekçi, yarış testi).
     key = _lane.turn_task(worker) if worker is not None else ""
+    hints = _interruption.doing_now(user_text, status, running, paused=paused)
     if hearing:   # CT1 B4 N2: tetiksiz kısık söz "yankı olabilir" bilgisiyle gider; karar Anlama'nın
-        box = _start_understanding(text, hints=dict(_interruption.doing_now(user_text, status, running), duyma=hearing),
-                                   running=running)
-    else:
-        box = _start_understanding(text, hints=_interruption.doing_now(user_text, status, running), running=running)
+        hints["duyma"] = hearing
+    box = _start_understanding(text, hints=hints, running=running)
     box["running"] = running
     box["key"] = key
+    box["paused"] = bool(paused)
     box["ev"].wait(8.0)
     # CT1 final N1: söz iş açılmadan geldiyse iş anlama sürerken başlamış olabilir — karar ve durdurma TAZE süren işle
     # (eskiden "onu boşver" kimliksiz durduruyordu: iş "durduruldu" ama nedeni yazılmıyordu).
@@ -267,7 +267,26 @@ def _understand_interruption(text, user_text, status, paused, worker=None, heari
         box["key"] = box["key"] or _lane.turn_task(worker)
         if not running:
             running = box["running"] = _turn_running(worker)
-    return box, decide_interruption(box["anlam"], paused, running)
+    act = decide_interruption(box["anlam"], paused, running)
+    _log_interruption(act, box["anlam"], paused, running, box["key"])
+    from core.understanding.turn import resume_after_add
+    box["resume_after_add"] = resume_after_add(box["anlam"], paused, running)
+    return box, act
+
+
+def _log_interruption(act, anlam, paused, running, key):
+    """Sanitized interruption decision + pause state for diagnosis: never the uttered text or its meaning."""
+    try:
+        from core.system_log import system_log
+
+        steering = bool(anlam is not None and getattr(anlam, "kime", "") == "lucy"
+                        and getattr(anlam, "yonlendirme", False) is True and not getattr(anlam, "netlestir", ""))
+        system_log("info", "anlama",
+                   f"araya giren söz kararı: karar={act} | duraklatılmış={bool(paused)} | "
+                   f"yönlendirme={str(steering).lower()} | süren={running or '-'} | "
+                   f"tur_kimliği={key or '-'}", echo_console=False)
+    except (ImportError, OSError, TypeError, ValueError, AttributeError):
+        _swallowed()
 
 
 def _turn_running(worker=None):

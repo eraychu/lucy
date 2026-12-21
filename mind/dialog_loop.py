@@ -352,6 +352,8 @@ def run_text_mode(jarvis):
                 ek = _add_to_turn(said, prompt_text, box_i, t, anlam_box) if act == "ekle" else None
                 if ek and ek[0] == "ek":
                     hold.revise()
+                    if box_i.get("resume_after_add") and ek[2] == box_i.get("running"):
+                        pause_event.clear()
                     if ek[1:] not in ek_keys:
                         ek_keys.append(ek[1:])
                     print(f"\n[LUCY] Süren işe eklendi: {said}")
@@ -1398,6 +1400,8 @@ def run_voice_mode(jarvis):
             if ek and ek[0] == "ek":
                 if hold:
                     hold.revise()
+                if box_i.get("resume_after_add") and ek[2] == box_i.get("running"):
+                    pause_event.clear()
                 if ek[1:] not in ek_keys:
                     ek_keys.append(ek[1:])
                 print(f"\n[LUCY] Süren işe eklendi: {interruption}")
