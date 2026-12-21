@@ -1,5 +1,6 @@
 """Skills playbook: saved only from achieved turns, retrieved by meaning (embeddings), old rows inert.
 Fake vectors, no network, private temp DB."""
+import importlib
 import sys
 import tempfile
 from pathlib import Path
@@ -87,6 +88,118 @@ def test_context_is_framed_as_a_hint():
     S.save_skill("mesaj at", "mesaj at", ["open_app", "type_text"], vector=WA)
     txt = S.format_skills_context("mesaj gönder", query_vec=WA_PARAPHRASE)
     assert "ipucu, talimat değil" in txt and "open_app -> type_text" in txt
+
+
+def test_cluster_matching_uses_fixed_first_vector():
+    _reset()
+    actions = ["read_file", "edit_file"]
+    first = vec(1.0, 0.0)
+    near_first = vec(0.85, 0.5267827)     # cosine 0.85 with first -> same cluster
+    near_near = vec(0.5, 0.8660254)       # cosine 0.5 with first, 0.88 with near_first
+    S.record_outcome(actions, True, first)
+    S.record_outcome(actions, True, near_first)
+    rows = S.list_skills()
+    assert len(rows) == 1 and rows[0]["success_count"] == 2
+    with knowledge.connect() as db:
+        anchor = db.execute("SELECT embedding FROM skills").fetchone()["embedding"]
+    assert bytes(anchor) == S._to_blob(first)
+    S.record_outcome(actions, True, near_near)   # must not match a moved anchor
+    rows = S.list_skills()
+    assert len(rows) == 2
+    assert sorted(row["success_count"] for row in rows) == [1, 2]
+
+
+def test_ambiguous_and_corrupt_vectors_do_not_learn():
+    _reset()
+    actions = ["read_file", "edit_file"]
+    for bad in (None, [], [float("nan")] * 16, [float("inf")] + [0.0] * 15,
+                np.zeros(16), "gizli kişisel not"):
+        S.record_outcome(actions, True, bad)
+        S.record_outcome(actions, False, bad)
+    assert S.list_skills() == []
+    left = vec(1.0, 0.0)
+    right = vec(0.6, 0.8)                 # cosine 0.6 with left -> separate cluster
+    between = vec(0.8, 0.4)               # cosine 0.894 with both -> ambiguous
+    for _ in range(2):
+        S.record_outcome(actions, True, left)
+        S.record_outcome(actions, True, right)
+    before = sorted((row["name"], row["success_count"]) for row in S.list_skills())
+    S.record_outcome(actions, True, between)
+    S.record_outcome(actions, False, between)
+    after = sorted((row["name"], row["success_count"]) for row in S.list_skills())
+    assert after == before
+    assert not S.format_skills_context("x", query_vec=between)
+    assert "edit_file" in S.format_skills_context("x", query_vec=left)
+    assert "edit_file" in S.format_skills_context("x", query_vec=right)
+
+
+def test_manual_skills_preserved_and_old_contextless_autos_hidden():
+    _reset()
+    S.save_skill("elle kayıt", "elle", ["open_app", "type_text"], vector=WA)
+    actions = ["read_file", "edit_file"]
+    S.record_outcome(actions, True, WA)
+    S.record_outcome(actions, True, WA)
+    S.record_outcome(actions, False, WA)
+    txt = S.format_skills_context("x", query_vec=WA)
+    assert "open_app -> type_text" in txt
+    assert "read_file" not in txt
+    manual = next(row for row in S.list_skills() if row["name"] == "elle kayıt")
+    assert manual["success_count"] == 1
+    _reset()
+    S.save_skill("Geri okuma · read_file → edit_file", "eski", ["read_file", "edit_file"], vector=WA)
+    with knowledge.connect() as db:
+        db.execute("UPDATE skills SET success_count = 5")
+    S.save_skill("elle kayıt", "elle", ["open_app", "type_text"], vector=WA_PARAPHRASE)
+    txt = S.format_skills_context("x", query_vec=WA_PARAPHRASE)
+    assert "open_app -> type_text" in txt
+    assert "read_file" not in txt
+
+
+def test_separate_context_keys_and_scoped_retraction():
+    _reset()
+    actions = ["read_file", "edit_file"]
+    for _ in range(2):
+        S.record_outcome(actions, True, WA)
+    assert S.format_skills_context("x", query_vec=WA)
+    S.record_outcome(actions, False, UNRELATED)   # no matching cluster -> no-op
+    assert len(S.list_skills()) == 1
+    assert "edit_file" in S.format_skills_context("x", query_vec=WA)
+    for _ in range(2):
+        S.record_outcome(actions, True, UNRELATED)
+    rows = [row for row in S.list_skills() if str(row["name"]).startswith("Geri okuma · ")]
+    assert len(rows) == 2 and len({row["name"] for row in rows}) == 2
+    assert all(" → " in row["name"] and " · #" in row["name"] for row in rows)
+    assert all(row["trigger_hint"] == S._AUTO_HINT for row in rows)
+    S.record_outcome(actions, False, WA)
+    assert S.format_skills_context("x", query_vec=WA) == ""
+    assert "edit_file" in S.format_skills_context("x", query_vec=UNRELATED)
+    _reset()
+    opposite = vec(-1.0, -0.1, 0.0)
+    S.record_outcome(actions, True, WA)
+    S.record_outcome(actions, True, WA)
+    S.record_outcome(actions, False, opposite)   # opposite request must not retract WA cluster
+    assert len(S.list_skills()) == 1
+    assert "edit_file" in S.format_skills_context("x", query_vec=WA)
+    S.record_outcome(actions, True, np.ones(8, dtype=np.float32))   # wrong dimension for the existing cluster
+    assert len(S.list_skills()) == 1
+    assert S.list_skills()[0]["success_count"] == 2
+    _reset()
+    S.record_outcome(["read_file", "Eray'ın gizli notu"], True, WA)
+    assert S.list_skills() == []
+
+
+def test_transfer_in_fresh_session():
+    _reset()
+    actions = ["read_file", "edit_file"]
+    S.record_outcome(actions, True, WA)
+    S.record_outcome(actions, True, WA)
+    S2 = importlib.reload(S)
+    txt = S2.format_skills_context("yeni oturum", query_vec=WA_PARAPHRASE)
+    assert "read_file -> edit_file" in txt
+    assert S2.format_skills_context("başka", query_vec=UNRELATED) == ""
+    row, = S2.list_skills()
+    assert S2.remove_skill(row["id"])
+    assert not S2.format_skills_context("unut", query_vec=WA)
 
 
 # -- the save site in core/brain.py ------------------------------------------------------------------------------
