@@ -182,6 +182,21 @@ def unique_target(labels, name, selected=None):
     return matches[0]
 
 
+_TOOL_DIRECTIVES = (
+    (("write_file",),
+     "Dosyanın tamamını değiştirme isteğinde yol ve yeni içerik açıksa doğrudan `write_file` kullan. "
+     "Kısmi düzenlemede kalan içeriği koru."),
+    (("type_into_ui_element",),
+     "Kutuya yazma isteğinde pencere ve alan tek ve açıksa doğrudan `type_into_ui_element` kullan "
+     "(window=pencere, target_name=tam alan adı)."),
+    (("inspect_ui_tree",),
+     "Penceredeki alan adlarını kontrol etmen gerekirse `inspect_ui_tree` aracına window ver."),
+    (("browser_workspace_tabs", "browser_state", "browser_type"),
+     "Açık sekmede forma yazma isteğinde tam başlık biliniyorsa `browser_workspace_tabs` ile select ve "
+     "expected_title kullan. `browser_state` ile alanı bulup `browser_type` ile yaz."),
+)
+
+
 def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
     """Geç ipucu mesajı (dinamik blok, önbellekli önekten sonra): anlaşılan istek / kural notu + önerilen araçlar
     (çekirdek dışı, sıralı). Yalnız önerileri daraltır, sunulan şemalara dokunmaz."""
@@ -190,6 +205,7 @@ def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
     hint = str(plan.get("hint") or "").strip()
     extra = set(plan.get("tools") or ()) - ALWAYS
     extra.difference_update(excluded)
+    available = None
     if definitions is not None:
         available = {(d.get("function") or {}).get("name") for d in definitions}
         available.difference_update(excluded)
@@ -199,6 +215,10 @@ def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
             hint += " Bu turda sunulmuyor, deneme: " + ", ".join(missing) + "."
     if extra:
         hint = (f"{hint} " if hint else "") + "Önerilen araçlar: " + ", ".join(sorted(extra)) + "."
+    if hint and available is not None:
+        direct = [text for tools, text in _TOOL_DIRECTIVES if set(tools) <= available]
+        if direct:
+            hint += " " + " ".join(direct)
     if hint:
         hint += (" İstenen sonucu, hedefi, sadece/olumsuzluk sınırlarını ve korunacakları birlikte değerlendir. "
                  "Düzeltmede yalnız değişen kısmı güncelle. Hedef değiştiyse işlem, değer ve yasaklar aksi söylenmedikçe "
@@ -212,4 +232,6 @@ def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
                  "Birbirinden bağımsız okumaları aynı turda yap. Bağımlı seçimde sonucu bekle. "
                  "Belirsiz etkide tekrarlamadan önce geri oku, eksik kanıtı bildir.")
         hint += " Yalnız bu turda sunulan araçları kullan. Yeterli ve güncel kanıtı tekrar okuma."
+        hint += (" Hedef geri okumayla doğrulandıysa tamamlanan kısmı bildir. Korunan öğelere işlem yapmadığını "
+                 "eylemlerinden söyleyebilirsin. Bağımsız kontrol etmediğin değerleri doğrulanmış gibi sunma.")
     return f"[ARAÇ İPUCU] {hint}" if hint else ""

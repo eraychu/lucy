@@ -166,6 +166,98 @@ def test_observer_state_probe():
     run("find", "{\"found\":true,\"value\":\"ab\"}")   # same result again: a loop
     check(any(a["code"] == "repeat_loop" for a in observer.summary(tid)["anomalies"]), "same call, same result")
 
+    for i, name in enumerate(("read_file", "list_dir", "browser_state")):
+        probe_tid = f"ck-obs-probe-{i}"
+
+        def run_probe(preview):
+            observer.on_event({"task_id": probe_tid, "kind": "tool_started", "name": name, "args": "{\"q\":1}"})
+            observer.on_event({"task_id": probe_tid, "kind": "tool_finished", "name": name, "ok": True,
+                               "preview": preview})
+
+        run_probe("first content")
+        run_probe("changed content")   # same call, different result: verification, not a loop
+        check(not any(a["code"] == "repeat_loop" for a in observer.summary(probe_tid)["anomalies"]),
+              f"{name}: re-read after a change")
+        run_probe("changed content")   # same result again: a loop
+        check(any(a["code"] == "repeat_loop" for a in observer.summary(probe_tid)["anomalies"]),
+              f"{name}: same call, same result")
+
+
+def test_observer_parallel_state_probes():
+    """Two concurrent calls on the same tool must not overwrite each other's pending signature."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    def parallel_round(tid, preview_a, preview_b):
+        # Start A, then B, and finish A while B is still pending.
+        started, release = threading.Event(), threading.Event()
+
+        def emit(kind, **fields):
+            observer.on_event({"task_id": tid, "kind": kind, "name": "read_file", **fields})
+
+        def first():
+            emit("tool_started", args='{"path":"a.txt"}')
+            started.set()
+            assert release.wait(5)
+            emit("tool_finished", ok=True, preview=preview_a)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(first)
+            assert started.wait(5)
+            emit("tool_started", args='{"path":"b.txt"}')
+            release.set()
+            future.result(timeout=5)
+            emit("tool_finished", ok=True, preview=preview_b)
+
+    tid = "ck-obs-parallel"
+    parallel_round(tid, "alpha one", "beta one")
+    parallel_round(tid, "alpha two", "beta two")   # changed result for each signature: verification, not a loop
+    check(not any(a["code"] == "repeat_loop" for a in observer.summary(tid)["anomalies"]),
+          "parallel calls with changed previews")
+
+    for key, repeat_a, repeat_b in (("a", "alpha two", "beta three"), ("b", "alpha three", "beta two")):
+        loop_tid = f"ck-obs-parallel-{key}"
+        parallel_round(loop_tid, "alpha one", "beta one")
+        parallel_round(loop_tid, "alpha two", "beta two")
+        check(not any(a["code"] == "repeat_loop" for a in observer.summary(loop_tid)["anomalies"]),
+              f"{key}: different preview for each signature")
+        parallel_round(loop_tid, repeat_a, repeat_b)
+        check(any(a["code"] == "repeat_loop" for a in observer.summary(loop_tid)["anomalies"]),
+              f"{key}: same preview repeated")
+
+
+def test_observer_write_invalidates_file_probes():
+    """A successful write changes what read_file/list_dir can return: re-reading the same protected content after it
+    is verification, the next identical read is a loop; a failed write clears nothing."""
+    args = '{"path":"korunan.txt"}'
+
+    def run(tid, name, preview, **extra):
+        observer.on_event({"task_id": tid, "kind": "tool_started", "name": name, "args": args})
+        observer.on_event({"task_id": tid, "kind": "tool_finished", "name": name, "ok": True,
+                           "status": "ok", "preview": preview, **extra})
+
+    def looped(tid):
+        return any(a["code"] == "repeat_loop" for a in observer.summary(tid)["anomalies"])
+
+    for writer in ("write_file", "edit_file"):
+        for probe in ("read_file", "list_dir"):
+            tid = f"ck-obs-inv-{writer}-{probe}"
+            run(tid, probe, "protected content")
+            run(tid, writer, "Yazıldı (doğrulandı): başka.txt")
+            run(tid, probe, "protected content")   # after the write: verification, not a loop
+            check(not looped(tid), f"{writer}->{probe}: same protected content after successful write")
+            run(tid, probe, "protected content")   # same result again: a loop
+            check(looped(tid), f"{writer}->{probe}: repeat after the verification")
+
+    for probe in ("read_file", "list_dir"):
+        tid = f"ck-obs-inv-fail-{probe}"
+        run(tid, probe, "protected content")
+        observer.on_event({"task_id": tid, "kind": "tool_started", "name": "write_file", "args": args})
+        observer.on_event({"task_id": tid, "kind": "tool_finished", "name": "write_file", "ok": False,
+                           "status": "error", "preview": "HATA: yazılamadı"})
+        run(tid, probe, "protected content")
+        check(looped(tid), f"{probe}: failed write must not clear the probe")
+
 
 # --- live 2026-11-29 19:50:47: an unescaped quote inside a JSON string broke json.loads and the critic "accepted" -------
 LIVE_1950 = ('{"accepted": true, "score": 85, "reasons": ["Kanıtlar tıklama, 19 karakter yazma ("Lucy deneme mesajı") ve '

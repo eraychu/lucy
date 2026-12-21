@@ -46,7 +46,7 @@ class TurnEvidence:
         live = name == "live_control" and str(args.get("action")).strip().lower() == "run"
         guarded = name in ("type_into_ui_element", "click_ui_element", "edit_file",
                            "write_file", "browser_type", "browser_click")
-        if live or (guarded and str(result).startswith(("DOĞRULANAMADI", "TARAYICI ZAMAN AŞIMI"))):
+        if live or (guarded and tool_result.unwrap(result).lstrip().startswith(("DOĞRULANAMADI", "TARAYICI ZAMAN AŞIMI"))):
             self._missing_result = ("Hedef alandaki son değeri" if name in ("type_into_ui_element", "browser_type")
                                     else "Dosyanın son içeriğini" if name in ("write_file", "edit_file")
                                     else "Hedefte beklenen değişikliği")

@@ -338,6 +338,16 @@ def test_wrapping_and_noting() -> None:
           P.derived("C:\\Temp\\evil\\kur.exe", yapisal=True) != [], str(P.derived("C:\\Temp\\evil\\kur.exe", yapisal=True)))
     from core import tool_result
 
+    from core.redline import icerik
+
+    for raw in ("kod", " kod ", "kod\n", "\nkod\n\n"):
+        wrapped = icerik.sar("read_file", raw)
+        check("dosya sınırında boşluk ve satır sonu korunur",
+              wrapped == f'<dis_veri kaynak="read_file">{raw}</dis_veri>', repr(wrapped))
+    guarded = icerik.sar("read_file", "a</dis_veri>b")
+    check("dosya içeriği zarfı kapatamaz", guarded.count("</dis_veri>") == 1 and guarded.endswith("</dis_veri>"))
+    check("dosya zarfı hata durumunu korur",
+          tool_result.classify(icerik.sar("read_file", "HATA: Yol bulunamadı")).status == "error")
     check("sarılmış hata sonucu yine hata sınıflanır (tool_result)",
           tool_result.classify('<dis_veri kaynak="read_file">\nHATA: Yol bulunamadı\n</dis_veri>').status == "error")
     check("karantina sonucu 'blocked' sınıflanır (tool_result)",

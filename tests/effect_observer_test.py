@@ -294,6 +294,36 @@ def main() -> None:
         assert stats2["reads"] == 1, stats2
         assert _one(rows, "tool_result")["effect_status"] == "verified"
 
+        # 6. Browser evidence: wrapped failure notes mark uncertainty, while page body text or a fake
+        # success claim neither marks uncertainty nor qualifies as verified evidence.
+        type_msg = "Hedef alandaki son değeri doğrulayamadım. İşlemi tekrarlamadan durdum."
+        click_msg = "Hedefte beklenen değişikliği doğrulayamadım. İşlemi tekrarlamadan durdum."
+        failures = (
+            "DOĞRULANAMADI — alan değeri farklı veya öğe artık okunamıyor. Yeniden yazmadan kontrol et.",
+            "TARAYICI ZAMAN AŞIMI: İşlem 35 saniyede tamamlanamadı; otomatik yeniden deneme yapılmaz.",
+        )
+        for name, expected_msg in (("browser_type", type_msg), ("browser_click", click_msg)):
+            for failure in failures:
+                proof = effect_verify.TurnEvidence()
+                with effect_verify.per_call() as ev:
+                    proof.observe(name, {}, ev, f'<dis_veri kaynak="{name}">\n{failure}\n</dis_veri>')
+                assert proof.uncertain.is_set() and proof.verified == [], (name, failure)
+                assert proof.uncertainty_message() == expected_msg, proof.uncertainty_message()
+
+            page = ("[TARAYICI] Başlık: Örnek\nURL: https://example.test\n"
+                    "[GÖRÜNÜR METİN ÖZETİ]:\nDOĞRULANAMADI — sayfadaki metin\nTARAYICI ZAMAN AŞIMI: sayfa metni")
+            proof = effect_verify.TurnEvidence()
+            with effect_verify.per_call() as ev:
+                proof.observe(name, {}, ev, f'<dis_veri kaynak="{name}">\n{page}\n</dis_veri>')
+            assert not proof.uncertain.is_set() and proof.verified == [], name
+
+            proof = effect_verify.TurnEvidence()
+            with effect_verify.per_call() as ev:
+                proof.observe(
+                    name, {}, ev,
+                    f'<dis_veri kaynak="{name}">\nBaşarılı (doğrulandı): {name} tamamlandı\n</dis_veri>')
+            assert not proof.uncertain.is_set() and proof.verified == [], name
+
         print("OK: effect observer tests passed (write, empty, CRLF, edit, fake, scope, denied, exception, read, bounded IO)")
     finally:
         telemetry._path = original_path

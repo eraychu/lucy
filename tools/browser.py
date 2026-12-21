@@ -448,6 +448,13 @@ _HEADED_ACTIONS = frozenset({"open", "state", "click", "type", "scroll", "back"}
 
 # Upper bounds from the old unconditional sleeps. A moving page may never go idle.
 _OBSERVE_MS = {"open": 500, "click": 600, "type": 250, "scroll": 350, "back": 400}
+_TYPE_READBACK_OK = (
+    "Alan geri okundu, istenen metinle eşleşti. Bu kontrol yalnız alan değerini kapsar."
+)
+_TYPE_READBACK_FAIL = (
+    "DOĞRULANAMADI — alan değeri farklı veya öğe artık okunamıyor. "
+    "Yeniden yazmadan kontrol et; alanın durumunu doğrula."
+)
 _WAIT_POLL_MS = 100
 _WAIT_STABLE_MS = 180
 _WAIT_DEFAULT_MS = 3000
@@ -1616,22 +1623,66 @@ class _BrowserActor:
         if _cancel_requested(cancel_event):
             return _CANCELED_MSG
         cap = 800 if action == "type" and kwargs.get("press_enter") else _OBSERVE_MS[action]
-        with _watch_requests(page) as pending:
-            if _cancel_requested(cancel_event):
-                return _CANCELED_MSG
-            error = self._interact(page, action, kwargs)
-            if error:
-                return error
-            if _cancel_requested(cancel_event):
-                return _CANCELED_SIDE_EFFECT_MSG
-            quiet = _page_quiet(page, pending, cap)
-        state = self._format_state(page)
-        if action == "click" or (action == "type" and kwargs.get("press_enter")):
-            state += ("\n[GÖZLEM: Bu çıktı eylemden sonraki sayfa durumudur; eylemin etkisini doğrulamaz. "
-                      "Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile yeniden gözlemleyin.]")
-        if not quiet:
-            state += "\n[Sayfa hâlâ değişiyor olabilir. Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile bak.]"
-        return state
+        verify_type = (
+            action == "type"
+            and kwargs.get("element_id") is not None
+            and bool(kwargs.get("clear", True))
+            and not bool(kwargs.get("press_enter", False))
+        )
+        readback_node = None
+        readback_failed = False
+        try:
+            with _watch_requests(page) as pending:
+                if _cancel_requested(cancel_event):
+                    return _CANCELED_MSG
+                error = self._interact(page, action, kwargs)
+                if error:
+                    return error
+                if _cancel_requested(cancel_event):
+                    return _CANCELED_SIDE_EFFECT_MSG
+                if verify_type:
+                    guard_before = self._guard_handle
+                    try:
+                        readback_node = self._guard_node_handle(page, kwargs.get("element_id"))
+                    except _PWError:
+                        readback_node = None
+                    if (readback_node is None
+                            or guard_before is None
+                            or self._guard_handle is not guard_before
+                            or self._guard_page is not page):
+                        readback_failed = True
+                quiet = _page_quiet(page, pending, cap)
+            if verify_type:
+                verified = False
+                if not readback_failed and readback_node is not None:
+                    try:
+                        verified = bool(
+                            self._can_act(page)
+                            and readback_node.evaluate(
+                                "(e, t) => e.isConnected && e.ownerDocument === document && "
+                                "(e.isContentEditable ? e.innerText : e.value) === t",
+                                str(kwargs.get("text") or ""),
+                            )
+                        )
+                    except _PWError:
+                        verified = False
+                if not verified:
+                    return _TYPE_READBACK_FAIL
+            state = self._format_state(page)
+            if action == "click" or (action == "type" and kwargs.get("press_enter")):
+                state += ("\n[GÖZLEM: Bu çıktı eylemden sonraki sayfa durumudur; eylemin etkisini doğrulamaz. "
+                          "Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile yeniden gözlemleyin.]")
+            if not quiet:
+                state += "\n[Sayfa hâlâ değişiyor olabilir. Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile bak.]"
+            if verify_type and quiet:
+                state = _TYPE_READBACK_OK + "\n" + state
+            return state
+        finally:
+            if readback_node is not None:
+                try:
+                    readback_node.dispose()
+                except _PWError:  # page or handle may already be gone
+                    _swallowed()
 
     def _handle_tabs(self, kwargs):
         operation = str(kwargs.get("operation") or "list").strip().lower()

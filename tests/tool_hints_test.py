@@ -243,6 +243,43 @@ def test_no_filter_left_in_brain_sources():
             assert banned not in src, (f, banned)
 
 
+def test_direct_tool_directives_follow_availability_and_excluded():
+    from core import tool_policy as T
+
+    plan = {"hint": "Görev notu."}
+    names = ("write_file", "type_into_ui_element", "browser_workspace_tabs", "browser_state", "browser_type")
+    defs = [{"function": {"name": name}} for name in names]
+    full = T.hint_block(plan, defs)
+    assert all(f"`{name}`" in full for name in names)
+    assert "expected_title" in full
+    assert "inspect_ui_tree" not in full
+    inspect = [{"function": {"name": "inspect_ui_tree"}}]
+    assert "`inspect_ui_tree`" in T.hint_block(plan, inspect)
+    assert "inspect_ui_tree" not in T.hint_block(plan, inspect, {"inspect_ui_tree"})
+    assert "Aynı isimli iki adayın sıra numarası" in full
+    assert T.hint_block({}, defs) == ""
+    assert "write_file" not in T.hint_block(plan)
+    for i, name in enumerate(names):
+        missing = T.hint_block(plan, defs[:i] + defs[i + 1:])
+        assert missing == T.hint_block(plan, defs, {name})
+        for j, tool in enumerate(names):
+            expected = i != j and not (i >= 2 and j >= 2)
+            assert (f"`{tool}`" in missing) == expected, (name, tool)
+
+
+def test_window_hint_direct_tool_first_and_keeps_rules():
+    from core.hands import computer_tool as CT
+
+    h = CT._WINDOW_HINT
+    assert h.index("Doğrudan araç yetiyorsa önce onu kullan.") < h.index("`ekranda_yap`")
+    assert "çok adımlı görsel iş" in h
+    assert "Açık belgeyi diskte değiştirme." in h
+    assert "Ellerin olgularına ve ekli son görüntüye bak." in h and "Eksik kanıt varsa" in h
+    assert "Açık belgenin yolunu kabukta aramadan" in h
+    out = CT.hands_text("[ARAÇ İPUCU] x\n" + CT._ANCHOR, executor=True)
+    assert out.count(CT._WINDOW_HINT) == 1
+
+
 if __name__ == "__main__":
     fails = 0
     for n, f in sorted(globals().items()):

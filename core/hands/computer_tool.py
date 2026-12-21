@@ -295,7 +295,9 @@ HANDS_PARAGRAPH = (
     "sen anlarsın.")
 _SUBS = (("(gerekirse monitor=2)", "(başka monitör: `switch_display`)"),
          ("`see_screen`", "`computer` screenshot"))
-_WINDOW_HINT = ("İş açık bir uygulamanın içindeyse önce `ekranda_yap` ile orada çalış. "
+_WINDOW_HINT = ("Doğrudan araç yetiyorsa önce onu kullan. "
+                "Açık bir uygulamada çok adımlı görsel iş için `ekranda_yap` ile orada çalış. "
+                "Açık belgeyi diskte değiştirme. "
                 "Açık belgenin yolunu kabukta aramadan veya ayrı ekran okumaları yapmadan pencere adını ve hedefi ver. "
                 "Ellerin olgularına ve ekli son görüntüye bak. Bunlar sonucu karşılıyorsa kısa cevapla. "
                 "Eksik kanıt varsa aynı pencerede yalnız eksik olanı kontrol et.")

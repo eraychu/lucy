@@ -122,6 +122,9 @@ def sar(kaynak: str, metin: Any) -> str:
             out.append(f"{acilis}{etiketi_kir(''.join(tampon))}</dis_veri>")
         return "".join(out)
     govde = etiketi_kir(str(metin if metin is not None else ""))
+    # Keep file boundaries exact when transferring text, including any real trailing newline.
+    if kaynak == "read_file":
+        return f"{acilis}{govde}</dis_veri>"
     return f"{acilis}\n{govde}\n</dis_veri>"
 
 

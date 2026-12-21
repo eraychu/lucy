@@ -23,6 +23,8 @@ FORM = """
 """
 
 _ITEM = re.compile(r"^\[(\d+)\] <[^>]+> (.+)$", re.MULTILINE)
+PROOF = "Alan geri okundu, istenen metinle eşleşti. Bu kontrol yalnız alan değerini kapsar."
+FAIL = "DOĞRULANAMADI — "
 
 
 def _fresh_id(state, label):
@@ -51,6 +53,43 @@ def _fixture(route):
                 'Updating ' + Date.now(), 20)</script>""",
         "/private": """<input type="password" aria-label="Parola" value="fixture-private">
             <textarea>fixture-content</textarea><input type="submit" value="Devam">""",
+        "/changed": """<title>Changed</title><input aria-label="Sorgu"><output></output>
+            <script>
+            const el = document.querySelector('input');
+            el.addEventListener('input', () => setTimeout(() => {
+                el.value = 'değişti';
+                document.querySelector('output').textContent = 'changed';
+            }, 80));
+            </script>""",
+        "/detached": """<title>Detached</title><input aria-label="Sorgu"><output></output>
+            <script>
+            const el = document.querySelector('input');
+            el.addEventListener('input', () => setTimeout(() => {
+                const fresh = document.createElement('input');
+                fresh.setAttribute('aria-label', 'Sorgu');
+                fresh.addEventListener('input', () => {
+                    document.querySelector('output').textContent = 'rewrote:' + fresh.value;
+                });
+                el.replaceWith(fresh);
+                document.querySelector('output').textContent = 'replaced';
+            }, 80));
+            </script>""",
+        "/echo": """<title>Echo</title><input aria-label="Sorgu"><output></output>
+            <script>
+            document.querySelector('input').addEventListener('input', e => {
+                document.querySelector('output').textContent = 'V:' + e.target.value;
+            });
+            </script>""",
+        "/noisy": """<title>Noisy</title><input aria-label="Sorgu"><b></b><output>0</output>
+            <script>
+            let n = 0;
+            setInterval(() => {
+                document.querySelector('output').textContent = String(++n);
+            }, 20);
+            document.querySelector('input').addEventListener('input', e => {
+                document.querySelector('b').textContent = 'V:' + e.target.value;
+            });
+            </script>""",
     }.get(path)
     if path == "/detail":
         time.sleep(0.23)
@@ -67,10 +106,13 @@ def _flow(actor):
     assert "Sorgu" in state and "Önizle" in state, state
     state = actor.call("type", element_id=_fresh_id(state, "Sorgu"), text="test")
     assert "Önizle" in state, state
+    assert state.startswith(PROOF) and state.count(PROOF) == 1, state
+    assert "test" not in state, state
     state = actor.call("click", element_id=_fresh_id(state, "Önizle"))
     assert "OK" in state, state
     state = actor.call("type", element_id=_fresh_id(state, "Sorgu"), text="test", press_enter=True)
     assert "Ready" in state and "/result" in state, state
+    assert PROOF not in state, state
     state = actor.call("back")
     assert "Önizle" in state, state
     state = actor.call("scroll", direction="down", amount=2400)
@@ -100,6 +142,25 @@ def _run(bench: bool):
         state = actor.call("open", url=ORIGIN + "/private")
         assert "Parola" in state and "Devam" in state, state
         assert "fixture-" not in state and "fixture-" not in str(B.last_dom()), state
+        state = actor.call("open", url=ORIGIN + "/echo")
+        state = actor.call("type", element_id=_fresh_id(state, "Sorgu"), text="ek", clear=False)
+        assert PROOF not in state and "V:ek" in state, state
+        state = actor.call("open", url=ORIGIN + "/echo")
+        state = actor.call("click", element_id=_fresh_id(state, "Sorgu"))
+        state = actor.call("type", text="odak")
+        assert PROOF not in state and "V:odak" in state, state
+        for path in ("/changed", "/detached"):
+            state = actor.call("open", url=ORIGIN + path)
+            state = actor.call("type", element_id=_fresh_id(state, "Sorgu"), text="gizli-hedef")
+            assert state.startswith(FAIL) and PROOF not in state and "gizli-hedef" not in state, state
+            state = actor.call("state")
+            if path == "/changed":
+                assert "changed" in state, state
+            else:
+                assert "replaced" in state and "rewrote:" not in state, state
+        state = actor.call("open", url=ORIGIN + "/noisy", _timeout=4)
+        state = actor.call("type", element_id=_fresh_id(state, "Sorgu"), text="sabit")
+        assert PROOF not in state and "Sayfa hâlâ değişiyor" in state and "V:sabit" in state, state
         assert actor.call("click").startswith("HATA:"), "a missing target must not act"
     finally:
         actor.close()
