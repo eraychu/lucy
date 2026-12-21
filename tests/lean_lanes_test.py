@@ -1,14 +1,15 @@
 """Lean lanes — the plan-time route of a memory-only request, and the PERMANENT lean pass of the lane-sensitive tests.
 
-Why (2026-12-14): the suite runs with `prompt.lean` OFF (default) while Eray's launcher runs it ON, so a lean-mode regression
-(a fake that no longer matches the lean stream, an assertion about the chat-lane tool list or line) was invisible and was found
-only by a one-off full run under `JARVIS_PROMPT_LEAN=1`. Two parts:
+Why (2026-12-14): `prompt.lean` is now ON by default (OFF requires explicit `JARVIS_PROMPT_LEAN=0`), while the suite used to
+run with it OFF when OFF was the default. A lean-mode regression (a fake that no longer matches the lean stream, an assertion
+about the chat-lane tool list or line) must not depend on the launcher environment. Two parts:
 
 1. `lane.lean_recall`: under lean, a plan whose only work is the memory family (`bellek`) is a chat-lane turn (her pull hands
    answer a recall inline; a write is one `need_hands` away and opens the tool lane with the family hint and scope kept). It stays
    on the tool lane for any other work, a job control / start order / follow-up, and always with the switch off (byte for byte).
 2. The lean pass: the tests that drive the real `_ask_impl` / lane gate / chat-lane request run again as child processes with
-   `JARVIS_PROMPT_LEAN=1` (each with its own scratch state, like `tests/run_all.py`). A new lane-sensitive test joins `LEAN_PASS`.
+   explicit `JARVIS_PROMPT_LEAN=1` (each with its own scratch state, like `tests/run_all.py`). A new lane-sensitive test joins
+   `LEAN_PASS`.
 """
 import json
 import os
@@ -67,7 +68,7 @@ class lean:
         if self.on:
             os.environ["JARVIS_PROMPT_LEAN"] = "1"
         else:
-            os.environ.pop("JARVIS_PROMPT_LEAN", None)
+            os.environ["JARVIS_PROMPT_LEAN"] = "0"
 
     def __exit__(self, *a):
         if self.old is None:

@@ -1,9 +1,9 @@
 """Lean context, slice 1 (design `.superpowers/sdd/2026-12-14-lean-context/DESIGN.md` §1).
 
 What this proves, on a fixed fake state (no network, no live process):
-- switch OFF (`prompt.lean` default): `_build_context` output is byte-identical to the one recorded before the change
+- switch OFF (`JARVIS_PROMPT_LEAN=0`; default ON): `_build_context` output is byte-identical to the one recorded before the change
   (`tests/fixtures/lean_off_golden.json`, produced by the pre-change code; the full path and the tool lane are unchanged);
-- switch ON, chat lane: the per-turn block is within `prompt.lean_budget_chars`, holds / screen / presence survive a cut,
+- switch ON (default), chat lane: the per-turn block is within `prompt.lean_budget_chars`, holds / screen / presence survive a cut,
   a non-"lucy" reading is stated as a fact, the profile is NOT in the per-turn block but IS in the static prompt (the Eray
   card, with the moved fixed rules added once), no new cache breakpoint; the tool lane keeps the full block and a lean chat
   turn that escalates is rebuilt as the full tool-lane block.
@@ -154,35 +154,43 @@ def load_old(path):
 
 # ------------------------------------------------------------------ checks
 def off_path_identical():
-    """Switch OFF (default): every lane's (parts, dyn) equals what the code produced before this change."""
+    """Switch OFF (`JARVIS_PROMPT_LEAN=0`): every lane's (parts, dyn) equals what the code produced before this change."""
     from core import brain_context as bc
 
-    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
-    got = run_cases(bc)
-    for name in CASES:
-        check(got[name]["parts"] == golden[name]["parts"], f"{name}: static parts byte-identical with the switch off")
-        check(got[name]["dyn"] == golden[name]["dyn"], f"{name}: dynamic block byte-identical with the switch off: "
-              f"{[i for i, (a, b) in enumerate(zip(got[name]['dyn'], golden[name]['dyn'])) if a != b]}")
-    from core import config
-
-    check(config.get("prompt.lean") is False and config.get("prompt.lean_budget_chars") == 4000, "defaults: off, 4000")
-    # an explicit `lean=False` is today's path even with the switch on, on every lane (the tool-lane rebuild)
-    os.environ["JARVIS_PROMPT_LEAN"] = "1"
+    old = os.environ.get("JARVIS_PROMPT_LEAN")
+    os.environ["JARVIS_PROMPT_LEAN"] = "0"
     try:
+        golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+        got = run_cases(bc)
+        for name in CASES:
+            check(got[name]["parts"] == golden[name]["parts"], f"{name}: static parts byte-identical with the switch off")
+            check(got[name]["dyn"] == golden[name]["dyn"], f"{name}: dynamic block byte-identical with the switch off: "
+                  f"{[i for i, (a, b) in enumerate(zip(got[name]['dyn'], golden[name]['dyn'])) if a != b]}")
+        from core import config
+
+        os.environ.pop("JARVIS_PROMPT_LEAN", None)
+        check(config.get("prompt.lean") is True and config.get("prompt.lean_budget_chars") == 4000,
+              "defaults: on unless JARVIS_PROMPT_LEAN=0, 4000")
+        # an explicit `lean=False` is today's path even with the switch on, on every lane (the tool-lane rebuild)
+        os.environ["JARVIS_PROMPT_LEAN"] = "1"
         got2 = run_cases(bc)
         check(got2["manage"] == golden["manage"], "switch on: the manage lane is unchanged")
         check(got2["tool"] != golden["tool"], "switch on: the tool lane is lean (tool_lane_lean)")
         check(run_cases(bc, lean=False)["tool"] == golden["tool"], "lean=False forces today's tool block")
         check(run_cases(bc, lean=False)["chat"] == golden["chat"], "lean=False forces today's chat block")
-    finally:
-        os.environ.pop("JARVIS_PROMPT_LEAN", None)
-    from core.understanding import turn_facts
+        os.environ["JARVIS_PROMPT_LEAN"] = "0"
+        from core.understanding import turn_facts
 
-    kw = dict(anlam="Eray akşam yemeğini soruyor", guven=0.7)
-    check(turn_facts.meaning_line(SimpleNamespace(kime="baska", **kw)) == "", "off: a non-lucy reading is hidden (as before)")
-    check("[ANLAMA]" in turn_facts.meaning_line(SimpleNamespace(kime="lucy", **kw)), "the lucy reading is as before")
-    check(turn_facts.meaning_line(SimpleNamespace(kime="lucy", **kw)) == turn_facts.meaning_line(SimpleNamespace(kime="lucy", **kw), lean=True),
-          "the lucy reading is the same line on and off")
+        kw = dict(anlam="Eray akşam yemeğini soruyor", guven=0.7)
+        check(turn_facts.meaning_line(SimpleNamespace(kime="baska", **kw)) == "", "off: a non-lucy reading is hidden (as before)")
+        check("[ANLAMA]" in turn_facts.meaning_line(SimpleNamespace(kime="lucy", **kw)), "the lucy reading is as before")
+        check(turn_facts.meaning_line(SimpleNamespace(kime="lucy", **kw)) == turn_facts.meaning_line(SimpleNamespace(kime="lucy", **kw), lean=True),
+              "the lucy reading is the same line on and off")
+    finally:
+        if old is None:
+            os.environ.pop("JARVIS_PROMPT_LEAN", None)
+        else:
+            os.environ["JARVIS_PROMPT_LEAN"] = old
 
 
 def _lean_env():
@@ -419,7 +427,7 @@ def tool_lane_lean():
             check("[ANLAMA]" not in block, "the reading of the sentence is the brain's to add (once)")
             check(dyn[-1].startswith("[SOHBET AKIŞI]"), "[SOHBET AKIŞI] is last")
             check(len(parts) == len(json.loads(GOLDEN.read_text(encoding="utf-8"))["tool"]["parts"]) + 1, "one added static part")
-            os.environ.pop("JARVIS_PROMPT_LEAN", None)
+            os.environ["JARVIS_PROMPT_LEAN"] = "0"
             _p, _d = bc.ContextMixin._build_context(
                 jarvis_stub(), message, needs_tools=True, manage_only=False, memory_context=full_mem, voice_mode=True,
                 interrupted_context=None, routed_query="fiyat ara", lean=None)

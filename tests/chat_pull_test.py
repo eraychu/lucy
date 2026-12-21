@@ -43,7 +43,7 @@ def lean(on=True):
     if on:
         os.environ["JARVIS_PROMPT_LEAN"] = "1"
     else:
-        os.environ.pop("JARVIS_PROMPT_LEAN", None)
+        os.environ["JARVIS_PROMPT_LEAN"] = "0"
     try:
         yield
     finally:

@@ -5,7 +5,7 @@ record, ~6k of consciousness lines, her own last lines...). On Eray's real turns
 prompt over the full one every time. The lean block is the persona + history + the few facts that matter NOW; the rest
 comes through the pull hands of later slices.
 
-Switch: `prompt.lean` (env `JARVIS_PROMPT_LEAN`, default OFF). Off = `ContextMixin._build_context` is byte-identical to
+Switch: `prompt.lean` (env `JARVIS_PROMPT_LEAN`, default ON; `JARVIS_PROMPT_LEAN=0` turns it off). Off = `ContextMixin._build_context` is byte-identical to
 before. On, the chat lane gets `build` and the tool lane (not `manage_only`) gets `build_tool` (the same block plus the tool facts, 2026-12-14
 slice 5: ~17k characters re-sent on every tool round before); a chat turn that escalates gets it rebuilt (`to_tool_lane`).
 

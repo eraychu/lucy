@@ -358,6 +358,67 @@ def test_bakiyesiz_anahtar_yeniden_baslatmada_hatirlanir():
     check(not gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled, "anahtar kaydedilince unutulur")
 
 
+def test_zaman_asimi_hizli_amacta_yalniz_slotu_kisa_sogutur():
+    gw.reset_fuse_for_tests()
+    d1, d2 = slot("deploy", fail=APITimeoutError("Request timed out."), key_id="1"), slot("deploy", key_id="2")
+    bk = slot("bedrock")
+    install({"deploy": [d1, d2], "bedrock": [bk]})
+    saved = _quiet_metrics()
+    old_chain = gw.build_chain
+    gw.build_chain = lambda purpose, model=None: [("deploy", "deepseek-flash"), ("bedrock", "eu.anthropic.claude")]
+    old_log = gw.log
+    gw.log = _Log()
+    try:
+        before = time.time()
+        r = gw.create("live", messages=[{"role": "user", "content": "x"}], max_tokens=10)
+        after = time.time()
+        check(r.choices[0].message.content == "{}", "canlı çağrıda yedek sağlayıcı cevap verir")
+        check(before < d1.cooldown <= after + 5.5, f"live timeout: yalnız o slot en fazla 5 sn soğur: {d1.cooldown - after:.1f}")
+        check(d2.cooldown == 0.0 and bk.cooldown == 0.0, "aynı sağlayıcının diğer anahtarı ve yedek dokunulmaz")
+        check(len(calls(d2)) == 0 and len(calls(bk)) == 1, "diğer Deploy anahtarı bekletilmeden yedek denenir")
+    finally:
+        gw.build_chain = old_chain
+        gw.log = old_log
+        _restore_metrics(saved)
+        gw.reset_fuse_for_tests()
+
+
+def test_zaman_asimi_yedek_yoksa_on_saniye_ve_tek_slot():
+    gw.reset_fuse_for_tests()
+    d1, d2 = slot("deploy", key_id="1"), slot("deploy", key_id="2")
+    install({"deploy": [d1, d2]})
+    old_log = gw.log
+    gw.log = _Log()
+    try:
+        before = time.time()
+        gw._penalize(d1, APITimeoutError("Request timed out."), purpose="understand")
+        check(before < d1.cooldown <= time.time() + 10.5, "understand, yedek yok: en fazla 10 sn soğuma")
+        check(d2.cooldown == 0.0, "yedek yokken de aynı sağlayıcının diğer slotu dokunulmaz")
+    finally:
+        gw.log = old_log
+        gw.reset_fuse_for_tests()
+
+
+def test_zaman_asimi_yedek_varken_tum_saglayici_sogur_ve_iki_arguman_uyumlu():
+    gw.reset_fuse_for_tests()
+    d1, d2 = slot("deploy", key_id="1"), slot("deploy", key_id="2")
+    bk = slot("bedrock")
+    install({"deploy": [d1, d2], "bedrock": [bk]})
+    old_log = gw.log
+    gw.log = _Log()
+    try:
+        before = time.time()
+        gw._penalize(d1, APITimeoutError("Request timed out."), purpose="chat")
+        check(d1.cooldown >= before + 55 and d2.cooldown >= before + 55,
+              "chat, yedek var: tüm Deploy slotları en az 60 sn soğur")
+        check(bk.cooldown == 0.0, "yedek sağlayıcı soğutulmaz")
+        gw._penalize(d2, APITimeoutError("Request timed out."))
+        check(d1.cooldown >= before + 55 and d2.cooldown >= before + 55, "iki argümanlı çağrı eski davranışı korur")
+    finally:
+        gw.log = old_log
+        gw.reset_fuse_for_tests()
+
+
 def main():
     failed = []
     for name, fn in list(globals().items()):

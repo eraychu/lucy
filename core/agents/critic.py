@@ -271,6 +271,14 @@ def call_verified(name: str, text: str) -> bool:
         return _TYPED_OK in t and _TYPED_MIXED not in t
     if n == "focus":
         return tool_result.unwrap(t).lstrip().startswith("FOCUSED ")
+    body = tool_result.unwrap(t).lstrip()
+    if n == "remember_fact":
+        return body.startswith("BELLEĞE KAYDEDİLDİ (doğrulandı):")
+    if n == "schedule_job":
+        return body.startswith("Zamanlı görev kuruldu -> ID:")
+    if n == "cancel_scheduled_job":
+        low = body.casefold()
+        return "zamanlı görev iptal edildi." in low and "bulunamadı" not in low
     return False
 
 

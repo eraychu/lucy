@@ -153,6 +153,33 @@ def test_evidence_turn():
           "excluded files may matter to the goal")
 
 
+def test_call_verified_memory_and_scheduling():
+    check(critic.call_verified("remember_fact", "BELLEĞE KAYDEDİLDİ (doğrulandı): kayıt #7 «kahve» — sabah içer"),
+          "remember_fact: kayıt numarasıyla doğrulanmış yazma kanıttır")
+    check(critic.call_verified("remember_fact", "<dis_veri kaynak=memory>BELLEĞE KAYDEDİLDİ (doğrulandı): kayıt #7"),
+          "remember_fact: veri sınırı sarılı doğrulanmış sonuç da kanıttır")
+    check(not critic.call_verified("remember_fact", "BELLEK YAZMA HATASI: sqlite3.OperationalError: x"),
+          "remember_fact: yazma hatası kanıt değil")
+    check(not critic.call_verified("remember_fact", "DOĞRULANAMADI: kayıt geri okunamadı"),
+          "remember_fact: geri okunamayan kayıt kanıt değil")
+    check(not critic.call_verified("remember_fact", "[ARAÇ KAPALI] BELLEĞE KAYDEDİLDİ (doğrulandı): kayıt #7"),
+          "remember_fact: kapalı araç önekli metin kanıt değil")
+    check(critic.call_verified("schedule_job", "Zamanlı görev kuruldu -> ID: 12 (2026-12-15 09:00)."),
+          "schedule_job: ID'li kurulum kanıttır")
+    check(not critic.call_verified("schedule_job", "HATA: Zamanlı görev kurulamadı"),
+          "schedule_job: hata kanıt değil")
+    check(critic.call_verified("cancel_scheduled_job", "5 zamanlı görev iptal edildi."),
+          "cancel_scheduled_job: toplu iptal kanıttır")
+    check(critic.call_verified("cancel_scheduled_job", "Zamanlı görev iptal edildi."),
+          "cancel_scheduled_job: tekil iptal kanıttır")
+    check(not critic.call_verified("cancel_scheduled_job", "Başlığında 'ilaç' geçen bekleyen görev bulunamadı."),
+          "cancel_scheduled_job: bulunamadı kanıt değil")
+    check(not critic.call_verified("cancel_scheduled_job", "Belirtilen zamanlı görev bulunamadı."),
+          "cancel_scheduled_job: belirtilen görev bulunamadı kanıt değil")
+    check(critic.evidence_turn([("schedule_job", "Zamanlı görev kuruldu -> ID: 12 (2026-12-15 09:00).")], {}, goals=1),
+          "schedule_job doğrulanmışsa denetçi atlanır")
+
+
 def test_observer_state_probe():
     tid = "ck-obs-1"
 

@@ -30,6 +30,7 @@ MARKER = "LUCY_ISOLATED_ROOT.json"
 DEV_ENV = "JARVIS_DEV_API"
 _SECRET_PARTS = ("token", "secret", "key")
 _SKIP_DATA = {"browser_profile", "laugh_samples", "acquaintance.json"}
+_SKIP_OWN = {"boing-env", "gpu-vision-env", "models"}
 _CONFIG_FILES = (".code_state.json", "changelog_history.jsonl")
 
 
@@ -116,7 +117,10 @@ def seed(root: Path | str, *, src: Path | None = None, local: Path | None = None
             rep["files"] += 1
     own = loc / "Lucy"   # own space (Y2) + Gelistirme; LucyYedek (Eray's extension backups) is not copied
     if own.is_dir():
-        for dirpath, _dirs, files in os.walk(own):
+        for dirpath, dirs, files in os.walk(own):
+            if Path(dirpath) == own:
+                rep["skipped"] += [d for d in dirs if d in _SKIP_OWN]
+                dirs[:] = [d for d in dirs if d not in _SKIP_OWN]
             for f in files:
                 if _is_secret(f):
                     continue

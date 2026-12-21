@@ -12,6 +12,7 @@ from config.settings import GROQ_API_KEY, GROQ_WHISPER_MODEL
 from core.jarvis_log import get_logger
 
 log = get_logger("video.audio")
+_groq_cooldown_until: float = 0.0
 TARGET_RATE = 16000
 MIN_RMS = 0.0025
 # take() bekleyen tampon en fazla bu kadar tutulur; eskiden take() çağrılmazsa saatte ~230 MB büyüyordu.
@@ -181,6 +182,7 @@ def drop_overlap(prev: str, text: str, max_words: int = OVERLAP_MAX_WORDS) -> st
 
 def transcribe(audio) -> str:
     """16 kHz mono float32 ses -> metin. Groq Whisper; yoksa yerel faster-whisper. Konuşma yoksa (VAD) gönderilmez."""
+    global _local_model, _groq_cooldown_until
     if audio is None or len(audio) < TARGET_RATE * 1.5:
         return ""
     if float(np.sqrt(np.mean(audio ** 2))) < MIN_RMS:
@@ -188,7 +190,7 @@ def transcribe(audio) -> str:
     audio = speech_only(audio)
     if audio is None or len(audio) < TARGET_RATE * 0.4:
         return ""
-    if GROQ_API_KEY:
+    if GROQ_API_KEY and time.monotonic() >= _groq_cooldown_until:
         try:
             resp = _HTTP.post(
                 "https://api.groq.com/openai/v1/audio/transcriptions",
@@ -202,10 +204,26 @@ def transcribe(audio) -> str:
                 good = [s for s in segs if not (s.get("no_speech_prob", 0) > 0.6 and s.get("avg_logprob", 0) < -1.0)]
                 text = " ".join((s.get("text") or "").strip() for s in good) if segs else (payload.get("text") or "")
                 return text.strip()
-            log.warning(f"Groq video STT HTTP {resp.status_code}: {resp.text[:120]}")
+            if resp.status_code == 429:
+                retry_after = None
+                headers = getattr(resp, "headers", None)
+                if headers is not None:
+                    try:
+                        retry_after = headers.get("retry-after")
+                    except Exception:
+                        retry_after = None
+                try:
+                    cooldown_s = min(max(float(retry_after), 60.0), 600.0)
+                except (TypeError, ValueError):
+                    cooldown_s = 300.0
+                if cooldown_s != cooldown_s:  # NaN
+                    cooldown_s = 300.0
+                _groq_cooldown_until = time.monotonic() + cooldown_s
+                log.warning(f"Groq video STT HTTP 429: Retry-After={retry_after!r}, {cooldown_s:.0f} sn soğuma")
+            else:
+                log.warning(f"Groq video STT HTTP {resp.status_code}: {resp.text[:120]}")
         except Exception as exc:
             log.warning(f"Groq video STT hatası: {exc}")
-    global _local_model
     try:
         if _local_model is None:
             from faster_whisper import WhisperModel

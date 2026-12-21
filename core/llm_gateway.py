@@ -44,7 +44,7 @@ DEFAULT_TIMEOUT = _config.get("llm.timeout")
 # asılı bir DeepSeek çağrısı yedeğe geçişi bir dakika geciktiriyordu.
 PURPOSE_TIMEOUT = {"chat": 40.0, "router": 6.0, "live": 12.0, "observer": 15.0, "critic": 20.0,
                    "summarize": 30.0, "learn": 30.0, "planner": 30.0, "recovery": 40.0,
-                   "understand": 8.0, "vision": 20.0, "advisor": 60.0,
+                   "understand": 14.0, "vision": 20.0, "advisor": 60.0,
                    # C6 T3: background boundary evaluation (Opus adaptive/high on a multi-section JSON).
                    "tanima": 90.0, "gunluk": 90.0}
 # 6i: the deep (Opus) half of the mission engine answers like its Sonnet twin did before; no entry = DEFAULT_TIMEOUT.
@@ -443,7 +443,10 @@ def _drop_pictures(kw) -> bool:
     return bool(eyes.trim_old(msgs, keep=0))
 
 
-def _penalize(slot: _Slot, exc: Exception):
+_FAST_TIMEOUT_PURPOSES = frozenset({"live", "learn", "summarize", "tanima", "observer"})
+
+
+def _penalize(slot: _Slot, exc: Exception, purpose: str = ""):
     """Hataya göre anahtarı kısa süre devre dışı bırak (429 ise daha uzun; 401/403/402 azami)."""
     status = getattr(exc, "status_code", None)
     text = str(exc).lower()
@@ -473,13 +476,30 @@ def _penalize(slot: _Slot, exc: Exception):
     if auth_failed:
         # Geçersiz/iptal anahtar: tekrar denemek sadece gecikme ekler, uzun süre devre dışı bırak.
         wait = MAX_COOLDOWN
-    slot.cooldown = time.time() + wait
+    now = time.time()
+    slot.cooldown = now + wait
     if not rate_limited and not auth_failed and _is_timeout(exc):
-        # A read timeout is the provider (its CDN / model host) being slow, not this key: every key of it would wait the
-        # same seconds again. Live 12-15: Deploy timed out key after key and each turn lost 17-25 s before the backup.
-        wait = max(wait, PROVIDER_TIMEOUT_COOLDOWN)
-        for s in slots_for(slot.provider):
-            s.cooldown = max(s.cooldown, time.time() + wait)
+        if purpose in _FAST_TIMEOUT_PURPOSES:
+            # Fast paths (live voice, learning, summaries) must recover quickly; do not freeze the provider's other keys.
+            wait = min(wait, 5.0)
+            slot.cooldown = now + wait
+        else:
+            has_alternative = any(
+                p != slot.provider and _provider_allowed(p) and any(not s.disabled for s in slots)
+                for p, slots in list(_slots.items())
+            )
+            if has_alternative:
+                # A read timeout is the provider (its CDN / model host) being slow, not this key: every key of it would
+                # wait the same seconds again. Live 12-15: Deploy timed out key after key and each turn lost 17-25 s
+                # before the backup.
+                wait = max(wait, PROVIDER_TIMEOUT_COOLDOWN)
+                for s in slots_for(slot.provider):
+                    s.cooldown = max(s.cooldown, now + wait)
+                slot.cooldown = now + wait
+            else:
+                # No backup provider: freezing for a minute only adds dead time before the same provider is retried.
+                wait = min(wait, 10.0)
+                slot.cooldown = now + wait
     if auth_failed:
         log.warning(f"{slot.provider}#{slot.key_id} anahtar geçersiz (HTTP {status}); {wait:.0f} sn devre dışı "
                     f"({type(exc).__name__}: {str(exc)[:70]})")
@@ -748,7 +768,7 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
     slot.calls += 1
     asked = (slot.provider, model)   # the pair the chain asked for (a Claude server-side fallback may answer as another)
     if not ok and exc is not None:
-        _penalize(slot, exc)
+        _penalize(slot, exc, purpose=purpose)
     try:
         metrics.record_call(slot.provider, purpose, secs, ok=ok, key_id=slot.key_id, model=model)
     except Exception:
