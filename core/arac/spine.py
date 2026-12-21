@@ -3,7 +3,7 @@
 Connects Lucy's main brain directly to `core/spine` (v3):
 - `inspect`: one-shot per-window WGC capture + optional local GPU Set-of-Mark grounding (desktop inspection only).
 - `run`: launches the synchronous v3 `LiveSpine` (`Observe -> Reason -> Act -> Verify`, 0 MB 3D VRAM)
-  on any Windows window (desktop app, browser, or 2D/3D game) with <=20 ms Esc/focus-loss safety and guaranteed key release.
+  on any Windows window (desktop app, browser, or 2D/3D game) with Esc/focus-loss monitoring.
 - `status` / `stop`: inspect or immediately stop an active live spine.
 """
 from __future__ import annotations
@@ -33,11 +33,7 @@ def _resolve_hwnd(window: str) -> tuple[int, str, str]:
         w = hands.foreground_win()
         my_pid = os.getpid()
         if w is not None and w.pid == my_pid:
-            for h in hands.BACKEND.top_windows():
-                cand = hands.win_of(h)
-                if cand is not None and cand.pid != my_pid:
-                    return int(cand.hwnd), cand.label(), ""
-            return 0, "", "Odakta yalnızca Lucy penceresi var; hedef pencereyi `window` ile belirt."
+            return 0, "", "Hedef belirsiz. Hangi pencereyi kullanayım?"
         if w is None:
             return 0, "", "Odakta geçerli pencere bulunamadı."
         return int(w.hwnd), w.label(), ""
@@ -156,7 +152,7 @@ def _run_live(args: dict, b) -> str:
     from core.spine import (
         LiveSpine,
         SpineConfig,
-        load_play_context,
+        field_reader,
         normalize_window_key,
         save_play_context,
         sync_mission_progress,
@@ -177,6 +173,8 @@ def _run_live(args: dict, b) -> str:
         return f"YAPILMADI — {err}"
 
     if bool(args.get("bring_front", True)):
+        if not may_dispatch() or (cancel and cancel.is_set()):
+            return "YAPILMADI — talimat değişti."
         from tools import hands
         _win, ok, detail = hands.focus_window(hwnd)
         if not ok:
@@ -186,43 +184,50 @@ def _run_live(args: dict, b) -> str:
     seconds = max(3.0, min(120.0, float(args.get("seconds") or 45.0)))
     max_usd = max(0.01, min(1.5, float(args.get("max_usd") or 0.25)))
     model = str(args.get("model") or "").strip()
-    mission_id = str(args.get("mission_id") or "").strip()
+    turn_task = lane.current_task() or lane.turn_task(threading.current_thread())
+    prop = voice_draft.current_proposal()
     win_key = normalize_window_key(label)
-    saved_ctx = None if bool(args.get("reset_memory", False)) else load_play_context(win_key)
-    init_mem = saved_ctx.get("working_memory") if isinstance(saved_ctx, dict) else None
-    init_compass: tuple[float, float] | None = None
-    if isinstance(saved_ctx, dict):
-        raw_c = saved_ctx.get("compass")
-        updated = float(saved_ctx.get("updated_at") or 0.0)
-        if isinstance(raw_c, (list, tuple)) and len(raw_c) == 2 and (time.time() - updated) < 600.0:
-            try:
-                init_compass = (float(raw_c[0]), float(raw_c[1]))
-            except (TypeError, ValueError):
-                init_compass = None
+    field = str(args.get("field") or "").strip()
+    expected = args.get("value")
+    reader = field_reader(hwnd, field, expected) if field and isinstance(expected, str) else None
+    # A caller cannot select a Mission by inventing an ID in tool arguments.
+    mission_id = str(getattr(b, "mission_id", "") or "")
+    mission_revision = getattr(b, "mission_revision", None)
+
+    def control():
+        changes = addenda.pending_steering(turn_task)
+        if cancel and cancel.is_set():
+            return "cancelled", 0, changes
+        if prop is None:
+            return "", 0, changes
+        hold, start, p_cancel, pause = prop
+        if p_cancel and p_cancel.is_set():
+            return "cancelled", 0, changes
+        if hold.listening() or (pause and pause.is_set()):
+            return "pause", hold.epoch, changes
+        if hold.revision - start != len(changes):
+            return "revised", hold.epoch, changes
+        return "", hold.epoch, changes
+
     bridge = _SpinePersonalityBridge(label)
 
     cfg = SpineConfig(
         max_duration_s=seconds,
         max_usd=max_usd,
+        strategic=args.get("strategic") is True,
+        constraints=str(args.get("constraints") or "")[:500],
+        expected=str(args.get("expected") or "")[:300],
         model=model,
         include_popups=bool(args.get("include_popups", False)),
     )
     focused = time.monotonic()
-    try:
-        spine = LiveSpine(
-            hwnd,
-            goal,
-            cfg=cfg,
-            initial_memory=init_mem,
-            initial_compass=init_compass,
-            on_event=bridge.handle,
-        )
-    except TypeError:
-        # Backward compatibility for minimal test doubles patching LiveSpine(hwnd, goal, cfg=...)
-        spine = LiveSpine(hwnd, goal, cfg=cfg)
+    if not may_dispatch():
+        return "YAPILMADI — talimat değişti."
+    spine = LiveSpine(hwnd, goal, cfg=cfg, verify=reader, on_event=bridge.handle)
+    spine.control = control
     bridge.bind_spine(spine)
     get_logger("spine").info(f"init imports_ms={(imported-entered)*1000:.1f} focus_ms={(focused-imported)*1000:.1f} "
-                             f"construct_ms={(time.monotonic()-focused)*1000:.1f} restored_mem={bool(saved_ctx)}")
+                             f"construct_ms={(time.monotonic()-focused)*1000:.1f} scoped={bool(turn_task)}")
     with _LOCK:
         prev = _ACTIVE.get("spine")
         if prev is not None:
@@ -232,67 +237,27 @@ def _run_live(args: dict, b) -> str:
     with _LOCK:
         _ACTIVE["spine"] = spine
 
-    # Capture caller-thread ContextVar/turn identity before spawning the watcher thread.
-    turn_task = lane.turn_task(threading.current_thread())
-    prop = voice_draft.current_proposal()
-    applied_revisions: list[str] = []
-    seen_rev = prop[1] if prop is not None else 0
-
-    stop_watch = threading.Event()
-
-    def _watch_cancel() -> None:
-        nonlocal seen_rev
-        while not stop_watch.is_set():
-            if cancel and cancel.is_set():
-                spine.stop("cancelled")
-                break
-            if prop is not None:
-                hold, _orig_rev, p_cancel, p_pause = prop
-                if p_cancel and p_cancel.is_set():
-                    spine.stop("cancelled")
-                    break
-                if hold.revision != seen_rev:
-                    if not hold.wait(cancel or p_cancel, p_pause):
-                        spine.stop("cancelled")
-                        break
-                    seen_rev = hold.revision
-                    new_revs = addenda.take_revisions(turn_task)
-                    if new_revs:
-                        applied_revisions.extend(new_revs)
-                        spine.update_goal(addenda.review_goal(goal, applied_revisions))
-                    else:
-                        spine.stop("cancelled")
-                        break
-            else:
-                new_revs = addenda.take_revisions(turn_task)
-                if new_revs:
-                    applied_revisions.extend(new_revs)
-                    spine.update_goal(addenda.review_goal(goal, applied_revisions))
-                elif not may_dispatch():
-                    spine.stop("cancelled")
-                    break
-            stop_watch.wait(0.05)
-
-    watcher = threading.Thread(target=_watch_cancel, daemon=True)
-    watcher.start()
+    rep = None
     try:
         rep = spine.run_until_done()
-    finally:
-        stop_watch.set()
-        watcher.join(timeout=0.5)
-        try:
-            snap_fn = getattr(spine, "export_memory_snapshot", None)
-            if callable(snap_fn):
-                snap = snap_fn()
+        if (control()[0] or control()[2] or not may_dispatch()):
+            return "DOĞRULANAMADI — kontrol kesildi veya talimat değişti. Önceki etkiyi tekrarlama."
+        if reader and rep.done and reader() and not control()[0]:
+            snap = {"task_id": turn_task, "revision": prop[1] if prop else 0,
+                    "mission_revision": mission_revision, "proof": "field_readback",
+                    "done": True, "stop_reason": rep.stop_reason}
+            if turn_task:
                 save_play_context(win_key, window_label=label, goal=goal, snapshot=snap, mission_id=mission_id)
-                if mission_id or snap.get("done") or int(snap.get("effective_interactions") or 0) > 0:
+                if mission_id:
                     sync_mission_progress(mission_id, label, goal, snap)
-        except (OSError, ValueError, TypeError, RuntimeError):
-            pass
+            from core.turn.effect_verify import mark_verified
+            mark_verified("live_control")
+            return "Doğrulandı. " + rep.summary
+    finally:
         with _LOCK:
             if _ACTIVE.get("spine") is spine:
                 _ACTIVE["spine"] = None
-            _ACTIVE["last"] = rep
+                _ACTIVE["last"] = rep
 
     stop_hint = ""
     if rep.stop_reason in ("esc_pressed", "user_stop", "cancelled", "focus_lost"):
@@ -300,8 +265,8 @@ def _run_live(args: dict, b) -> str:
             " (Kullanıcı/odak durdurdu; yeni live_control başlatma, mevcut durumu kullanıcıya kısaca bildir.)"
         )
     return (
-        f"Canlı kontrol ({label}) bitti: durum={rep.stop_reason}, tamamlandı={rep.done}. "
-        f"Özet: {rep.summary or '(yok)'}. "
+        f"DOĞRULANAMADI — durum={rep.stop_reason}. Beklenen sonucu bağımsız olarak okuyamadım. "
+        "Önce etkisini kontrol et, aynı işlemi tekrarlama. "
         f"{rep.elapsed_s:.2f} sn, {rep.steps} adım ({rep.capture_backend}), "
         f"beyin={rep.brain_calls} çağrı (medyan {rep.median_brain_ms:.0f} ms, hata={rep.parse_errors}), "
         f"girdi={rep.events_sent}, kalib={rep.calib_px_x:.0f}px(n={rep.calib_samples}), "
@@ -343,7 +308,7 @@ ARACLAR = (
             "Bütünleşik canlı görsel-motor omurgası (herhangi bir Windows penceresi, tarayıcı veya 2B/3B oyun): "
             "inspect ile masaüstü penceresini WGC + yerel GPU (DirectML) üzerinden numaralı [1],[2]... çapalarla tarar; "
             "run ile senkron görsel kapalı-döngü (0 MB 3B VRAM, otomatik kamera kalibrasyonu, 5 evrensel eylem) "
-            "üzerinden hedefi gerçek zamanlı yürütür (Esc veya odak kaybında <=20 ms'de durup tüm tuşları bırakır)."
+            "üzerinden hedefi gerçek zamanlı yürütür (Esc veya odak kaybında durup tüm tuşları bırakır)."
         ),
         sema={
             "type": "object",
@@ -351,6 +316,11 @@ ARACLAR = (
                 "action": {"type": "string", "enum": ["inspect", "run", "status", "stop"]},
                 "window": {"type": "string", "description": "Hedef pencere başlık parçası veya 0x tutamacı (boşsa öndeki)."},
                 "goal": {"type": "string", "description": "run için gerçekleştirilecek hedef (kendi sözlerinle)."},
+                "constraints": {"type": "string", "description": "Korunacaklar ve yasaklar, kullanıcının sözüne sadık kal."},
+                "expected": {"type": "string", "description": "Bitişte görülmesi gereken somut fark."},
+                "field": {"type": "string", "description": "Yalnız tek alan doldurma işinde benzersiz tam UIA adı."},
+                "value": {"type": "string", "description": "Yalnız bu alan için istenen tam son değer."},
+                "strategic": {"type": "boolean", "description": "Kaynak çatışması, geri dönüş maliyeti, rakip veya uzun bağımlılık varsa ilk karardan önce true."},
                 "seconds": {"type": "number", "description": "run üst süresi (3-120 sn, varsayılan 45)."},
                 "max_usd": {"type": "number", "description": "run harcama sınırı (USD, varsayılan 0.25)."},
                 "ocr": {"type": "boolean", "description": "inspect için yerel OCR metin tespiti (varsayılan true)."},

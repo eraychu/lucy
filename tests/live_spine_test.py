@@ -282,6 +282,9 @@ def test_parse_action_json_five_primitives() -> None:
     p_done = parse_action_json('{"action":"done","summary":"Bitti","say":"Tamamdır!"}')
     assert p_done is not None and p_done["action"] == "done" and p_done["say"] == "Tamamdır!"
     assert parse_action_json("not json") is None
+    assert parse_action_json('{"action":"move"}') is None
+    assert parse_action_json('{"action":"interact","button":"left","hold_s":NaN}') is None
+    assert parse_action_json('{"action":"ui","steps":[{"op":"click","xy":[3,2]},{"op":"type","text":"A"}]}') is None
 
 
 # ------------------------------------------------------------------ 5. Adaptive effort + 2048 + fallback
@@ -330,7 +333,7 @@ def test_adaptive_effort_and_length_fallback() -> None:
             mode_fn=_mode,
         )
         rep = spine.run_until_done()
-        assert rep.done is True
+        assert not rep.done and rep.stop_reason == "unverified"
         assert all(mt >= 2048 for _, mt in calls)
         assert calls[0][0] == "none"   # routine 3D
         assert calls[1][0] == "low"    # after parse_err
@@ -436,7 +439,7 @@ def test_arac_spine_integration_and_personality_bridge() -> None:
     with tempfile.TemporaryDirectory() as td:
         mem_file = Path(td) / "mem.json"
         save_play_context(normalize_window_key("TestWin"), window_label="TestWin", goal="g", snapshot={"working_memory": {"plan": []}}, store_path=mem_file)
-        assert load_play_context("TestWin", store_path=mem_file) is not None
+        assert load_play_context("TestWin", store_path=mem_file) is None
 
     with (
         patch.object(arac_spine, "_resolve_hwnd", return_value=(1234, "MockWin", "")),
@@ -445,10 +448,10 @@ def test_arac_spine_integration_and_personality_bridge() -> None:
         patch("core.spine.load_play_context", return_value=None),
         patch("core.turn.voice_draft.may_dispatch", return_value=True),
         patch("core.turn.voice_draft.current_proposal", return_value=None),
-        patch("core.turn.addenda.take_revisions", return_value=[]),
+        patch("core.turn.addenda.pending_steering", return_value=()),
     ):
         res = arac_spine._yurut({"action": "run", "goal": "Hedef", "bring_front": False}, None)
-        assert "tamamlandı=True" in res
+        assert res.startswith("DOĞRULANAMADI")
         assert "2 adım" in res
         assert seen_cfg and seen_cfg[0].max_duration_s == 45.0
 
@@ -497,15 +500,110 @@ def test_3d_ui_block_pitch_clamp_and_move_stuck() -> None:
             mode_fn=lambda _r: ControlMode.CAMERA_3D,
         )
         rep = spine.run_until_done()
-        assert rep.done is True
+        assert not rep.done and rep.stop_reason == "unverified"
         assert spine._history[0].note == "ui_blocked_in_camera_3d"
         assert spine._est_pitch <= 82.0
         assert spine._history[2].stuck is True
         assert motor.held_state() == ((), ())
 
 
+def test_scoped_proof():
+    from core.task_engine.mission import MissionStore
+    from core.spine.play_memory import sync_mission_progress
+
+    with tempfile.TemporaryDirectory() as d:
+        store = MissionStore(root=d)
+        a = store.create("aynı başlık", task_id="a")
+        b = store.create("aynı başlık", task_id="b")
+        snap = dict(task_id="a", revision=2, mission_revision=a.updated, proof="field_readback",
+                    done=True, stop_reason="verified")
+        assert not sync_mission_progress(b.id, "x", a.goal, snap, store_root=d)
+        assert not sync_mission_progress("", "x", a.goal, snap, store_root=d)
+        assert sync_mission_progress(a.id, "x", a.goal, snap, store_root=d) == a.id
+        assert not sync_mission_progress(a.id, "x", a.goal, snap, store_root=d)
+        assert not store.load(b.id).evidence and store.load(a.id).active
+        path = Path(d)/"memory.json"
+        save_play_context("pencere", window_label="gizli", goal="gizli", snapshot=snap, store_path=path)
+        assert "gizli" not in path.read_text() and "pencere" not in path.read_text()
+        assert not load_play_context("pencere", task_id="a", revision=1, store_path=path)
+        assert load_play_context("pencere", task_id="a", revision=2, store_path=path)["verified_steps"] == 1
+
+
+def test_revision_noise_and_readback():
+    from core.turn import addenda, voice_draft
+    from core.understanding.schema import Anlam
+    from core.understanding.turn import decide_interruption
+
+    assert decide_interruption(Anlam(kime="lucy", anlam="yön", guven=.9, yonlendirme=True),
+                               False, "task") == "ekle"
+    hold = voice_draft.SpeechHold()
+    with voice_draft.proposal(hold, 0, None, None):
+        old = voice_draft.dispatch_guard()
+        hold.begin()
+        assert not old()
+        hold.release()
+        assert not old()
+    addenda.push("trial", "İlerleme nasıl?", "durum")
+    addenda.push("trial", "Sadece üst alan", steering=True)
+    assert addenda.pending_steering("trial") == ("Sadece üst alan",)
+    assert len(addenda.drain("trial")) == 2
+
+    def trial(brain, verify=None):
+        io, q = _FakeIO(), _FakeQuery()
+        motor = MotorArbiter(100, backend=io, query=q)
+        stream = _FakeStream([_textured_frame()])
+        def call(msgs, effort, limit):
+            response = brain(sp, stream, q, msgs)
+            return json.dumps(response), "stop", 0.0, "stub"
+        sp = LiveSpine(100, "ilk", cfg=SpineConfig(max_steps=3, max_duration_s=2),
+                       motor=motor, stream=stream, brain_fn=call, verify=verify,
+                       mode_fn=lambda r: ControlMode.CURSOR, cursor_fn=q.cursor_pos)
+        rep = sp.run_until_done()
+        assert not any(e for e in io.events if e[0] in ("key", "unit"))
+        return sp, rep, io.events
+
+    def stale(sp, stream, q, msgs):
+        if sp.goal == "ilk":
+            sp.update_goal("düzeltme")
+            threading.Timer(.04, lambda: stream.set_frame(_textured_frame())).start()
+            return dict(action="ui", plan=["eski"], state_note="eski",
+                        steps=[dict(op="type", text="eski")])
+        assert "düzeltme" in msgs[1]["content"][0]["text"]
+        return dict(action="done")
+    sp, rep, events = trial(stale)
+    assert not events and not sp._plan and not sp._state_note and not rep.done
+    assert rep.brain_calls == 2
+
+    def lost(sp, stream, q, msgs):
+        q.fg = 200
+        return dict(action="interact", button="left")
+    _, rep, events = trial(lost)
+    assert not events and rep.stop_reason == "focus_lost"
+
+    def background(sp, stream, q, msgs):
+        img = stream.latest().bgr.copy()
+        img[:40, :] = 255 - img[:40, :]
+        stream.set_frame(img)
+        return dict(action="interact", button="left", hold_s=.05)
+    sp, rep, events = trial(background)
+    assert rep.stop_reason == "no_progress" and not sp._history[0].screen_changed
+    assert events.count(("button", "left", True)) == 1
+    _, rep, events = trial(background, lambda: True)
+    assert rep.done and rep.stop_reason == "already_satisfied" and not events and not rep.brain_calls
+
+    def late_change(sp, stream, q, msgs):
+        if not sp._state_note:
+            stream.set_frame(255 - stream.latest().bgr)
+            return dict(action="ui", steps=[dict(op="click", xy=[.5, .5])])
+        return dict(action="done")
+    _, rep, events = trial(late_change)
+    assert not events and not rep.done and rep.brain_calls == 2
+
+
 def main() -> int:
     tests = [
+        test_scoped_proof,
+        test_revision_noise_and_readback,
         test_calibration_symmetry_probe_chunking_and_clamp,
         test_click_desktop_mods_and_settle_order,
         test_visual_grid_echo_and_native_crop,

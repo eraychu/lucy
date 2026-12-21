@@ -398,12 +398,11 @@ def click_checks() -> None:
               and "pencere öne alınıp imleçle tıklandı" in r, r + str(be.injected))
         check("way 4: foreground given back to Eray's window", any(c[0] == "give_back" and c[1][0] == 0x111 for c in be.log), str(be.log))
 
-    # provider refuses -> fallback with the reason in the line
+    # Provider exceptions can arrive after Invoke. Never risk a duplicate click.
     be = FakeBackend({"Bozuk": btn(**{"raise": "COMError -2147220991"})})
     with Run(be):
         r = U.click("Bozuk")
-        check("provider error: falls back to the pointer, reason named", r.startswith("TIKLANDI") and "UIA çağrısı hata verdi" in r
-              and "Invoke" in r, r)
+        check("provider error: uncertain, no pointer retry", r.startswith("DOĞRULANAMADI") and not be.injected, r)
 
     # a provider that moves the pointer behind a pattern call: said, not hidden
     be = FakeBackend({"Sinsi": btn(moves_cursor=(10, 10), pats=("invoke",))})

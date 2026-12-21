@@ -432,6 +432,11 @@ def in_user_turn() -> bool:
     return getattr(_TURN, "state", None) is not None
 
 
+def current_task() -> str:
+    """Use the turn carried into tool workers, including pooled calls."""
+    return str((getattr(_TURN, "state", None) or {}).get("job_tid") or "")
+
+
 def turn_task(thread) -> str:
     """O iş parçacığındaki kullanıcı turunun defter işinin tur kimliği ya da "". Araya giren söz süren işi kesilen
     turun KENDİ işinden bulur (`commitments.running_id(task_id)`), "en yeni çalışıyor" işinden değil."""

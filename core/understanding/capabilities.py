@@ -100,8 +100,8 @@ CATALOG: dict[str, Yetenek] = dict([
        "gelene kadar oyna\", \"oyunu sana bırakıyorum\"); oyunu yalnız açmak ya da kapatmak değil", "tool",
        {"get_active_context"},
        "Oyunu canlı görmek ve oynamak için doğrudan `live_control` (action='run', seconds=90, window=..., goal=...) "
-       "kullan; action='run' duraklatma menüsünü ve 3B/2B geçişini kendi halleder (öncesinde gereksiz inspect veya "
-       "tuş basma ile vakit kaybetme). Durdurmak için action='stop'. Oturum başlamadan oynadığını söyleme."),
+       "kullan. Hedefi, yasakları ve bitiş ölçütünü aktar. Strateji gerekiyorsa strategic=true seç (gereksiz inspect veya "
+       "tuş basma ile vakit kaybetme). Kanıtsız bitişte otomatik yeniden başlatma. Durdurmak için action='stop'. Oturum başlamadan oynadığını söyleme."),
     _y("anlatim", "izlenen videoyu sürekli anlatmak/yorumlamak ya da bunu bırakmak", "tool",
        {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
        "Sürekli anlatım için `start_video_commentary` (mode=\"anlatim\"); anlatım yalnız `watch_context`/`see_screen` "
@@ -404,6 +404,10 @@ def plan_for(anlam) -> Plan | None:
     if held_drop(anlam):   # tur 7 R7-3: açık hedef yapılır; belirsiz vazgec bekler — Lucy hangi işi diye sorar
         hints.append(f"Eray bir işinden vazgeçtiğini de söyledi ama hangisi belli değil; hiçbir işi kapatmadın. "
                      f"Ona sor: {anlam.netlestir}")
+    for goal in anlam.hedefler:
+        if goal.kisitlar:
+            hints.append("Bu hedefin sınırları (kullanıcı sözüyle karşılaştır): "
+                         + " / ".join(str(k)[:140] for k in goal.kisitlar[:6]))
     hints += _order_hints(anlam) + _control_hints(anlam)
     prefetch = None
     if len(anlam.hedefler) == 1 and anlam.hedefler[0].yetenek == "video" and anlam.hedefler[0].nesne:

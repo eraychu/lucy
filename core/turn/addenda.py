@@ -43,7 +43,7 @@ def _door_of(said: str) -> str:
     return provenance._kanal_of(said)
 
 
-def push(turn_task: str, text: str, kaynak: str = "ara", aileler=None, karsilik: str = "", belirsiz: bool = False) -> None:
+def push(turn_task: str, text: str, kaynak: str = "ara", aileler=None, karsilik: str = "", belirsiz: bool = False, *, steering: bool = False) -> None:
     """Kesilen kullanıcı turunun (`lane.turn_task(worker)`) kutusuna ek söz. Kimliksiz tur ya da boş söz girmez.
     `aileler` (Adım 4 Görev 8, isteğe bağlı): sözün anlaşılan yetenek aileleri — verilirse turun kapsamına eklenir;
     verilmezse kapsam bilinmez olur (`provenance.extend`).
@@ -58,6 +58,8 @@ def push(turn_task: str, text: str, kaynak: str = "ara", aileler=None, karsilik:
     if not key or not said:
         return
     e = {"text": said, "kaynak": kaynak, "t": time.time()}
+    if steering and kaynak == "ara" and not belirsiz:
+        e["steering"] = True
     if aileler:
         e["aileler"] = tuple(str(a) for a in aileler)
     said_aloud = " ".join(str(karsilik or "").split())
@@ -79,27 +81,11 @@ def drain(turn_task: str) -> list[dict]:
         return _BOXES.pop(str(turn_task or ""), [])
 
 
-def take_revisions(turn_task: str) -> list[str]:
-    """Pop only addressed mid-task revisions (`kaynak == 'ara'` and clear addressee), keeping other notes."""
-    key = str(turn_task or "")
-    if not key:
-        return []
-    revs: list[str] = []
+def pending_steering(turn_task: str) -> tuple[str, ...]:
+    """Preview only explicit corrections. The brain still owns history, provenance and draining."""
     with _LOCK:
-        items = _BOXES.get(key)
-        if not items:
-            return []
-        keep: list[dict] = []
-        for e in items:
-            if e.get("kaynak") == "ara" and not is_unclear(e):
-                revs.append(str(e["text"]))
-            else:
-                keep.append(e)
-        if keep:
-            _BOXES[key] = keep
-        else:
-            _BOXES.pop(key, None)
-    return revs
+        return tuple(e["text"] for e in _BOXES.get(turn_task, ())
+                     if e.get("steering") and not is_unclear(e))
 
 
 def leftover(turn_task: str) -> list[dict]:

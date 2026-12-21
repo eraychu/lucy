@@ -324,7 +324,10 @@ def _add_to_turn(said, user_text, box_i, worker, turn_box, kaynak="ara"):
             _aileler = tuple(_plan.families) if _plan is not None and _plan.lane != "chat" else ()
         except (ImportError, AttributeError, KeyError, TypeError, ValueError):
             _aileler = ()
-        addenda.push(key, said, "belirsiz" if unclear else kaynak, aileler=() if unclear else _aileler)
+        steering = (getattr(mine, "yonlendirme", False) is True and mine.kime == "lucy"
+                    and not mine.netlestir and not mine.is_sonucu_sorusu and not unclear)
+        addenda.push(key, said, "belirsiz" if unclear else kaynak, aileler=() if unclear else _aileler,
+                     steering=steering)
         if running and not unclear:
             commitments.extend(running, said)
         return "ek", key, running

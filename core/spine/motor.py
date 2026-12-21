@@ -95,11 +95,7 @@ class _Win32Query:
             root = int(self.u.GetAncestor(wintypes.HWND(fg), _GA_ROOT) or 0)
             if root == target:
                 return True
-            owner = int(self.u.GetWindow(wintypes.HWND(fg), _GW_OWNER) or 0)
-            if owner == target:
-                return True
-            t_pid = self.pid_of(target)
-            return bool(t_pid and self.pid_of(fg) == t_pid)
+            return False  # A sibling window or a modal is a distinct target.
         except (AttributeError, OSError, ValueError, TypeError):
             return False
 
@@ -174,7 +170,13 @@ class MotorArbiter:
         self.allow_esc_in_game = bool(allow_esc_in_game)
         self._backend = backend
         self._query = query
-        self._lock = threading.Lock()
+        self._physical = None
+        if backend is None and not dry_run and _WIN32:
+            from perception import hand_sense
+            if hand_sense.ensure():
+                self._physical = (hand_sense, hand_sense.now())
+        self._lock = threading.RLock()
+        self.permitted = lambda: True
         self._held_keys: dict[str, Any] = {}     # key_name -> input_hands.Key
         self._held_buttons: set[str] = set()     # "left" | "right" | "middle"
         self._rem_dx = 0.0
@@ -222,6 +224,11 @@ class MotorArbiter:
                 return "kill_switch"
         except (ImportError, AttributeError, RuntimeError):
             _swallowed()
+        if self._physical:
+            sense, start = self._physical
+            if sense.deliberate(sense.since(start)):
+                self.emergency_stop("user_takeover")
+                return "user_takeover"
         q = self._q()
         if q is not None:
             if not self.allow_esc_in_game and q.esc_or_pause_pressed():
@@ -235,6 +242,9 @@ class MotorArbiter:
                 if not q.same_or_owned(fg, self.target_hwnd):
                     self.release_all()
                     return "focus_lost"
+        if not self.permitted():
+            self.release_all()
+            return "interrupted"
         return ""
 
     def is_focused(self) -> bool:
@@ -261,6 +271,8 @@ class MotorArbiter:
                 want[k.name] = k
 
         with self._lock:
+            if self.check_safety():
+                return False
             to_up = [k for name, k in self._held_keys.items() if name not in want]
             to_down = [k for name, k in want.items() if name not in self._held_keys]
             for k in to_up:
@@ -277,6 +289,8 @@ class MotorArbiter:
             return False
         want = {str(b).lower() for b in desired if str(b).lower() in ("left", "right", "middle")}
         with self._lock:
+            if self.check_safety():
+                return False
             for b in list(self._held_buttons - want):
                 self._send_button(b, down=False)
                 self._held_buttons.discard(b)
@@ -301,6 +315,8 @@ class MotorArbiter:
             pressed = []
             try:
                 with self._lock:
+                    if self.check_safety():
+                        return False
                     for k in keys:
                         self._send_key(k, down=True)
                         self._held_keys[k.name] = k
@@ -322,6 +338,8 @@ class MotorArbiter:
         if k is None or k.name == "win" or (k.name == "escape" and not self.allow_esc_in_game):
             return False
         with self._lock:
+            if self.check_safety():
+                return False
             self._send_key(k, down=True)
             self._held_keys[k.name] = k
         try:
@@ -345,6 +363,8 @@ class MotorArbiter:
         dx = max(-cap, min(cap, float(dx)))
         dy = max(-cap, min(cap, float(dy)))
         with self._lock:
+            if self.check_safety():
+                return False
             self._rem_dx += dx
             self._rem_dy += dy
             ix = int(round(self._rem_dx))
@@ -372,6 +392,8 @@ class MotorArbiter:
         if reason:
             return False
         with self._lock:
+            if self.check_safety():
+                return False
             if not self.dry_run:
                 self._note_own_input()
                 io = self._io()
@@ -414,6 +436,8 @@ class MotorArbiter:
                     mod_keys.append(k)
 
         with self._lock:
+            if self.check_safety():
+                return False
             if not self.dry_run:
                 self._note_own_input()
                 io = self._io()
@@ -422,6 +446,8 @@ class MotorArbiter:
                 elif _WIN32 and self._backend is None:
                     ctypes.windll.user32.SetCursorPos(int(x), int(y))
                 time.sleep(0.025)
+                if self.check_safety():
+                    return False
                 pressed_mods = []
                 try:
                     for mk in mod_keys:
@@ -432,6 +458,8 @@ class MotorArbiter:
                     for ci in range(clicks):
                         if ci > 0:
                             time.sleep(0.06)
+                        if self.check_safety():
+                            return False
                         if hasattr(io, "button"):
                             io.button(btn, True)
                         else:
@@ -477,6 +505,8 @@ class MotorArbiter:
         if btn not in ("left", "right", "middle"):
             btn = "left"
         with self._lock:
+            if self.check_safety():
+                return False
             if not self.dry_run:
                 self._note_own_input()
                 io = self._io()
@@ -486,7 +516,7 @@ class MotorArbiter:
                     dur = max(0.04, min(0.8, float(duration_s)))
                     use_cursor_pos = _WIN32 and self._backend is None
                     for i in range(1, steps + 1):
-                        if self.stopped:
+                        if self.check_safety():
                             break
                         nx = int(round(x1 + (x2 - x1) * (i / steps)))
                         ny = int(round(y1 + (y2 - y1) * (i / steps)))
@@ -507,10 +537,12 @@ class MotorArbiter:
             return False
         if not text:
             return True
-        for idx, ch in enumerate(str(text)[:400]):
-            if idx % 8 == 0 and self.check_safety():
+        for ch in str(text)[:400]:
+            if self.check_safety():
                 return False
             with self._lock:
+                if self.check_safety():
+                    return False
                 if not self.dry_run:
                     io = self._io()
                     self._note_own_input()
@@ -531,7 +563,7 @@ class MotorArbiter:
         if press_enter and not self.check_safety():
             self.tap_key("enter", 0.02)
         # Re-show cursor if Windows "hide pointer while typing" hid it (prevents false CAMERA_3D flip)
-        if not self.dry_run and not self.stopped:
+        if not self.dry_run and not self.check_safety():
             q = self._q()
             pos = q.cursor_pos() if q is not None and hasattr(q, "cursor_pos") else None
             if pos is not None:

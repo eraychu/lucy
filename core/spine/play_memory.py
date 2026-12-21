@@ -1,14 +1,7 @@
-"""Persistent play & task memory for `LiveSpine` (survives 120s motor slices & restarts).
-
-Stores compact per-window `{working_memory, spatial, last_goal, last_summary, verified_steps,
-mission_id, updated_at}` via `core.data_paths.data_file("JARVIS_SPINE_MEMORY_FILE", ...)` so
-tests and isolated runs NEVER pollute real `data/`.
-
-Optionally syncs verified progress into `core/task_engine/mission.py` (`Mission.oyun_hafiza`
-+ `Mission.add_evidence("live_control", ...)`) without lifting the 120s motor safety cap.
-"""
+"""Persist only task-scoped, independently checked outcomes. No window-title replay."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -46,22 +39,65 @@ def _read_all(path: Path) -> dict[str, Any]:
         return {}
 
 
+def _entry_key(window_key, task_id, revision):
+    return hashlib.sha256(f"{window_key}\0{task_id}\0{revision}".encode()).hexdigest()
+
+
 def load_play_context(
     window_key: str,
     *,
+    task_id: str = "",
+    revision: int = 0,
     max_age_s: float = 86400.0,
     store_path: Path | None = None,
 ) -> dict[str, Any] | None:
     """Return persisted play context for `window_key` if fresh, else None."""
-    key = normalize_window_key(window_key)
+    if not task_id:
+        return None
+    key = _entry_key(window_key, task_id, revision)
     data = _read_all(_store_path(store_path))
     entry = data.get(key)
     if not isinstance(entry, dict):
         return None
-    updated_at = float(entry.get("updated_at") or 0.0)
-    if max_age_s > 0 and updated_at > 0 and (time.time() - updated_at) > max_age_s:
+    if (entry.get("version") != 2 or not _verified(entry) or entry["task_id"] != task_id
+            or entry["revision"] != revision):
         return None
-    return dict(entry)
+    try:
+        age = time.time() - float(entry.get("updated_at"))
+    except (TypeError, ValueError):
+        return None
+    return dict(entry) if 0 <= age <= max_age_s else None
+
+
+def _verified(snapshot):
+    return (snapshot.get("proof") == "field_readback" and snapshot.get("done") is True
+            and bool(snapshot.get("task_id")) and type(snapshot.get("revision")) is int
+            and snapshot.get("stop_reason") in ("verified", "already_satisfied"))
+
+
+def field_reader(hwnd: int, field: str, expected: str):
+    """Resolve the same named control in the pinned window on each independent read."""
+    from tools import uia_hands
+    be = uia_hands.BACKEND
+    identity = None
+
+    def read():
+        tgt, _ = be.resolve(field, hex(hwnd), True)
+        if (not tgt or tgt.password or tgt.name != field or tgt.root_hwnd != hwnd
+                or not tgt.runtime_id or tgt.ctype not in uia_hands.EDIT_TYPES):
+            return None
+        state = be.read_state(tgt, be.patterns(tgt.elem))
+        return (tgt.pid, tgt.runtime_id), state.get("value") == expected
+
+    def check():
+        nonlocal identity
+        done, result, exc = be.call(read, 0.6)
+        if not done or exc or not result:
+            return False
+        if identity is None:
+            identity = result[0]
+        return identity == result[0] and result[1]
+    return check
 
 
 def save_play_context(
@@ -73,33 +109,14 @@ def save_play_context(
     mission_id: str = "",
     store_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Persist working memory, spatial object memory, and progress summary atomically."""
-    key = normalize_window_key(window_key)
+    if not _verified(snapshot):
+        return {"verified_steps": 0, "done": False}
+    key = _entry_key(window_key, snapshot["task_id"], snapshot["revision"])
     path = _store_path(store_path)
     data = _read_all(path)
-    prev = data.get(key) if isinstance(data.get(key), dict) else {}
-
-    eff = int(snapshot.get("effective_interactions") or 0)
-    verified_steps = int(prev.get("verified_steps") or 0) + (1 if eff > 0 or snapshot.get("done") else 0)
-    wm = snapshot.get("working_memory")
-    working_mem = dict(wm) if isinstance(wm, dict) else {}
-    spatial = snapshot.get("spatial")
-    spatial_dict = dict(spatial) if isinstance(spatial, dict) else {"seq": 0, "objects": []}
-
-    entry: dict[str, Any] = {
-        "window_label": str(window_label or key)[:120],
-        "last_goal": str(goal or "")[:240],
-        "last_summary": str(snapshot.get("summary") or "")[:300],
-        "stop_reason": str(snapshot.get("stop_reason") or "")[:40],
-        "done": bool(snapshot.get("done")),
-        "verified_steps": verified_steps,
-        "effective_interactions": eff,
-        "mission_id": str(mission_id or prev.get("mission_id") or "")[:32],
-        "working_memory": working_mem,
-        "spatial": spatial_dict,
-        "compass": list(snapshot.get("compass") or [0.0, 0.0])[:2],
-        "updated_at": round(time.time(), 3),
-    }
+    entry = {k: snapshot[k] for k in ("task_id", "revision", "proof", "done", "stop_reason")}
+    entry.update(version=2, verified_steps=int(snapshot["stop_reason"] == "verified"),
+                 mission_id=mission_id, updated_at=time.time())
     data[key] = entry
 
     # Bound total stored windows
@@ -130,34 +147,11 @@ def sync_mission_progress(
     try:
         from core.task_engine.mission import MissionStore
 
-        store = MissionStore(root=store_root)
-        target = None
-        if mission_id:
-            target = store.load(mission_id)
-        if target is None and store_root is not None:
-            goal_cf = str(goal or "").strip().casefold()
-            for m in store.active():
-                if goal_cf and (goal_cf in m.goal.casefold() or m.goal.casefold() in goal_cf):
-                    target = m
-                    break
-        if target is None:
+        if not mission_id or not _verified(snapshot):
             return ""
-        eff = int(snapshot.get("effective_interactions") or 0)
-        done = bool(snapshot.get("done"))
-        ok = done or eff > 0
-        summary = str(snapshot.get("summary") or snapshot.get("stop_reason") or "").strip()
-        detail = f"{window_label}: done={done}, etkili={eff}, ozet={summary[:160]}"
-        target.oyun_hafiza = {
-            "window_label": str(window_label or "")[:120],
-            "working_memory": dict(snapshot.get("working_memory") or {}),
-            "spatial": dict(snapshot.get("spatial") or {}),
-            "effective_interactions": eff,
-            "stop_reason": str(snapshot.get("stop_reason") or "")[:40],
-            "updated_at": round(time.time(), 3),
-        }
-        target.add_evidence("live_control", ok=ok, detail=detail)
-        store.save(target)
-        return str(target.id)
+        store = MissionStore(root=store_root)
+        applied = store.record_field_readback(mission_id, snapshot["task_id"], snapshot.get("mission_revision"))
+        return mission_id if applied else ""
     except (ImportError, OSError, ValueError, TypeError, AttributeError):
         _swallowed()
         return ""

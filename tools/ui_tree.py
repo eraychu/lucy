@@ -126,7 +126,7 @@ def inspect_ui_tree(max_items: int = 45, max_depth: int = 6, window: str = "") -
 
 
 def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth: int = 7, root=None):
-    if auto is None or not target_name:
+    if auto is None or not str(target_name or "").strip():
         return None
     fg = root or auto.GetForegroundControl()
     if not fg:
@@ -134,10 +134,11 @@ def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth
     needle = target_name.strip().casefold()
     best_ctrl = None
     best_score = -1
+    tied = False
 
     def _walk(ctrl, depth):
-        nonlocal best_ctrl, best_score
-        if depth > max_depth or best_score >= 100:
+        nonlocal best_ctrl, best_score, tied
+        if depth > max_depth:
             return
         try:
             name = (ctrl.Name or "").strip()
@@ -157,7 +158,12 @@ def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth
                         score += 10
                     elif not prefer_edit and ctype in _CLICKABLE_TYPES:
                         score += 10
-                    if score > best_score:
+                    if prefer_edit and ctype not in _EDIT_TYPES:
+                        score = 0
+                    if score == best_score:
+                        tied = True
+                    if score > best_score and score > 0:
+                        tied = False
                         best_score = score
                         best_ctrl = ctrl
             for child in ctrl.GetChildren():
@@ -166,7 +172,7 @@ def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth
             _swallowed()
 
     _walk(fg, 0)
-    return best_ctrl
+    return None if tied else best_ctrl
 
 
 def click_ui_element(target_name: str, double_click: bool = False, right_click: bool = False, window: str = "") -> str:

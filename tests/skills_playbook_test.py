@@ -34,6 +34,18 @@ def _reset():
         db.execute("DROP TABLE IF EXISTS skills")
 
 
+def test_repeated_readbacks_and_retirement():
+    _reset()
+    actions = ["read_file", "edit_file"]
+    S.record_outcome(actions, True, WA)
+    assert not S.format_skills_context("yeni", query_vec=WA)
+    S.record_outcome(actions, True, WA)
+    assert "edit_file" in S.format_skills_context("yeni", query_vec=WA_PARAPHRASE)
+    assert not S.format_skills_context("başka", query_vec=UNRELATED)
+    S.record_outcome(actions, False, WA)
+    assert not S.format_skills_context("yeni", query_vec=WA)
+
+
 def test_saved_with_vector_and_retrieved_by_meaning():
     _reset()
     assert S.save_skill("lucy bana bir mesaj at", "lucy bana bir mesaj at", ["open_app", "type_text"], vector=WA)
@@ -86,8 +98,9 @@ def _save_gate_src() -> str:
 
 def test_save_site_requires_achievement_signals():
     gate = _save_gate_src()
-    assert "_all_ok(tool_statuses)" in gate and "_verified is not False" in gate
+    assert "_all_ok(tool_statuses)" in gate and "_verified is True" in gate
     assert "claim_guard.corrections == 0" in gate and "vector=request_vector(message)" in gate
+    assert "proof.learning_result(turn_calls, accepted)" in gate and "not goal_revisions" in gate
     # the old override (critic acceptance replaces the tool statuses) is gone
     assert "_verified if _verified is not None" not in gate
 

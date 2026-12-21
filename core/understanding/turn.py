@@ -236,6 +236,9 @@ def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") ->
         return "yeni_istek" if anlam.hedefler else "durdur"
     if "beklet" in turs:
         return "duraklat"
+    if (running and getattr(anlam, "yonlendirme", False) is True and anlam.kime == "lucy"
+            and not anlam.netlestir and not anlam.is_sonucu_sorusu):
+        return "ekle"
     if "devam_et" in turs:
         return "devam" if paused else "surdur"
     if _asks_body(anlam):

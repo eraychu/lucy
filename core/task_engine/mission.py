@@ -368,6 +368,19 @@ class MissionStore:
             if m.phase in TERMINAL:
                 self._retire(m.id)
 
+    def record_field_readback(self, mid: str, task_id: str, revision: float) -> bool:
+        """Attach one independent observation to the same active version, never complete the mission."""
+        if not task_id or not mid.startswith("M") or not mid[1:].isdigit():
+            return False
+        with self._lock:
+            target = self.load(mid)
+            if (not target or not target.active or target.id != mid or target.task_id != task_id
+                    or target.updated != revision or target.pending_notes()):
+                return False
+            target.add_evidence("live_control", ok=True, detail="Alan değeri geri okundu.")
+            self.save(target)
+            return True
+
     def _retire(self, mid: str) -> None:
         """Move a terminal mission's file to done/ with one os.replace. On failure (file briefly locked on Windows)
         it stays live; the next `active()` scan retries."""

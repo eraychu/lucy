@@ -1244,6 +1244,9 @@ def run_voice_mode(jarvis):
                 task_done.set()
 
         hold = (anlam_box or {}).get("voice_hold")
+        if hold is None and anlam_box is not None:
+            from core.turn.voice_draft import SpeechHold
+            hold = anlam_box["dispatch_hold"] = SpeechHold()
         active_task["voice_hold"] = hold
         t = threading.Thread(target=worker, daemon=True)
         t.start()

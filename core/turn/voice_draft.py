@@ -14,8 +14,10 @@ STALE = "İşlem başlamadı. Yeni sözü dikkate al."
 def proposal(hold, revision, cancel, pause):
     """Bind each worker's original revision across approval and policy checks."""
     if hold is None:
-        yield
-        return
+        if current_proposal() is not None or (cancel is None and pause is None):
+            yield
+            return
+        hold = SpeechHold()
     token = _proposal.set((hold, revision, cancel, pause))
     try:
         yield
@@ -25,6 +27,23 @@ def proposal(hold, revision, cancel, pause):
 
 def current_proposal():
     return _proposal.get()
+
+
+def dispatch_guard(timeout=None):
+    """Capture caller authority for an asynchronous provider. Never wait inside a worker."""
+    pending = current_proposal()
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    epoch = pending[0].epoch if pending else None
+
+    def allowed():
+        if deadline is not None and time.monotonic() >= deadline:
+            return False
+        if not pending:
+            return True
+        hold, revision, cancel, pause = pending
+        return (hold.epoch == epoch and revision == hold.revision and not hold.listening()
+                and not (cancel and cancel.is_set()) and not (pause and pause.is_set()))
+    return allowed
 
 
 def may_dispatch():
@@ -43,9 +62,11 @@ class SpeechHold:
         self._clear.set()
         self.changed = False
         self.revision = 0
+        self.epoch = 0
 
     def begin(self):
         self._clear.clear()
+        self.epoch += 1
         self.changed = True
 
     def release(self):
@@ -54,6 +75,9 @@ class SpeechHold:
     def revise(self):
         self.changed = True
         self.revision += 1
+
+    def listening(self):
+        return not self._clear.is_set()
 
     def wait(self, cancel_event, pause=None):
         while True:

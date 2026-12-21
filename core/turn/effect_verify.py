@@ -11,10 +11,64 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import time
+import threading
 
 VERIFIED = "verified"
 UNVERIFIED = "unverified"
 NOT_APPLICABLE = "not_applicable"
+
+
+class TurnEvidence:
+    """One turn's observed effects. Tool text can signal uncertainty but never attest a write."""
+    def __init__(self):
+        self.uncertain = threading.Event()
+        self.missing = threading.Event()
+        self.verified = []
+        self._lock = threading.Lock()
+        self._live_started = False
+        self._missing_result = ""
+
+    def admit(self, name, args):
+        if name != "live_control" or args.get("action") != "run":
+            return True
+        with self._lock:
+            if self._live_started:
+                return False
+            self._live_started = True
+        return True
+
+    def observe(self, name, args, evidence, result):
+        from core import tool_result
+
+        if verified_for(evidence, name):
+            self.verified.append(name)
+            return
+        live = name == "live_control" and args.get("action") == "run"
+        guarded = name in ("type_into_ui_element", "click_ui_element", "edit_file",
+                           "write_file", "browser_type", "browser_click")
+        if live or (guarded and str(result).startswith(("DOĞRULANAMADI", "TARAYICI ZAMAN AŞIMI"))):
+            self._missing_result = ("Hedef alandaki son değeri" if name in ("type_into_ui_element", "browser_type")
+                                    else "Dosyanın son içeriğini" if name in ("write_file", "edit_file")
+                                    else "Hedefte beklenen değişikliği")
+            self.uncertain.set()
+        if name in ("write_file", "edit_file") and evidence.dispatched:
+            if tool_result.classify(str(result or ""), name).status == "ok":
+                self.missing.set()
+
+    def uncertainty_message(self):
+        return f"{self._missing_result} doğrulayamadım. İşlemi tekrarlamadan durdum."
+
+    def learning_result(self, calls, accepted):
+        from core.turn.chain import _reads
+
+        effects = [n for n, args, _ in calls if not _reads(n, args)]
+        if not effects or not set(effects) <= {"write_file", "edit_file", "type_into_ui_element"}:
+            return None
+        if self.uncertain.is_set():
+            return False
+        if accepted and effects == self.verified and not self.missing.is_set():
+            return True
+        return None
 
 
 class _Evidence:
@@ -68,7 +122,7 @@ def _effect(name, args, marker):
 
     if chain._reads(name, args):
         return NOT_APPLICABLE, "read_only"
-    if marker is not None and marker.tool == str(name or "") and marker.tool in ("write_file", "edit_file"):
+    if marker is not None and marker.tool == str(name or "") and marker.tool in ("write_file", "edit_file", "type_into_ui_element", "live_control"):
         return VERIFIED, "readback_verified"
     return UNVERIFIED, "no_evidence"
 

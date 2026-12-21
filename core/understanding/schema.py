@@ -253,6 +253,7 @@ class Anlam:
     # own and is not known yet. The live voice gets this as a fact (`turn_facts.job_question_for`) and only says where the
     # job stands. An added optional field (False = not given / not that), no version bump.
     is_sonucu_sorusu: bool = False
+    yonlendirme: bool = False
     # v14: who Eray says is with him / on his line now, and that such a person is gone (optional; empty / False = none said).
     yaninda: tuple = ()
     yaninda_bitti: bool = False
@@ -558,6 +559,7 @@ def parse(text: str, is_ids=None, rica_ids=None) -> Anlam | None:
                  hizli_eylem=tuple(hizli), tutum=tuple(tutum), oneri_cevabi=_oneri(d.get("oneri_cevabi")),
                  ciddi=d.get("ciddi") is True,   # v9: yalnız gerçek bool; "true" dizesi, 1, eksik → False
                  derinlik=_derinlik(d.get("derinlik")), duzeltmeler=tuple(duzeltme[:3]),
+                 yonlendirme=d.get("yonlendirme") is True,
                  is_sonucu_sorusu=d.get("is_sonucu_sorusu") is True,   # only a real bool; a string / 1 / missing → False
                  yaninda=tuple(yaninda[:3]), yaninda_bitti=d.get("yaninda_bitti") is True,
                  ham=d)

@@ -174,10 +174,10 @@ def _two_reads(kw, n):
     return Msg("İkisini de okudum.")
 
 
-def test_skill_saved_from_verified_read_turn():
+def test_read_only_success_is_not_a_verified_write_recipe():
     j, _r, _ran = fake_jarvis(_two_reads)
     _out, skill = _turn(j, "x'teki iki dosyayı oku")
-    assert skill.call_count == 1 and skill.call_args.kwargs["steps"] == ["read_file", "read_file"]
+    assert skill.call_count == 0
 
 
 def test_skill_not_saved_when_a_result_failed():
@@ -210,18 +210,20 @@ def test_skill_follows_the_critic_verdict():
 
         j._verify_and_recover = verify
         _out, skill = patched(lambda: j._ask_impl("iki not yaz", route_info=tool_route("iki not yaz")),
-                              extra=(patch.object(B, "_critic_needless", return_value=False),))
+                              extra=(patch.object(B, "_critic_needless", return_value=False),
+                                     patch("core.turn.effect_verify.verified_for", return_value=True),
+                                     patch.object(B, "request_vector", return_value=None)))
         assert skill.call_count == want, (accepted, skill.call_count)
 
 
-def test_skill_saved_when_critic_needless():
+def test_no_learning_from_unbacked_success_even_if_critic_skipped():
     from core import brain as B
 
     j, _r, _ran = fake_jarvis(_two_writes)
     j._verify_and_recover = lambda *a, **k: (_ for _ in ()).throw(AssertionError("critic must not run"))
     _out, skill = patched(lambda: j._ask_impl("iki not yaz", route_info=tool_route("iki not yaz")),
                           extra=(patch.object(B, "_critic_needless", return_value=True),))
-    assert skill.call_count == 1
+    assert skill.call_count == 0
 
 
 def test_verify_outcome_contract():

@@ -369,6 +369,9 @@ def write_files(files=None, folder=None) -> str:
             row.update(durum=SKIP, mesaj=f"hedefte zaten bir öğe var ({target}) — üzerine yazmadım")
             continue
         try:
+            if local._dispatch_refusal("write_files"):
+                row.update(durum=FAIL, mesaj="talimat değişti, yazılmadı")
+                continue
             handle = open(target, "x", encoding="utf-8")
         except FileExistsError:
             row.update(durum=SKIP, mesaj=f"hedefte zaten bir öğe var ({target}) — üzerine yazmadım")
@@ -378,7 +381,7 @@ def write_files(files=None, folder=None) -> str:
             continue
         try:
             with handle:
-                handle.write(content)
+                handle.write(local._to_lf(content))
         except (OSError, ValueError) as exc:
             # Only the file this call just created may be rolled back; never unlink a path that
             # appeared concurrently or was swapped for a link.

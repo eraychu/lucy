@@ -66,6 +66,7 @@ class StepRecord:
     target_xy: tuple[float, float] | None = None
     duration_s: float = 0.0
     note: str = ""
+    reason: str = ""
 
 
 @dataclass
@@ -76,6 +77,9 @@ class SpineConfig:
     max_steps: int = 40
     model: str = ""
     purpose: str = "spine"
+    strategic: bool = False
+    constraints: str = ""
+    expected: str = ""
     max_tokens: int = 3072
     wgc_wait_ms: int = 150
     include_popups: bool = False

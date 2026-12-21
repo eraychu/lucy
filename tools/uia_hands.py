@@ -27,6 +27,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from core.turn.voice_draft import dispatch_guard, may_dispatch
 from core.jarvis_log import swallowed as _swallowed
 
 # ----------------------------------------------------------------------------- the move -> pattern map (pure)
@@ -349,7 +350,7 @@ class Backend:
         if ctrl is None:
             return False
         ctrl.SetFocus()
-        return True
+        return bool(ctrl.HasKeyboardFocus)
 
     # ---- Win32 facts (caller's thread)
     def top_hwnd_at(self, x: int, y: int) -> int:
@@ -610,6 +611,7 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
         return Outcome(True, f"YAPILMADI — {kill}; hiçbir şey yapılmadı.")
     wait = float(_cfg("hands.uia_call_wait_sec", 2.0) or 2.0)
     run = _Run()
+    allowed = dispatch_guard(wait)
     his = be.his_window()
     pre = _snapshot(be)
     sense_t0 = be.hand_t0()
@@ -646,6 +648,9 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
             except Exception:  # noqa: BLE001
                 _swallowed()
         run.shots = be.screen_begin(tgt.centre) if tgt.visible else None
+        if not allowed() or be.kill_reason():
+            run.skipped = "YAPILMADI — süre doldu veya talimat değişti."
+            return
         run.acting = True
         try:
             be.perform(way, pats, state)
@@ -662,7 +667,9 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
         return early
     tgt = run.tgt
     base = dict(centre=tgt.centre, visible=tgt.visible, name=tgt.name, ctype=tgt.ctype)
-    if run.way is None or run.failed:
+    if run.failed:
+        return Outcome(True, "DOĞRULANAMADI — UIA işleminin etkisi belirsiz. Tekrarlamadan önce kontrol et.", **base)
+    if run.way is None:
         why = run.why or f"UIA çağrısı hata verdi ({run.failed})"
         return Outcome(False, why=why, **base)
     c = tgt.centre
@@ -678,6 +685,7 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
             parts.append(UNCHANGED_LINE)
     else:   # still inside the call (a modal dialog holds Invoke), or the read-back hung
         post = _snapshot(be, None, be.wins(tgt.pid))
+        parts.insert(0, "DOĞRULANAMADI — yeniden tıklamadan önce sonucu kontrol et.")
         parts.append(_timeout_line(run, wait))
         parts.append(" | ".join(p for p in (" | ".join(_wins_parts(run.wins_before, post["wins"])),
                                             untouched_line(run.before or pre, post)) if p))
@@ -728,6 +736,8 @@ def _pointer_click(out: Outcome, target_name: str, double: bool, right: bool, wi
             return f"YAPILMADI — {reason}; tıklanmadı (imleç ve girdi gönderilmedi)."
         centre, name, ctype = tgt.centre, tgt.name, tgt.ctype
         fronted = " (pencere öne alındı)"
+    if not may_dispatch():
+        return "YAPILMADI — talimat değişti."
     res = be.mouse(action=action, x=centre[0], y=centre[1], button=button)
     post_fg = be.foreground()
     sent = res.startswith("GİRDİ GÖNDERİLDİ")
@@ -759,6 +769,7 @@ def act_type(target_name: str, text: str, press_enter: bool = False, clear_first
     wait = float(_cfg("hands.uia_call_wait_sec", 2.0) or 2.0)
     limit = int(_cfg("hands.setvalue_max_chars", 20000) or 20000)
     run = _Run()
+    allowed = dispatch_guard(wait)
     his = be.his_window()
     pre = _snapshot(be)
     sense_t0 = be.hand_t0()
@@ -794,9 +805,18 @@ def act_type(target_name: str, text: str, press_enter: bool = False, clear_first
                            "değerinin üstüne yazılmadı (yazdığını korudum). Odak başka yerdeyken ya da elini çekince dene.")
             return
         run.way = way
+        if not tgt.password and state.get("value") == new and not press_enter:
+            run.skipped = "Alan zaten istenen değerde. Değiştirilmedi."
+            return
+        if not clear_first and "value" not in state:
+            run.skipped = "YAPILMADI — önceki değer okunamadı, üzerine yazmadım."
+            return
         run.typed = new
         run.before = _snapshot(be, state, be.wins(tgt.pid))
         run.shots = be.screen_begin(tgt.centre) if tgt.visible else None
+        if not allowed() or be.kill_reason():
+            run.skipped = "YAPILMADI — süre doldu veya talimat değişti."
+            return
         run.acting = True
         try:
             be.perform(way, pats, state, value=new)
@@ -813,7 +833,9 @@ def act_type(target_name: str, text: str, press_enter: bool = False, clear_first
         return early
     tgt = run.tgt
     base = dict(centre=tgt.centre, visible=tgt.visible, name=tgt.name, ctype=tgt.ctype)
-    if run.way is None or run.failed:
+    if run.failed:
+        return Outcome(True, "DOĞRULANAMADI — UIA işleminin etkisi belirsiz. Tekrarlamadan önce kontrol et.", **base)
+    if run.way is None:
         return Outcome(False, why=run.why or f"UIA çağrısı hata verdi ({run.failed})", **base)
     head = f"DEĞER AYARLANDI: '{tgt.name}' kutusu — odak, imleç ve pano alınmadan: {run.way.label}"
     parts = [head]
@@ -837,7 +859,16 @@ def act_type(target_name: str, text: str, press_enter: bool = False, clear_first
                       {k: v for k, v in run.after.items() if k != "state"})
         if other:
             parts.append(other)
-    if press_enter and run.performed:
+    matched = (run.performed and run.after is not None and not tgt.password
+               and (run.after.get("state") or {}).get("value") == run.typed)
+    if not matched:
+        parts[0] = "DOĞRULANAMADI — hedef alanın değeri doğrulanmadı. Tekrarlamadan önce kontrol et."
+    elif not press_enter:
+        from core.turn.effect_verify import mark_verified
+        mark_verified("type_into_ui_element")
+    if press_enter and matched and not may_dispatch():
+        parts.insert(0, "DOĞRULANAMADI — Enter gönderilmedi.")
+    elif press_enter and matched:
         parts.append(_press_enter(be, target_name, window, his))
         his = (0, "")   # handed back inside
     line = " | ".join(p for p in parts if p)
@@ -855,7 +886,9 @@ def _press_enter(be, target_name: str, window: str, his: tuple) -> str:
     wait = float(_cfg("hands.uia_call_wait_sec", 2.0) or 2.0)
     done, ok, exc = be.call(lambda: be.focus_named(target_name, window, True), wait)
     if not done or exc is not None or not ok:
-        focus = "kutuya odak verilemedi; Enter pencerenin o anki odağına gitti"
+        return "Enter gönderilmedi: hedef kutu odaklanmadı." + be.give_back(his, be.foreground())
+    elif not may_dispatch():
+        return "Enter gönderilmedi: talimat değişti." + be.give_back(his, be.foreground())
     else:
         focus = "kutuya odak verildi"
     res = be.press_keys("enter")
@@ -903,6 +936,8 @@ def _keyboard_type(out: Outcome, target_name: str, text: str, press_enter: bool,
         steps.append({"text": text, "enter": bool(press_enter)})
     if back is not None:
         steps.append({"to": [back[0], back[1]]})
+    if not may_dispatch():
+        return "YAPILMADI — talimat değişti."
     res = be.sequence(steps)
     post_fg = be.foreground()
     sent = res.startswith("GİRDİ GÖNDERİLDİ")

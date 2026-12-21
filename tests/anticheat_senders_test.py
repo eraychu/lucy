@@ -506,7 +506,8 @@ def focus_free_checks() -> None:
            "Ad": FF.btn("EditControl", ("value",), state={"value": "", "read_only": False})}
     for protected in (True, False):
         with World(protected):
-            be = FF.FakeBackend(dict(els))
+            from copy import deepcopy
+            be = FF.FakeBackend(deepcopy(els))
             with FF.Run(be):
                 res = [UH.click("Tamam"), UH.click("Liste"), UH.type_text("Ad", "x"), UH.act_click("Tamam").line]
             check(f"protected={protected}: uia_hands acts as designed", res[0].startswith("ÇAĞRILDI")

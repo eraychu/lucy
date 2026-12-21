@@ -6,7 +6,7 @@ from core.spine.capture import WindowStream, grab_window_once, is_black_frame, w
 from core.spine.controller import SYSTEM_PROMPT, LiveSpine, parse_action_json
 from core.spine.grounding import LocalGrounder, format_anchor_table, fuse_anchors, gpu_env_available, render_som_jpeg
 from core.spine.motor import MotorArbiter, detect_control_mode, get_cursor_pos
-from core.spine.play_memory import load_play_context, normalize_window_key, save_play_context, sync_mission_progress
+from core.spine.play_memory import field_reader, load_play_context, normalize_window_key, save_play_context, sync_mission_progress
 from core.spine.state import ControlMode, FramePacket, SpineConfig, SpineEvent, SpineReport, StepRecord, TargetAnchor
 from core.spine.visual import (
     compute_frame_diff,
@@ -45,6 +45,7 @@ __all__ = [
     "gpu_env_available",
     "grab_window_once",
     "is_black_frame",
+    "field_reader",
     "load_play_context",
     "measure_visual_shift",
     "normalize_window_key",

@@ -340,6 +340,7 @@ def dnm_txt_denetcisiz():
         return
     rounds = [[("write_file", '{"path": "masaüstü/dnm.txt", "content": ""}')],
               [("delete_file", '{"path": "masaüstü/dnm.txt"}')]]
+    (DESK / "dnm.txt").unlink(missing_ok=True)  # isolate creation from prior failed deletion fixture
     results = {"write_file": L.write_file, "delete_file": L.delete_file}
     with patch("subprocess.run", _fake_recycle), patch.object(L, "_recycled", return_value=True), \
             patch("memory.agent_journal.cleanup") as cleanup:

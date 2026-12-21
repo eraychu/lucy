@@ -1143,6 +1143,8 @@ class _BrowserActor:
                 {"id": element_id, "scroll": False, "hit": True, "editable": False})
             if not isinstance(again, dict) or not again.get("ok"):
                 return _hata((again or {}).get("reason") or "öğe artık güvenli değil")
+            if not self._can_act(page):
+                return _hata("talimat değişti veya süre doldu")
             node.click(timeout=timeout_ms)
             return None
         except _PWTimeout:
@@ -1186,6 +1188,8 @@ class _BrowserActor:
                 {"id": element_id, "scroll": False, "hit": True, "editable": True})
             if not isinstance(again, dict) or not again.get("ok"):
                 return _hata((again or {}).get("reason") or "öğe yazılabilir değil")
+            if not self._can_act(page):
+                return _hata("talimat değişti veya süre doldu")
             node.click(timeout=1500)
             active_err = self._check_guard(
                 page, "(reg, arg) => reg.checkActive(arg)", element_id,
@@ -1193,7 +1197,12 @@ class _BrowserActor:
             if active_err:
                 return active_err
             if clear:
+                if not self._can_act(page):
+                    return _hata("talimat değişti veya süre doldu")
                 node.fill(text, timeout=1500)
+                if not self._can_act(page) or not node.evaluate(
+                        "(e, t) => (e.isContentEditable ? e.innerText : e.value) === t", str(text)):
+                    return "DOĞRULANAMADI — alan değeri farklı. Yeniden yazmadan kontrol et."
             else:
                 for ch in str(text):
                     active_err = self._check_guard(
@@ -1201,6 +1210,8 @@ class _BrowserActor:
                         "odak hedef öğede değil")
                     if active_err:
                         return active_err
+                    if not self._can_act(page):
+                        return _hata("talimat değişti veya süre doldu")
                     page.keyboard.type(ch, delay=20)
             if press_enter:
                 active_err = self._check_guard(
@@ -1208,6 +1219,8 @@ class _BrowserActor:
                     "odak hedef öğede değil")
                 if active_err:
                     return active_err
+                if not self._can_act(page):
+                    return _hata("talimat değişti veya süre doldu")
                 page.keyboard.press("Enter")
             return None
         except _PWTimeout:
@@ -1235,6 +1248,8 @@ class _BrowserActor:
                     "odak başka bir öğeye kaydı")
                 if err:
                     return err
+                if not self._can_act(page):
+                    return _hata("talimat değişti veya süre doldu")
                 page.keyboard.type(ch, delay=20)
             if press_enter:
                 err = self._check_guard(
@@ -1242,6 +1257,8 @@ class _BrowserActor:
                     "odak başka bir öğeye kaydı")
                 if err:
                     return err
+                if not self._can_act(page):
+                    return _hata("talimat değişti veya süre doldu")
                 page.keyboard.press("Enter")
             return None
         except _PWTimeout:
@@ -1714,7 +1731,13 @@ class _BrowserActor:
             return _CANCELED_SIDE_EFFECT_MSG
         return f"Sekme {tid} kapatıldı: {label}{suffix}"
 
+    def _can_act(self, page):
+        return (getattr(self, "_allowed", lambda: True)()
+                and getattr(self, "_page", page) is page and not page.is_closed())
+
     def _interact(self, page, action, kwargs):
+        if not self._can_act(page):
+            return _hata("sekme veya talimat değişti")
         if action == "open":
             url = (kwargs.get("url") or "").strip()
             if not url:
@@ -1787,10 +1810,12 @@ class _BrowserActor:
                 continue
             box["started"] = True
             try:
-                box["res"] = self._handle(action, kwargs)
+                self._allowed = box.get("allowed", lambda: True)
+                box["res"] = self._handle(action, kwargs) if self._allowed() else "YAPILMADI — talimat değişti."
             except Exception as exc:
                 box["res"] = f"TARAYICI HATASI ({action}): {exc}"
             finally:
+                self._allowed = lambda: True
                 done_ev.set()
                 self._cmd_q.task_done()
 
@@ -1803,7 +1828,8 @@ class _BrowserActor:
                 _swallowed()
         self._ensure_worker()
         done_ev = threading.Event()
-        box = {"res": ""}
+        from core.turn.voice_draft import dispatch_guard
+        box = {"res": "", "allowed": dispatch_guard(_timeout)}
         self._cmd_q.put((action, kwargs, done_ev, box))
         if not done_ev.wait(timeout=_timeout):
             box["abandoned"] = True   # still queued -> skipped; already running -> its result is discarded

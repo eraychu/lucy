@@ -18,7 +18,7 @@ from soul import mood as _mood
 from core.router import IntentType, route_request
 from core.scheduler import JarvisScheduler
 from core.tasks import BackgroundTaskManager
-from memory.skills import request_vector, save_skill
+from memory.skills import record_outcome as save_skill, request_vector
 from memory.database import initialize, save_message, get_history, get_latest_message_id
 from memory.learner import learn_from_message
 from memory.retrieval import format_memory_context
@@ -918,6 +918,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
         hold = (anlam_box or {}).get("voice_hold") if voice_mode and not skip_critic else None
         drafting = bool(hold and plan.speculative and on_sentence and on_lane and self.tool_definitions)
+        if not skip_critic and hold is None:
+            hold = (anlam_box or {}).get("dispatch_hold") or (anlam_box or {}).get("voice_hold")
         draft = None
         _lean_turn = _lean_context.use(needs_tools or drafting, manage_only)
         with _lat_span("context_build"), _telemetry.span("context_build"):
@@ -1158,7 +1160,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             try:
                 from core import tool_policy as _tpol
                 policy_plan, _from_words = _lane.tool_policy(message, cap_plan, anlam_box)   # A3b: anlamdan
-                _tpol_hint = _tpol.hint_block(policy_plan, tool_defs)
+                _tpol_hint = _tpol.hint_block(policy_plan or ({"hint": "Araç gerekiyorsa dikkat et."} if direct else None), tool_defs)
                 if _tpol_hint:
                     dyn.append(_tpol_hint)
                     _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
@@ -1228,7 +1230,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         goal_revisions: list[str] = []
         esc_stop_event = threading.Event()
         esc_triggered = threading.Event()
-        missing_write_proof = threading.Event()
+        proof = _effect_verify.TurnEvidence()
 
         def _watch_esc():
             while not esc_stop_event.is_set():
@@ -1320,7 +1322,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     # claim review) and the critic would not hold the answer for its verdict (peek: no side effect).
                     _voice = (on_sentence is not None and not _said_before
                               and (_acted_ok or (_all_ok(tool_statuses) and bool(tool_statuses)))
-                              and not missing_write_proof.is_set() and _critic_gate(
+                              and not proof.missing.is_set() and _critic_gate(
                                   self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane,
                                   needs_tools, anlam_box, turn_calls, claim_guard.corrections, peek=True) != "run")
                     response, _heard = _answer_stream.create(   # stop: ESC read while the round streams (it sets the mark)
@@ -1444,15 +1446,15 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             except Exception:
                                 _swallowed()
                         used_tool_names.append(t_name)
+                        if not proof.admit(t_name, args):
+                            res = "YAPILMADI — önceki canlı kontrolü otomatik tekrarlama."
+                            return tc.id, res
                         with _eyes.collecting() as _pics, \
                                 _voice_draft.proposal(hold, revision, cancel_event, pause_event), \
                                 _effect_verify.per_call() as _ev:
                             res = fused_call(fuse, t_name, args, lambda: _htv.run(t_name, args, fuse, question=message,
                                                                                   on_approval=on_approval))
-                        if (t_name in ("write_file", "edit_file") and _ev.dispatched
-                                and not _effect_verify.verified_for(_ev, t_name)
-                                and _tool_result.classify(str(res or ""), t_name).status == "ok"):
-                            missing_write_proof.set()
+                        proof.observe(t_name, args, _ev, res)
                         if _pics:
                             tool_images[tc.id] = list(_pics)
                     except Exception as error:
@@ -1484,9 +1486,20 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 tool_statuses.extend(_round_statuses)
                 _acted_ok = _all_ok(_round_statuses) and (
                     _acted_ok or action_verified(_round, statuses=_round_statuses)) \
-                    and not missing_write_proof.is_set()
+                    and not proof.missing.is_set()
                 if skip_critic:
                     _turn_trail.note_inner(_round)
+                if hold and hold.revision != revision and not _is_cancelled():
+                    # Let the main loop consume the correction and update the critic's goal too.
+                    proof.uncertain.clear()
+                    _acted_ok = False
+                    continue
+                if proof.uncertain.is_set() and not _is_cancelled():
+                    _acted_ok = False
+                    answer = proof.uncertainty_message()
+                    _gate = "skip"
+                    held_voice = on_sentence is not None
+                    break
                 _step = ladder.after_round(_round)
                 if _step.failed and not _is_cancelled() and not esc_triggered.is_set():
                     tools_closed = _advisor.apply(_step, ladder.level, messages, message, turn_calls,
@@ -1535,20 +1548,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             _verified = _crit.get("accepted")
         if held_voice:   # the verdict is in: the accepted (or recomposed) answer is voiced ONCE; a stop during the critic voices nothing
             spoken = _emit_sentences(answer, on_sentence, cancel_event)
-        # T14-lite (step 5): a skill is learned only from a turn whose goal was achieved: every tool result classified
-        # ok (the critic also accepts an honest "could not do it" report, so its verdict alone is not enough), the
-        # critic did not reject, and the answer needed no claim-guard correction. Never from the inner recovery turn
-        # nor from a stopped one.
-        if not skip_critic and len(used_tool_names) >= 2 and not _is_cancelled() and not esc_triggered.is_set() \
-                and _all_ok(tool_statuses) and not missing_write_proof.is_set() \
-                and _verified is not False and claim_guard.corrections == 0:
+        # T14-lite: a skill is learned only from a turn whose goal was achieved and read back.
+        if (not skip_critic and len(used_tool_names) >= 2 and not _is_cancelled()
+                and not esc_triggered.is_set() and not goal_revisions and not _ct_turn):
             try:
-                save_skill(
-                    name=message.strip()[:80],
-                    trigger_hint=message.strip()[:200],
-                    steps=used_tool_names,
-                    vector=request_vector(message),
-                )
+                accepted = _all_ok(tool_statuses) and _verified is True and claim_guard.corrections == 0
+                outcome = proof.learning_result(turn_calls, accepted)
+                if outcome is not None:
+                    save_skill(used_tool_names, outcome, vector=request_vector(message))
             except Exception:
                 _swallowed()
 
