@@ -186,6 +186,12 @@ _TOOL_DIRECTIVES = (
     (("write_file",),
      "Dosyanın tamamını değiştirme isteğinde yol ve yeni içerik açıksa doğrudan `write_file` kullan. "
      "Kısmi düzenlemede kalan içeriği koru."),
+    (("click_ui_element",),
+     "Tıklama istendiyse ve hedef pencereyle tam öğe adı netse ya da tıklanacak öğe güncel ağaçta tekse "
+     "doğrudan `click_ui_element` kullan (window=pencere, target_name=tam öğe adı)."),
+    (("click_ui_element", "inspect_ui_tree"),
+     "Tıklanacak öğenin adı belirsizse veya aynı adlı birden fazla öğe varsa tahmin etme; `inspect_ui_tree` ile "
+     "ağacı oku."),
     (("type_into_ui_element",),
      "Kutuya yazma isteğinde pencere ve alan tek ve açıksa doğrudan `type_into_ui_element` kullan "
      "(window=pencere, target_name=tam alan adı)."),

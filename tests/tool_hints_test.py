@@ -256,6 +256,17 @@ def test_direct_tool_directives_follow_availability_and_excluded():
     inspect = [{"function": {"name": "inspect_ui_tree"}}]
     assert "`inspect_ui_tree`" in T.hint_block(plan, inspect)
     assert "inspect_ui_tree" not in T.hint_block(plan, inspect, {"inspect_ui_tree"})
+    click = [{"function": {"name": "click_ui_element"}}]
+    click_only = T.hint_block(plan, click)
+    assert "`click_ui_element`" in click_only and "target_name" in click_only
+    assert "inspect_ui_tree" not in click_only
+    both = T.hint_block(plan, click + inspect)
+    assert "`click_ui_element`" in both and "`inspect_ui_tree`" in both and "tahmin etme" in both
+    assert "`click_ui_element`" not in T.hint_block(plan, inspect)
+    no_click = T.hint_block(plan, click + inspect, {"click_ui_element"})
+    assert "click_ui_element" not in no_click and "`inspect_ui_tree`" in no_click
+    no_inspect = T.hint_block(plan, click + inspect, {"inspect_ui_tree"})
+    assert no_inspect == click_only and "inspect_ui_tree" not in no_inspect
     assert "Aynı isimli iki adayın sıra numarası" in full
     assert T.hint_block({}, defs) == ""
     assert "write_file" not in T.hint_block(plan)
