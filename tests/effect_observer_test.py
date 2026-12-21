@@ -296,8 +296,8 @@ def main() -> None:
 
         # 6. Browser evidence: wrapped failure notes mark uncertainty, while page body text or a fake
         # success claim neither marks uncertainty nor qualifies as verified evidence.
-        type_msg = "Hedef alandaki son değeri doğrulayamadım. İşlemi tekrarlamadan durdum."
-        click_msg = "Hedefte beklenen değişikliği doğrulayamadım. İşlemi tekrarlamadan durdum."
+        type_msg = "Hedef alandaki son değeri doğrulayamadım. Burada durdum."
+        click_msg = "Hedefte beklenen değişikliği doğrulayamadım. Burada durdum."
         failures = (
             "DOĞRULANAMADI — alan değeri farklı veya öğe artık okunamıyor. Yeniden yazmadan kontrol et.",
             "TARAYICI ZAMAN AŞIMI: İşlem 35 saniyede tamamlanamadı; otomatik yeniden deneme yapılmaz.",

@@ -58,7 +58,7 @@ class TurnEvidence:
                 self.uncertain.set()
 
     def uncertainty_message(self):
-        return f"{self._missing_result} doğrulayamadım. İşlemi tekrarlamadan durdum."
+        return f"{self._missing_result} doğrulayamadım. Burada durdum."
 
     def learning_result(self, calls, accepted):
         from core.turn.chain import _reads
