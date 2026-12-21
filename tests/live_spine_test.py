@@ -726,6 +726,135 @@ def test_revision_noise_and_readback():
     assert not events and not rep.done and rep.brain_calls == 2
 
 
+def test_windows_ocr_items_png_normalization_and_failures() -> None:
+    from types import SimpleNamespace as NS
+    from core.spine import grounding
+    from tools import screen_text
+
+    bgr = np.zeros((50, 100, 3), dtype=np.uint8)
+    bgr[:, :50], bgr[:, 50:] = (10, 80, 200), (200, 30, 10)
+    seen: dict[str, Any] = {}
+
+    async def fake(png: bytes, lang: str):
+        seen.update(png=png, lang=lang)
+        return NS(lines=[NS(words=[
+            NS(text="  Merhaba  ", bounding_rect=NS(x=10.0, y=8.0, width=30.0, height=12.0)),
+            NS(text="x" * 80, bounding_rect=NS(x=90.0, y=40.0, width=40.0, height=30.0)),
+            NS(text="   ", bounding_rect=NS(x=0.0, y=0.0, width=5.0, height=5.0)),
+            NS(text="dışarı", bounding_rect=NS(x=-10.0, y=-5.0, width=4.0, height=4.0)),
+        ])]), "tr-TR"
+
+    with patch.object(screen_text, "_ocr_async", fake):
+        items = grounding.windows_ocr_items(bgr)
+    assert seen["lang"] == "" and seen["png"][:4] == b"\x89PNG"
+    decoded = cv2.imdecode(np.frombuffer(seen["png"], dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert decoded is not None and np.array_equal(decoded, bgr)
+    assert not grounding._WIN_OCR_LOCK.locked()
+    assert [(i["label"], i["bbox"], i["conf"], i["source"]) for i in items] == [
+        ("Merhaba", [0.1, 0.16, 0.4, 0.4], 0.5, "ocr"),
+        ("x" * 60, [0.9, 0.8, 1.0, 1.0], 0.5, "ocr"),
+    ]
+    assert len(grounding.fuse_anchors(items, frame_ts=1.0, world_epoch=1)) == 2
+
+    async def raises(png, lang):
+        raise ImportError("winsdk yok")
+
+    async def none(png, lang):
+        return None, ""
+
+    for bad in (raises, none):
+        with patch.object(screen_text, "_ocr_async", bad):
+            assert grounding.windows_ocr_items(bgr) == []
+        assert not grounding._WIN_OCR_LOCK.locked()
+
+
+def test_windows_ocr_items_timeout_single_flight_and_lock_recovery() -> None:
+    from types import SimpleNamespace as NS
+    from core.spine import grounding
+    from tools import screen_text
+
+    bgr = np.full((20, 40, 3), 128, dtype=np.uint8)
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    async def slow(png, lang):
+        calls.append(1)
+        started.set()
+        release.wait(2)
+        return NS(lines=[]), "tr"
+
+    lock = grounding._WIN_OCR_LOCK
+    with patch.object(screen_text, "_ocr_async", slow), patch.object(grounding, "_WIN_OCR_TIMEOUT_S", 0.02):
+        try:
+            assert grounding.windows_ocr_items(bgr) == []
+            assert started.wait(1.0) and lock.locked()
+            assert grounding.windows_ocr_items(bgr) == [] and len(calls) == 1
+        finally:
+            release.set()
+        assert lock.acquire(timeout=2)
+        lock.release()
+
+
+def test_arac_inspect_ocr_routes_status_and_fallback() -> None:
+    from types import SimpleNamespace as NS
+    from core.arac import spine as arac_spine
+    from core.spine import grounding
+    from core.turn import eyes as eyes_mod
+    from tools import screen_text
+
+    bgr = np.full((10, 20, 3), 7, dtype=np.uint8)
+    calls: list[dict[str, Any]] = []
+    closed: list[bool] = []
+
+    class FakeGrounder:
+        def __init__(self, *, enabled: bool = True) -> None:
+            self.last_ms = 12.5
+
+        def detect(self, frame, **kw):
+            calls.append({"frame": frame, **kw})
+            return ()
+
+        def close(self) -> None:
+            closed.append(True)
+
+    def run(include_ocr: bool) -> str:
+        calls.clear()
+        pkt = NS(bgr=bgr, ts=1.25, backend="test")
+        with patch.object(arac_spine, "_resolve_hwnd", return_value=(4321, "Notepad", "")), \
+                patch("core.spine.LocalGrounder", FakeGrounder), \
+                patch("core.spine.grab_window_once", return_value=pkt), \
+                patch("core.spine.render_som_jpeg", return_value=(b"jpg", 20, 10)), \
+                patch("core.spine.format_anchor_table", return_value="[1] ocr: Dosya"), \
+                patch.object(eyes_mod, "armed", return_value=False), \
+                patch.object(eyes_mod, "brain_vision_model", return_value=""):
+            return arac_spine._run_inspect("Notepad", include_ocr)
+
+    words = [{"label": "Dosya", "bbox": [0.1, 0.1, 0.3, 0.25], "conf": 0.5, "source": "ocr"}]
+    with patch.object(grounding, "windows_ocr_items", side_effect=AssertionError("çağrılmamalı")):
+        off = run(False)
+    assert calls[0]["modes"] == ("icon", "object") and calls[0]["extra_raw"] == []
+    assert "OCR=kapalı" in off and "yerel işçi 12.5 ms" in off and "Windows OCR" not in off
+
+    with patch.object(grounding, "windows_ocr_items", return_value=words):
+        hit = run(True)
+    assert calls[0]["frame"] is bgr and calls[0]["extra_raw"] == words and calls[0]["modes"] == ("icon", "object")
+    assert calls[0]["frame_ts"] == 1.25 and calls[0]["world_epoch"] == 1
+    assert "OCR=Windows OCR" in hit and "RapidOCR" not in hit and "yerel işçi 12.5 ms" in hit
+
+    with patch.object(grounding, "windows_ocr_items", return_value=[]):
+        miss = run(True)
+    assert calls[0]["modes"] == ("icon", "object", "ocr") and calls[0]["extra_raw"] == []
+    assert "OCR=RapidOCR istendi" in miss and "Windows OCR" not in miss
+
+    async def missing(png, lang):
+        raise ImportError("winsdk yok")
+
+    with patch.object(screen_text, "_ocr_async", missing):
+        failed = run(True)
+    assert calls[0]["modes"] == ("icon", "object", "ocr") and calls[0]["extra_raw"] == []
+    assert "OCR=RapidOCR istendi" in failed and not grounding._WIN_OCR_LOCK.locked()
+    assert len(closed) == 4 and all(closed)
+
+
 def main() -> int:
     tests = [
         test_engine_live_readback,
@@ -740,6 +869,9 @@ def main() -> int:
         test_arac_spine_integration_and_personality_bridge,
         test_arac_spine_unapplied_steering_blocks_verification,
         test_3d_ui_block_pitch_clamp_and_move_stuck,
+        test_windows_ocr_items_png_normalization_and_failures,
+        test_windows_ocr_items_timeout_single_flight_and_lock_recovery,
+        test_arac_inspect_ocr_routes_status_and_fallback,
     ]
     for fn in tests:
         fn()

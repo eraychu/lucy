@@ -1,5 +1,11 @@
 # AI_HANDOFF — the board
 
+## 21 Aralık 2026 — Yerel görme ve görev sınavı
+
+**Canlı, sınırlı masaüstü.** Deploy DeepSeek 1214 ile iki gerçek Qt penceresinde Jarvis.ask önce ve sonra 3/3 hedefi birer kez değiştirdi, belirsiz seçimde iki kez de sordu. Yanlış hedef ve yanlış başarı 0. Test koruması tekrarları sınırladı. İlk turda bir doğru eylemi teyit edemedi. Bulut istek hazırlığı 32 → 43, inspect seçimi 1 → 0. Genel hız veya bulut kazancı kanıtlanmadı.
+
+**Tek değişiklik.** OCR açık inspect aynı karede önce Windows OCR kullanıyor, sonuç yoksa RapidOCR istiyor. Gerçek WGC tarama medyanı 3535 → 2268 ms. İki ad ve üç konum korundu, bir sayaç metni kayboldu. RX 6650 XT için ORT düğüm profili ve ayrı sentetik süreç GPU sayacı var. Sentetik test 15/15, lint geçti. Serbest masaüstü, LiveSpine.run ve otomatik tam CPU geçişi doğrulanmadı. [Ölçümler ve sınırlar](docs/spine_autonomy_plan.md).
+
 ## 21 Aralık 2026 — Adıyla tıklama ve belirsiz sonuç
 
 - da3be4e ile UIA çağrıyı kabul ettiği halde öğe veya pencere değişikliği okunmuyorsa sonuç artık doğrulanamadı. Aynı grupta sonraki değişiklik engelleniyor, okuma serbest. Mevcut tur denetimi otomatik yeniden denemeden duruyor. Uygulamanın başka yerindeki veya gecikmiş değişiklik kaçabilir. 2211ab6 ile açık hedefte doğrudan tıklama, belirsizlikte ağaç ve önceki kanıtı kullanma yönergeleri uyumlu.

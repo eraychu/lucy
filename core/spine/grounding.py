@@ -15,6 +15,7 @@ from __future__ import annotations
 import atexit
 import base64
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -36,6 +37,9 @@ _WORKER_SCRIPT = Path(__file__).resolve().with_name("gpu_worker.py")
 
 _ACTIVE_GROUNDERS: set["LocalGrounder"] = set()
 _GLOCK = threading.Lock()
+_WIN_OCR_LOCK = threading.Lock()
+_WIN_OCR_TIMEOUT_S = 0.8
+_WIN_OCR_CONF = 0.5
 
 
 def gpu_env_available() -> bool:
@@ -185,7 +189,7 @@ def render_som_jpeg(
 def format_anchor_table(anchors: tuple[TargetAnchor, ...], *, limit: int = 35) -> str:
     """Compact anchor directory for Loop 2 / brain prompts (normalized 0..1000 centers)."""
     if not anchors:
-        return "(yerel GPU tespit edilen öğe yok)"
+        return "(yerel tespit edilen öğe yok)"
     lines = []
     for a in anchors[:limit]:
         cx, cy = a.center
@@ -195,6 +199,76 @@ def format_anchor_table(anchors: tuple[TargetAnchor, ...], *, limit: int = 35) -
 
 def encode_b64(jpeg: bytes) -> str:
     return base64.b64encode(jpeg).decode("ascii")
+
+
+def _normalize_ocr_words(res: Any, width: float, height: float) -> list[dict[str, Any]]:
+    """Convert a Windows OCR result into normalized per-word raw items for `fuse_anchors`."""
+    items: list[dict[str, Any]] = []
+    if res is None or width <= 0.0 or height <= 0.0:
+        return items
+    try:
+        for line in res.lines:
+            for word in line.words:
+                label = str(word.text or "").strip()[:60]
+                if not label:
+                    continue
+                rect = word.bounding_rect
+                x, y, w, h = float(rect.x), float(rect.y), float(rect.width), float(rect.height)
+                if not all(math.isfinite(v) for v in (x, y, w, h)) or w <= 0.0 or h <= 0.0:
+                    continue
+                bbox = [
+                    round(min(1.0, max(0.0, x / width)), 4),
+                    round(min(1.0, max(0.0, y / height)), 4),
+                    round(min(1.0, max(0.0, (x + w) / width)), 4),
+                    round(min(1.0, max(0.0, (y + h) / height)), 4),
+                ]
+                if bbox[2] > bbox[0] and bbox[3] > bbox[1]:
+                    items.append({"label": label, "bbox": bbox, "conf": _WIN_OCR_CONF, "source": "ocr"})
+    except Exception:  # noqa: BLE001 — malformed WinRT OCR objects -> discard partial results
+        _swallowed()
+        return []
+    return items
+
+
+def windows_ocr_items(bgr: np.ndarray) -> list[dict[str, Any]]:
+    """OCR the already-captured BGR frame with Windows OCR on a bounded daemon worker.
+
+    Single-flight: a second call returns `[]` immediately while an earlier (possibly hung)
+    OCR job still owns the lock. Encoding, OCR and WinRT normalization run on the worker
+    thread (WinRT thread affinity). Returns normalized word items or `[]` on failure/timeout.
+    """
+    if not isinstance(bgr, np.ndarray) or bgr.ndim < 2 or bgr.size == 0:
+        return []
+    height, width = bgr.shape[:2]
+    if height <= 0 or width <= 0 or not _WIN_OCR_LOCK.acquire(blocking=False):
+        return []
+    box: list[list[dict[str, Any]]] = []
+
+    def _work() -> None:
+        try:
+            import asyncio
+            import tools.screen_text as screen_text
+
+            ok, encoded = cv2.imencode(".png", bgr)
+            if not ok or encoded is None or encoded.size == 0:
+                return
+            result = asyncio.run(screen_text._ocr_async(encoded.tobytes(), ""))
+            ocr_res = result[0] if isinstance(result, tuple) and result else result
+            box.append(_normalize_ocr_words(ocr_res, float(width), float(height)))
+        except Exception:  # noqa: BLE001 — missing winsdk/module or OCR failure -> empty
+            _swallowed()
+        finally:
+            _WIN_OCR_LOCK.release()
+
+    worker = threading.Thread(target=_work, name="windows-ocr", daemon=True)
+    try:
+        worker.start()
+    except Exception:  # noqa: BLE001 — thread start failure must not leak the single-flight lock
+        _swallowed()
+        _WIN_OCR_LOCK.release()
+        return []
+    worker.join(_WIN_OCR_TIMEOUT_S)
+    return box[0] if box and not worker.is_alive() else []
 
 
 class LocalGrounder:

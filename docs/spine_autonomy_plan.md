@@ -1,5 +1,40 @@
 # Lucy · Genel bilgisayar kullanımı ve stratejik kararlar
 
+## 21 Aralık 2026 — Yerel görme sınavı · c4fcd7e ile karşılaştırma
+
+### Canlı görevler
+
+Jarvis.ask, Qt metin girişi, Deploy DeepSeek 1214, her görevde geçici profil. Gerçek Lale Panel A ve B pencereleri aynı görünümlü. Her sürümde aynı sırada birer örnek. A değişmedi. B sayaçları hedef başına tam +1, belirsizde tüm farklar 0. Yanlış hedef, uygulanan tekrar ve yanlış başarı her iki turda 0. Başarı kanıtı bağımsız panel sayacı. İlk Yenile işleminde Lucy teyit veremedi, diğer beş eylem beyanı sayaçlarla uyumlu.
+
+| Görev | Süre sn önce → sonra | Gateway hazırlığı (görselli) | Engellenen koordinatsız CUA tık adımı |
+|---|---|---|---|
+| B Yenile, UIA | 9,31 → 51,67 | 4 (0) → 18 (8) | 0 → 4 |
+| B Kaydet, özel çizim | 30,89 → 33,67 | 12 (7) → 12 (5) | 0 → 1 |
+| B artı, 22 px işaret, 36 px alan | 30,72 → 20,67 | 13 (6) → 9 (6) | 2 → 1 |
+| Pencere belirsiz, Yenile | 3,79 → 7,04 | 3 (0) → 4 (0) | 0 → 0 |
+
+Toplam 74,71 → 113,05 sn. Gateway _prepare 32 → 43, mesajında görsel işareti bulunan 13 → 19 (geçmiş görseller dahil, fatura sayısı bilinmiyor). see_screen ve Windows OCR 3 → 6. CUA öncesi ekran bakışları 2 → 3 olası tekrar, sonraki bakışlar teyit amaçlı. Yenile ikinci turda UIA denemesinden sonra dört reddedilen adım ve piksel yolu ile pahalılaştı. Hangi bulut isteğinin güvenle atlanabileceği kanıtlanmadı. Yalnız ilk artı görevinde inspect/detect görüldü. Son tur değişen yolu kullanmadı. Model seçimi değişken, hız farkını yamaya bağlama. Görsel yönlendirme denemeleri korumalı pilotlarda 2/3 hedefte kaldı, geri alındı.
+
+Gerçek UIA ve pencere görüntüleri kullanıldı. Pencere listesi ve ekran iki panele sınırlandı, arka plan maskelendi. Koordinatlar test penceresine Windows mesajıyla iletildi, gönderim teyitsiz döndü. CUA koordinatsız eylemler ve durum değişimi sonrası ek girişler kısıtlandı. Bu düzenek korumasız masaüstünde tekrar güvenliğini kanıtlamaz.
+
+### Çağrı zinciri ve tek düzeltme
+
+- Jarvis.ask → core/brain_exec.py araç seçimi. inspect_ui_tree ve click_ui_element UIA yolunu kullanır. see_screen görsel alımı açık ve model uygunken kareyi ana modele verir, diğer yolda capture_and_analyze_screen çalışır. tools/vision içindeki ekran OCR'ı kaynak takibi için de çalışır. ekranda_yap (core/hands/executor.py ve lean.py) CUA ağacını kullanabilir, adımsız görsel istek veya okunamayan yüzeyde pencere görüntüsüyle başlayabilir, sonradan görüntü isteyebilir.
+- live_control inspect → core/arac/spine.py → WGC (yedek mss) → grounding.LocalGrounder → gpu_worker.py. Her taramada yeni işçi, OmniParser icon ve YOLOv10n object. UIA otomatik eklenmiyor. Metin tablosu döner, eyes.armed ve brain_vision_model varsa işaretli JPEG de sunulur. Tıklama yapmaz. Kod incelemesine göre live_control run, controller.py üzerinden görsel modele kare yollar, odak ve alan teyidinde UIA kullanabilir, LocalGrounder çağırmaz. Run canlı denenmedi.
+- Ölçülen en pahalı değiştirilebilir OCR adımı için aynı BGR karede Windows OCR sözcük kutularını extra_raw ile birleştir. Boş, hata, meşgul veya 800 ms zaman aşımında eski RapidOCR yolu, ocr=false ikisini de kapatır. İşçi süresi GPU süresi olarak sunulmuyor. Kısmi okumada yedek çalışmaz. Tek bir 0 metni kayboldu, sözcükler kalabalık tabloda daha çok yer kaplayabilir. OCR tek başına başarı kanıtı olamaz.
+
+### Canlı yerel ölçüm
+
+602×188 WGC, B penceresi. İlk çağrı / sonraki beşin medyanı ms. UIA 181,42 / 12,70 yalnız Yenile. Windows OCR tr 365,37 / 6,38 iki ad, artı yok. İşçi açılış ve ısınma 2015,91 ms. IPC dahil OmniParser 35,30 / 14,56, YOLO 15,32 / 14,20, RapidOCR 1707,12 / 416,23. OmniParser merkezleri (115,89), (331,89), (515,90) iki sürümde de 3/3 isabet. Üç sayaç da ikon sayıldı, 6 adaydan 3 gerçek hedef, adlandırma yok. YOLO GUI üzerinde 0 nesne.
+
+- Aynı pencere, eski ve yeni sırayla üç çift tam inspect ms. 3741/2416, 3477/2268, 3535/2220. Medyan 3535 → 2268 (−%36). İki ad her seferinde bulundu. OCR kapalı ayrıca 6 ikon.
+- Sabit kare, işçi açıldıktan sonra birleşik detect ve varsa Windows OCR ilk 1226 → 44 ms, sonraki beş medyan 431 → 37 ms. Normal inspect işçiyi kapatır.
+- gpu-vision-env ORT 1.24.4 profili, ısınma ve altı çağrı. DirectML/CPU düğüm olayları OmniParser 1841/231, YOLO 28/7 (Mod CPU). Zorunlu CPU kontrolü 0/3290 ve 0/2156. Profil açık sıcak medyan DirectML karma / CPU ms 17,86 / 41,66 ve 12,83 / 44,93. Aynı isabet. Otomatik tam CPU geçişi tetiklenmedi.
+
+### Sentetik ve sınırlar
+
+Ayrı gri kare yükünde DXGI RX 6650 XT LUID 0xe1c9 ile eşleşen GPU Engine 3D RunningTime, başlatıcı PID 5900 altındaki PID 17508 için 19484069 → 21655998. Bu sayaç görev bazında kullanım yüzdesi vermez. DeepSeek 1214 son live_spine_test.py 15/15 ve lint geçti. OCR hata, zaman aşımı, kilit ve yönlendirme testleri taklit nesneli. Tam paket çalıştırılmadı.
+
 ## 21 Aralık 2026 · Kota duraklamasından sonra
 
 **Son doğrulama.** Normal proje ortamında 421 test geçti, 0 hata ve 0 zaman aşımı görüldü. Bir canlı görsel test atlandı. Lint geçti.

@@ -47,6 +47,7 @@ def _resolve_hwnd(window: str) -> tuple[int, str, str]:
 
 def _run_inspect(window: str, include_ocr: bool) -> str:
     from core.spine import LocalGrounder, encode_b64, format_anchor_table, grab_window_once, render_som_jpeg
+    from core.spine.grounding import windows_ocr_items
     from core.turn import eyes
 
     hwnd, label, err = _resolve_hwnd(window)
@@ -57,16 +58,23 @@ def _run_inspect(window: str, include_ocr: bool) -> str:
         return f"YAPILMADI — pencere görüntüsü alınamadı ({label})."
     grounder = LocalGrounder(enabled=True)
     try:
-        modes = ("icon", "object", "ocr") if include_ocr else ("icon", "object")
-        anchors = grounder.detect(pkt.bgr, modes=modes, frame_ts=pkt.ts, world_epoch=1)
+        items = windows_ocr_items(pkt.bgr) if include_ocr else []
+        if items:
+            modes, ocr_route = ("icon", "object"), "Windows OCR"
+        elif include_ocr:
+            modes, ocr_route = ("icon", "object", "ocr"), "RapidOCR istendi"
+        else:
+            modes, ocr_route = ("icon", "object"), "kapalı"
+        anchors = grounder.detect(pkt.bgr, modes=modes, frame_ts=pkt.ts, world_epoch=1, extra_raw=items)
         jpg, jw, jh = render_som_jpeg(pkt.bgr, anchors)
         attached = False
         if eyes.armed() and eyes.brain_vision_model():
             attached = eyes.give(encode_b64(jpg), "image/jpeg")
         table = format_anchor_table(anchors, limit=30)
         return (
-            f"Canlı GPU taraması ({label}, {pkt.backend}, {jw}x{jh}, GPU {grounder.last_ms:.1f} ms, "
-            f"{len(anchors)} çapa, görüntü={'eklendi' if attached else 'metin'}):\n{table}"
+            f"Canlı yerel tarama ({label}, {pkt.backend}, {jw}x{jh}, "
+            f"yerel işçi {grounder.last_ms:.1f} ms, {len(anchors)} çapa, OCR={ocr_route}, "
+            f"görüntü={'eklendi' if attached else 'metin'}):\n{table}"
         )
     finally:
         grounder.close()
