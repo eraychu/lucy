@@ -465,6 +465,77 @@ def test_arac_spine_integration_and_personality_bridge() -> None:
     assert len(prices) >= 2 and float(prices[0]) >= 0.0 and float(prices[1]) >= 0.0
 
 
+# ------------------------------------------------------------------ 7b. unapplied steering blocks verification
+def test_arac_spine_unapplied_steering_blocks_verification() -> None:
+    from core.arac import spine as arac_spine
+
+    class _MockSpine:
+        applied: tuple[str, ...] = ()
+
+        def __init__(self, hwnd: int, goal: str, *, cfg: SpineConfig, verify=None, on_event=None,
+                     initial_memory=None, **_kw: Any) -> None:
+            self.hwnd = hwnd
+            self.goal = goal
+            self.cfg = cfg
+            self.verify = verify
+            self.control = None
+            self._applied = tuple(type(self).applied)
+            self._done_ev = threading.Event()
+
+        def stop(self, _reason: str = "stopped") -> None:
+            self._done_ev.set()
+
+        def update_goal(self, new_goal: str) -> None:
+            self.goal = new_goal
+
+        def run_until_done(self) -> SpineReport:
+            self._done_ev.set()
+            return SpineReport(
+                goal=self.goal, done=True, stop_reason="verified", summary="tamam",
+                elapsed_s=0.1, steps=1, brain_calls=1, median_brain_ms=10.0, parse_errors=0,
+                events_sent=1, cost_usd=0.0, model="test:model", capture_backend="synthetic",
+                effective_interactions=1,
+            )
+
+    def run_case(pending_after_start: tuple[str, ...], applied: tuple[str, ...]):
+        _MockSpine.applied = applied
+        read_calls: list[int] = []
+        verified: list[str] = []
+        calls = {"n": 0}
+
+        def steering(_task: str):
+            calls["n"] += 1
+            return () if calls["n"] == 1 else pending_after_start
+
+        with (
+            patch.object(arac_spine, "_resolve_hwnd", return_value=(1234, "MockWin", "")),
+            patch("core.spine.LiveSpine", _MockSpine),
+            patch("core.spine.field_reader", return_value=lambda: read_calls.append(1) or True),
+            patch("core.spine.save_play_context"),
+            patch("core.spine.load_play_context", return_value=None),
+            patch("core.turn.lane.current_task", return_value=""),
+            patch("core.turn.lane.turn_task", return_value=""),
+            patch("core.turn.voice_draft.may_dispatch", return_value=True),
+            patch("core.turn.voice_draft.current_proposal", return_value=None),
+            patch("core.turn.addenda.pending_steering", side_effect=steering),
+            patch("core.turn.effect_verify.mark_verified", side_effect=lambda *a, **_k: verified.append(a[0])),
+        ):
+            res = arac_spine._yurut({"action": "run", "goal": "Hedef", "bring_front": False,
+                                     "field": "text", "value": "tamam"}, None)
+        return res, read_calls, verified
+
+    res, reads, verified = run_case((), ())
+    assert res.startswith("Doğrulandı.") and reads == [1] and verified == ["live_control"]
+
+    res, reads, verified = run_case(("yeni hedef",), ("yeni hedef",))
+    assert res.startswith("Doğrulandı.") and reads == [1] and verified == ["live_control"]
+
+    for applied in ((), ("eski",)):
+        res, reads, verified = run_case(("yeni hedef",), applied)
+        assert res.startswith("DOĞRULANAMADI"), res
+        assert reads == [] and verified == []
+
+
 # ------------------------------------------------------------------ 8. 3D UI block, look pitch clamp, move stuck guard
 def test_3d_ui_block_pitch_clamp_and_move_stuck() -> None:
     io = _FakeIO()
@@ -667,6 +738,7 @@ def main() -> int:
         test_adaptive_effort_and_length_fallback,
         test_interruptible_esc_stop_and_wgc_static_fallback,
         test_arac_spine_integration_and_personality_bridge,
+        test_arac_spine_unapplied_steering_blocks_verification,
         test_3d_ui_block_pitch_clamp_and_move_stuck,
     ]
     for fn in tests:

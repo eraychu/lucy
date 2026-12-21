@@ -709,6 +709,7 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         # Bağdaştırıcı bu özel anahtarla düşünme/effort profilini seçer ve istekten çıkarır.
         out["_lucy_purpose"] = purpose
         return out
+    out.pop("_lucy_no_dyn_cache", None)
     turn_effort = ""
     if isinstance(out.get("messages"), list):
         turn_effort = _extract_effort_mark(out["messages"])

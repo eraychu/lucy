@@ -4,7 +4,7 @@
 - `ses.uyku_anlama` ON: after IDLE sleep a nameless sentence goes to the understanding with one context fact (`dinleme`);
   for her -> she wakes and the turn runs; for someone else / not understood -> she stays asleep.
 - Sleep Eray asked for (page button) and the flag OFF: the sentence is dropped as before (one countable log line, no text).
-- `ses.sessizlik_sn` reaches both main `listen_once` calls (default 1.0 s).
+- `ses.sessizlik_sn` reaches both main `listen_once` calls (default 0.65 s).
 """
 import io
 import json
@@ -372,7 +372,7 @@ def silence_setting():
     _fresh()
     _o, _c, _a, listens = _run([("idle", 200), SENT], {SENT: A(kime="baska")})
     sil = [k.get("silence_duration") for k in listens]
-    check(len(sil) >= 3 and set(sil) == {1.0}, f"default 1.0 s on the awake and the asleep listen: {sil}")
+    check(len(sil) >= 3 and set(sil) == {0.65}, f"default 0.65 s on the awake and the asleep listen: {sil}")
     _o, _c, _a, listens = _run([("idle", 200), SENT], {SENT: A(kime="baska")}, env={"JARVIS_SES_SESSIZLIK_SN": "0.7"})
     check({k.get("silence_duration") for k in listens} == {0.7}, f"the setting is used: {listens}")
     _o, _c, _a, listens = _run([HI], {HI: A()}, env={"JARVIS_SES_SESSIZLIK_SN": "0"})

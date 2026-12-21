@@ -1300,9 +1300,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     req_messages = messages + [{"role": "system", "content": _loop_fuse.message(_fz)}]
 
                 request = {
-                    "messages": req_messages,
-                    "temperature": 0.75,
-                }
+                    "messages": req_messages, "temperature": 0.75,
+                    # İlk doğrudan tur: dinamik blok için okunmayacak önbellek yazma (Bedrock Sonnet maliyeti).
+                    **({"_lucy_no_dyn_cache": True} if direct and tool_call_count == 0 else {})}
                 if _deep:
                     request["model"] = _deep   # the chat chain stays behind it as the fallback (llm_gateway.build_chain)
                 if send_tools:   # T8: the same list on every request; closed rounds keep it (prefix cache)

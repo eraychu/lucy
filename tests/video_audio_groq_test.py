@@ -60,10 +60,12 @@ class _Local:
         return [SimpleNamespace(text=self.text, no_speech_prob=0.0)], None
 
 
-def _run(http=None, local=None, key="test-key"):
+def _run(http=None, local=None, key="test-key", groq_env="1"):
     local = local or _Local()
     log = _Log()
+    env_patch = patch.dict(os.environ, {} if groq_env is None else {"JARVIS_VIDEO_STT_GROQ": groq_env})
     ctx = (
+        env_patch,
         patch.object(va, "GROQ_API_KEY", key),
         patch.object(va, "_HTTP", http or _Http()),
         patch.object(va, "_local_model", local),
@@ -73,6 +75,8 @@ def _run(http=None, local=None, key="test-key"):
     )
     for p in ctx:
         p.start()
+    if groq_env is None:
+        os.environ.pop("JARVIS_VIDEO_STT_GROQ", None)
     try:
         return va.transcribe(AUDIO), local, log
     finally:
@@ -132,6 +136,30 @@ def test_soguma_sirasinda_groqa_gidilmez_sure_dolunca_yeniden_denenir():
         out2, local2, _log2 = _run(http)
         check(out2 == "groq metin" and len(http.calls) == 1, "soğuma bitince Groq yeniden denenir")
         check(len(local2.calls) == 0, "Groq cevap verince yerel model çağrılmaz")
+    finally:
+        va._groq_cooldown_until = original
+
+
+def test_groq_varsayilan_kapali_ve_ortam_anahtari_gerekir():
+    original = va._groq_cooldown_until
+    try:
+        for env_value in (None, "", "0", "false", "off"):
+            va._groq_cooldown_until = 0.0
+            http = _Http(200, {}, {"text": "groq metin"})
+            out, local, _log = _run(http, groq_env=env_value)
+            check(len(http.calls) == 0 and len(local.calls) == 1 and out == "yerel metin",
+                  f"Groq varsayılan kapalı ({env_value!r}): yerel STT kullanılır")
+        va._groq_cooldown_until = 0.0
+        http = _Http(200, {}, {"text": "groq metin"})
+        out, local, _log = _run(http, key="", groq_env="1")
+        check(out == "yerel metin" and len(http.calls) == 0 and len(local.calls) == 1,
+              "JARVIS_VIDEO_STT_GROQ açık olsa da API anahtarı yoksa yerel STT kullanılır")
+        for env_value in ("1", "true", "YES", " on "):
+            va._groq_cooldown_until = 0.0
+            http = _Http(200, {}, {"text": "groq metin"})
+            out, local, _log = _run(http, groq_env=env_value)
+            check(out == "groq metin" and len(http.calls) == 1 and len(local.calls) == 0,
+                  f"JARVIS_VIDEO_STT_GROQ={env_value!r} Groq'u açar")
     finally:
         va._groq_cooldown_until = original
 

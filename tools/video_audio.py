@@ -1,6 +1,7 @@
 """Sistem sesini (WASAPI loopback) yakalar ve konuşmayı yazıya çevirir: videoyu 'duymak' için."""
 from core.jarvis_log import swallowed as _swallowed
 import io
+import os
 import threading
 import time
 import wave
@@ -19,6 +20,10 @@ MIN_RMS = 0.0025
 MAX_PENDING_SEC = 30.0
 _HTTP = httpx.Client(timeout=25.0)
 _local_model = None
+
+
+def _groq_enabled() -> bool:
+    return os.environ.get("JARVIS_VIDEO_STT_GROQ", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def lucy_speaking() -> bool:
@@ -181,7 +186,7 @@ def drop_overlap(prev: str, text: str, max_words: int = OVERLAP_MAX_WORDS) -> st
 
 
 def transcribe(audio) -> str:
-    """16 kHz mono float32 ses -> metin. Groq Whisper; yoksa yerel faster-whisper. Konuşma yoksa (VAD) gönderilmez."""
+    """16 kHz mono float32 ses -> metin. Groq Whisper (JARVIS_VIDEO_STT_GROQ=1 ile açık); yoksa yerel faster-whisper. Konuşma yoksa (VAD) gönderilmez."""
     global _local_model, _groq_cooldown_until
     if audio is None or len(audio) < TARGET_RATE * 1.5:
         return ""
@@ -190,7 +195,7 @@ def transcribe(audio) -> str:
     audio = speech_only(audio)
     if audio is None or len(audio) < TARGET_RATE * 0.4:
         return ""
-    if GROQ_API_KEY and time.monotonic() >= _groq_cooldown_until:
+    if _groq_enabled() and GROQ_API_KEY and time.monotonic() >= _groq_cooldown_until:
         try:
             resp = _HTTP.post(
                 "https://api.groq.com/openai/v1/audio/transcriptions",

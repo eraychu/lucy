@@ -80,11 +80,13 @@ def tool_exchange(i=1):
             {"role": "tool", "tool_call_id": f"toolu_{i}", "content": "yarin sut al"}]
 
 
-def build(messages, tools=True, purpose="chat", tool_choice="auto"):
+def build(messages, tools=True, purpose="chat", tool_choice="auto", no_dyn_cache=False):
     kw = {"messages": copy.deepcopy(messages), "model": SONNET, "_lucy_purpose": purpose, "max_tokens": 3072}
     if tools:
         kw["tools"] = TOOLS
         kw["tool_choice"] = tool_choice
+    if no_dyn_cache:
+        kw["_lucy_no_dyn_cache"] = True
     req, _json, _ctx = AP._build_request(kw, False)
     return req
 
@@ -197,6 +199,32 @@ def test_dynamic_block_breakpoint():
     r3 = build(base + tool_exchange() + [{"role": "system", "content": "dur"}])
     check(r3["messages"][-1].get("content") == "dur" or r3["messages"][-1]["content"][0].get("cache_control") is None,
           "a late system note after a tool round is never marked")
+
+
+def test_no_dyn_cache_steering_is_claude_only():
+    AP._CALL_T.clear()
+    base = [system_msg()] + HIST + [{"role": "user", "content": "x"}, dyn_msg("dyn " * 200)]
+    default = build(base)
+    check(isinstance(default["messages"][-1]["content"], list)
+          and default["messages"][-1]["content"][-1].get("cache_control") == {"type": "ephemeral"},
+          "default: the volatile block ends a breakpoint")
+    steered = build(base, no_dyn_cache=True)
+    last = steered["messages"][-1]
+    check(last["role"] == "system" and isinstance(last["content"], str)
+          and last.get("output_config") == {"effort": "medium"},
+          f"no-dyn-cache: the volatile block stays a plain system message with effort: {last}")
+    user = steered["messages"][-2]
+    check(user["role"] == "user" and isinstance(user["content"], list)
+          and user["content"][-1].get("cache_control") == {"type": "ephemeral"},
+          "no-dyn-cache: the history breakpoint on the user turn stays")
+    kinds = {kind for kind, _holder, _i in breakpoints(steered)}
+    check(kinds == {"tool", "system", "message"}, f"no-dyn-cache: same three prefix breakpoints: {kinds}")
+    for provider in ("anthropic", "bedrock"):
+        out = gw._prepare(provider, "chat", {"messages": [], "_lucy_no_dyn_cache": True})
+        check(out.get("_lucy_no_dyn_cache") is True, f"{provider}: the steering marker reaches the provider")
+    for provider in ("deploy", "deepseek", "openrouter", "groq", "gemini"):
+        out = gw._prepare(provider, "chat", {"messages": [], "_lucy_no_dyn_cache": True})
+        check("_lucy_no_dyn_cache" not in out, f"{provider}: the steering marker is stripped")
 
 
 def test_ttl_history_is_per_purpose():
@@ -419,7 +447,7 @@ def test_spoken_turns_keep_the_history_prefix():
 
 
 TESTS = [test_prefix_identical_across_turns, test_breakpoint_count_and_ttl_order, test_limit_breakpoints_drops_cheapest_first,
-         test_dynamic_block_breakpoint, test_ttl_history_is_per_purpose, test_cost_prices_1h_writes,
+         test_dynamic_block_breakpoint, test_no_dyn_cache_steering_is_claude_only, test_ttl_history_is_per_purpose, test_cost_prices_1h_writes,
          test_openai_shaped_cached_tokens_are_priced_as_cache_reads,
          test_partial_usage_of_a_closed_stream, test_chat_lane_escape_keeps_the_chat_layout,
          test_spoken_turns_keep_the_history_prefix]

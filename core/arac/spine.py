@@ -206,11 +206,18 @@ def _run_live(args: dict, b) -> str:
     mission_id = owner.mid if owner else ""
     mission_revision = owner.revision if owner else None
 
+    spine = None
+
+    def _unapplied(changes) -> bool:
+        raw = getattr(spine, "_applied", ())
+        applied = tuple(raw) if isinstance(raw, (tuple, list)) else ()
+        return bool(changes) and tuple(changes) != applied
+
     def control():
-        changes = addenda.pending_steering(turn_task)
+        changes = tuple(addenda.pending_steering(turn_task) or ())
         if owner and not owner.current():
             return "revised", 0, changes
-        if changes and reader:
+        if changes and reader and _unapplied(changes):
             # The original typed assertion is no longer authoritative.
             return "revised", 0, changes
         if cancel and cancel.is_set():
@@ -266,20 +273,22 @@ def _run_live(args: dict, b) -> str:
     rep = None
     try:
         rep = spine.run_until_done()
-        if (control()[0] or control()[2] or not may_dispatch()):
+        _status, _epoch, changes = control()
+        if (_status or _unapplied(changes) or not may_dispatch()):
             return "DOĞRULANAMADI — kontrol kesildi veya talimat değişti. Önceki etkiyi tekrarlama."
-        if (reader and rep.done and rep.stop_reason in ("verified", "already_satisfied") and reader()
-                and not control()[0] and not control()[2] and may_dispatch()):
-            snap = {"task_id": turn_task, "revision": revision,
-                    "mission_revision": mission_revision, "proof": "field_readback" if state_key == "value" else state_key + "_readback",
-                    "done": True, "stop_reason": rep.stop_reason}
-            if turn_task:
-                if mission_id and not sync_mission_progress(mission_id, label, goal, snap):
-                    return "DOĞRULANAMADI — görev sürümü eşleşmedi. Önce sonucu kontrol et."
-                save_play_context(win_key, window_label=label, goal=goal, snapshot=snap, mission_id=mission_id)
-            from core.turn.effect_verify import mark_verified
-            mark_verified("live_control")
-            return "Doğrulandı. " + rep.summary
+        if (reader and rep.done and rep.stop_reason in ("verified", "already_satisfied") and reader()):
+            _status, _epoch, changes = control()
+            if not _status and not _unapplied(changes) and may_dispatch():
+                snap = {"task_id": turn_task, "revision": revision,
+                        "mission_revision": mission_revision, "proof": "field_readback" if state_key == "value" else state_key + "_readback",
+                        "done": True, "stop_reason": rep.stop_reason}
+                if turn_task:
+                    if mission_id and not sync_mission_progress(mission_id, label, goal, snap):
+                        return "DOĞRULANAMADI — görev sürümü eşleşmedi. Önce sonucu kontrol et."
+                    save_play_context(win_key, window_label=label, goal=goal, snapshot=snap, mission_id=mission_id)
+                from core.turn.effect_verify import mark_verified
+                mark_verified("live_control")
+                return "Doğrulandı. " + rep.summary
     finally:
         with _LOCK:
             if _ACTIVE.get("spine") is spine:

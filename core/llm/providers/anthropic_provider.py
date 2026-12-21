@@ -747,6 +747,7 @@ def _build_request(kw: dict, stream: bool) -> tuple[dict, bool, dict]:
     """OpenAI kwargs → (anthropic istek kwargs, JSON kipi, hatırlama bağlamı {tools, fp})."""
     kw = dict(kw)
     purpose = kw.pop("_lucy_purpose", None) or _FALLBACK_PURPOSE
+    no_dyn_cache = bool(kw.pop("_lucy_no_dyn_cache", False))
     model = kw.get("model") or SONNET_55
     prof = profile_for(purpose, model)
     quiet = _think_off_effort(kw, model, purpose)
@@ -844,7 +845,7 @@ def _build_request(kw: dict, stream: bool) -> tuple[dict, bool, dict]:
     no_hist = any(_as_dict(m).get(NOCACHE_MARK) is True for m in (kw.get("messages") or []) if m is not None)
     if not no_hist and ((tools and not escape) or any(m["role"] == "assistant" for m in messages)):
         _mark_history_cached(messages)
-    if DYN_BREAKPOINT and kw.get("tools") and not escape and req.get("tool_choice", {}).get("type") == "auto":
+    if DYN_BREAKPOINT and not no_dyn_cache and kw.get("tools") and not escape and req.get("tool_choice", {}).get("type") == "auto":
         _mark_dynamic_cached(messages)   # a tool turn's first round: its volatile block is read by round 2
     _collapse_single_text(messages)
     _limit_breakpoints(req)
