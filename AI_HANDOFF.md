@@ -1,5 +1,7 @@
 # AI_HANDOFF — the board
 
+**22 Aralık 2026 — OCR geri dönüşü.** 55ad164 ile gelen Windows OCR önceliği kaldırıldı. Inspect yine OCR açıkken doğrudan RapidOCR kullanıyor. OCR açık/kapalı kontrolleri ve Spine entegrasyon testi geçti.
+
 ## 21 Aralık 2026 — Yerel görme ve görev sınavı
 
 **Canlı, sınırlı masaüstü.** Deploy DeepSeek 1214 ile iki gerçek Qt penceresinde Jarvis.ask önce ve sonra 3/3 hedefi birer kez değiştirdi, belirsiz seçimde iki kez de sordu. Yanlış hedef ve yanlış başarı 0. Test koruması tekrarları sınırladı. İlk turda bir doğru eylemi teyit edemedi. Bulut istek hazırlığı 32 → 43, inspect seçimi 1 → 0. Genel hız veya bulut kazancı kanıtlanmadı.
