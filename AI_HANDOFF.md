@@ -1,3 +1,9 @@
+## 22 Aralık 2026 · Oturum 1 · 85916f0
+
+- Gerçek Qt pencereleri ve yalıtılmış Jarvis.ask, Deploy DeepSeek 1214. Önce seçimden sonra durdu (0/1). Sonra B'de Akşam ve Kaydet birer kez, doğru rastgele kod, A değişmedi (1/1). Yardım yok. 6,62 sn yarım iş → 30,90 sn tamamlanmış iş. Hız kazancı ölçülmedi.
+- UIA Invoke sonrası değişen tek komşu durum metnini modele göster. Kanıtsız başarı, aynı grupta bağımlı işlem ve aynı adlı tık tekrarı yok. Sonnet 4.6 normal sohbet zincirinde ilk sırada, canlı karşılaştırma yalnız Deploy. Altı odaklı test dosyası, lint ve hızlı 10/10 geçti.
+- [Oturum 2](docs/spine_autonomy_plan.md) için ilk iş gerçek Qt girişinden açık sayfa → geçici not geçişinde son kanıtın korunmasını sınamak. Mikrofon, uzun görev ve canlı Sonnet açık. Aşağıdaki önceki devir bu denemeden önce yazıldı.
+
 # AI_HANDOFF — the board
 
 **22 Aralık 2026 — OCR geri dönüşü.** 55ad164 ile gelen Windows OCR önceliği kaldırıldı. Inspect yine OCR açıkken doğrudan RapidOCR kullanıyor. OCR açık/kapalı kontrolleri ve Spine entegrasyon testi geçti.

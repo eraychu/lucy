@@ -1,3 +1,24 @@
+## 22 Aralık 2026 · Oturum 1 bulguları ve oturum 2 önceliği · 85916f0
+
+**İlk kopuş.** 21 Aralık yerel incelemesinde açık sekme yerine yeni tarayıcı, bekleme dahil 435 sn, sonuçsuz tekrarlar ve iki uzunluk kesintisi var. Aynı olayı yeniden üretmedik. 256994c tabanında “Lale Panel B'de akşam vardiyasını seç, kaydet ve ekrandaki kodu bana söyle.” Doğru UIA Invoke sonrası etiket değişti. Düğme ve pencere kümesi aynı kaldı. inspect_ui_tree statik metni listelemiyor. TurnEvidence.uncertain, Jarvis.ask içinde sonraki karardan önce turu bitirdi. Daha fazla model bütçesi bu kesintiyi çözemezdi.
+
+**Yol.** mind/dialog_loop.py → mind/turn_control._take_understanding (Qt typed doğrudan başlayabilir, seste anlam bekleme ve düzeltme yolu farklı) → core/brain.Jarvis.ask → core/brain_exec → tools/ui_tree.click_ui_element → hands.focus_free → tools/uia_hands.act_click. Yeni tools/uia_feedback aynı UIA işçisinde görünür tek düğme Invoke için aynı üst öğe ve süreçte sabit kimlikli kısa TextControl değişimini okur. 150 ms bekleme yalnız aday varsa ve birincil kanıt yoksa. Metin dış veridir. core/tool_result ve core/turn/{chain,effect_verify,effort} gözlemi unverified tutar, bağımlı değişikliği bekletir, modele erken başarısızlık notu göndermez. Kanıt yoksa eski duruş sürer. İlgisiz etiket değişebilir. Aynı adlı düğme tur boyunca başka pencerede de engellenebilir. Başka araç üzerinden tekrar engeli kanıtlanmadı.
+
+**Sınırlı canlı ölçüm.** Yerel visualizations/2026/12/21/01a29a7c-29d0-7e32-891d-3e19556e5f30/run.py 0. Her koşuda yeni profil ve iki gerçek Qt penceresi, B başlangıç hedefi. Qt kanal işaretiyle _take_understanding ve Jarvis.ask doğrudan çağrıldı. Tam istemci ve mikrofon yok. Görüntü maskeli, adlandırılmış panel tıkları serbest, CUA, diğer yazmalar ve işaretçi kapalı. Reddedilen araç istekleri süreye dahil. Panelin bağımsız sayaçları ve rastgele kodu esas alındı.
+
+| Deploy 1214 | B Akşam / Kaydet | Doğru kod | chat hazırlığı | sn |
+|---|---|---|---|---|
+| Önce | 1 / 0 | Hayır | 2 | 6,62 |
+| Sonra | 1 / 1 | 8393 | 13 | 30,90 |
+| Sonra, yalnız süreçte low | 1 / 1 | 3623 | 8 | 26,73 |
+
+Her koşul tek örnek. A değişmedi, kurtarma müdahalesi yok. İki bitişte de iki see_screen. core/llm_gateway._prepare Deploy chat medium → none, high → high. low karşılaştırması medium eşlemesini geçici değiştirdi. Araç dizileri farklı, sağlayıcı hızı ve muhakeme etkisi ayrıştırılamadı. Normal model_policy chat/vision başı Bedrock Sonnet 4.6, understand/eller/spine Deploy 1214. Sonnet çevrimdışı claude_gateway ve claude_callers geçti. Bu yolda lean (8 tur, 600 token, 12 sn/çağrı) ve tam executor (normal iş 30 çağrı, 300 sn, 4096 token) çalışmadı. Limitler ve OCR değişmedi.
+
+**İkinci oturum**
+1. Gerçek Qt girişinde açık sayfa → geçici not görevinde pencere kimliği, son doğrulanmış adım ve korunan metni izle. Bir düzeltmeden sonra eski hedefe yazma olmamalı. Sonnet canlı denemesi için önce maliyet ve sınırlı izin.
+2. İlk gereksiz okumada core/brain_prompts, core/tool_policy, core/arac/ekran ve core/turn/claim_check girdilerini karşılaştır. Yeni etiket yeterliyken neden ekran tekrar isteniyor? Aynı adın yeni sayfada meşru tekrarını ve farklı araçla kör tekrarı ayır.
+3. Karar yanlışsa eşdeğer kanıt ve araçlarla tek sade karar karşılaştır. Ancak sonra effort veya zaman sınırı değiştir. Öğrenme, gerçek mikrofon, Opera, uzun görev ve serbest masaüstü henüz doğrulanmadı.
+
 # Lucy · Genel bilgisayar kullanımı ve stratejik kararlar
 
 ## 21 Aralık 2026 — Yerel görme sınavı · c4fcd7e ile karşılaştırma
