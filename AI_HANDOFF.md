@@ -1,5 +1,13 @@
 # AI_HANDOFF — the board
 
+## 21 Aralık 2026 — Adıyla tıklama ve belirsiz sonuç
+
+- da3be4e ile UIA çağrıyı kabul ettiği halde öğe veya pencere değişikliği okunmuyorsa sonuç artık doğrulanamadı. Aynı grupta sonraki değişiklik engelleniyor, okuma serbest. Mevcut tur denetimi otomatik yeniden denemeden duruyor. Uygulamanın başka yerindeki veya gecikmiş değişiklik kaçabilir. 2211ab6 ile açık hedefte doğrudan tıklama, belirsizlikte ağaç ve önceki kanıtı kullanma yönergeleri uyumlu.
+- 6ea4df6 → 2211ab6, gerçek Jarvis.ask ve Deploy 1214, Qt işaretli yazılı giriş, her ifade için birer ölçüm. Yerel measure.py (Codex visualizations 01a29932-6812-7c33-a9fd-9ee93498d068). UIA sahte backend, diğer arayüz araçları sabit veya kapalı, gerçek masaüstü başarısı ölçülmedi. İlk araç / toplam sn ve yanıt öncesi model / araç sayısı aşağıda.
+- Yenile 3,66 / 12,70 ve 2 / 2 → 4,05 / 8,18 ve 3 / 3. Önce tıklayamadı, sonra bir çağrı. Güncelle 10,10 / 41,92 ve 4 / 3 → 3,94 / 7,52 ve 2 / 2. İkinci ağaç okuması kalktı. İki son denemede de değişiklik doğrulanmadı, tekrar yok. İlk okuma hâlâ var. Güncelle model istek süreleri toplamı 41,22 → 6,86 sn, kalan 0,70 → 0,66 sn. Sağlayıcı da hızlandı. Önceki 79 sn ayrı düzenek.
+- Aynı istekte hedefi düzeltilen dosya 3,82 / 12,28 → 2,82 / 8,77 sn. İki tarafta da 3 model, tek yazma ve diskte doğru içerik, eski hedef yok. voice_thin_bench --correct sentetik WAV ilk araç 24,06 → 25,25, doğrulama 32,56 → 25,28, ses 44,13 → 28,28 sn. 3 → 1 araç, 1 → 2 girişim, her iki koşuda tek yazma, eski ses yok. Ses modeli çağrı adedi ölçülmedi. Fiziksel mikrofon ve uzun görev denenmedi.
+- Qt kanalı işaretlenmeyen ilk pilotta 3/3 understand yaklaşık 14 sn zaman aşımı, araç yok. Bunu eşli ölçüme katma. Sonraki odak sesli düzeltmenin ilk eylemi, geciken anlam ve UIA dışı imleç/klavye yedeklerinde gönderim ile sonuç ayrımı. Odaklı focus_free_hands, tool_hints, lean_context, ux_interruption, lint ve hızlı 10/10 geçti. Tam paket koşulmadı.
+
 ## 21 Aralık 2026 — Günlük kullanım ve kesinti incelemesi
 
 - Kullanıcı oturumu 17:26:20–17:43, PID 8044. Önceki geliştirici denemeleri ayrıldı. Kapanış öncesi ve sonrası günlükler, SQLite yedeği, süreç örnekleri ve dosya özetleri yerel LucyAudit/20261221-172620 altında. Süreç kapandı. 30 ses çözümü, 12 girişim, 25 araç çağrısı. Özel kayıtları repoya ekleme.
