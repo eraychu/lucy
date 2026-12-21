@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import re
+import stat
 import subprocess
 from pathlib import Path
 
@@ -505,24 +506,154 @@ def write_file(path: str, content: str, mode: str = "overwrite") -> str:
             return "HATA: Güvenlik nedeniyle korumalı dosyalara yazılamaz."
         if target.suffix.lower() in WRITE_BLOCKED_SUFFIXES:
             return "HATA: Bu uzantıya doğrudan yazma güvenlik nedeniyle kapalı."
+        if not isinstance(content, str):
+            return "DOSYA YAZMA HATASI: içerik metin (str) olmalı; dosyaya dokunulmadı."
 
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if mode == "append" and target.exists():
-            with open(target, "a", encoding="utf-8") as f:
-                f.write(content)
-            if not _written(target, content, tail=True):
+        args = {"path": path, "mode": mode}
+        stale = _dispatch_refusal("write_file", args)
+        if stale:
+            return stale
+        try:
+            payload = _encoded_text(content)
+        except UnicodeEncodeError:
+            return "DOSYA YAZMA HATASI: içerik geçerli UTF-8'e kodlanamıyor; dosyaya dokunulmadı."
+        before = _target_state(target)
+
+        parent = target.parent
+        if not parent.exists():
+            refusal = _guard_before_effect(path, target, before, "write_file", args)
+            if refusal:
+                return refusal
+            parent.mkdir(parents=True, exist_ok=True)
+
+        if before["kind"] not in ("missing", "file"):
+            return _target_changed_message(target)
+        if mode == "append" and before["kind"] == "file":
+            refusal = _guard_before_effect(path, target, before, "write_file", args)
+            if refusal:
+                return refusal
+            with open(target, "ab") as f:
+                try:
+                    current = os.fstat(f.fileno())
+                    same_object = (
+                        int(getattr(current, "st_dev", 0)) == before.get("dev")
+                        and int(getattr(current, "st_ino", 0)) == before.get("ino")
+                        and int(getattr(current, "st_size", -1)) == before.get("size")
+                        and int(getattr(current, "st_mtime_ns", -1)) == before.get("mtime_ns")
+                    )
+                except OSError:
+                    same_object = False
+                if not same_object:
+                    return _target_changed_message(target)
+                f.write(payload)
+            try:
+                post_size = target.stat().st_size
+            except OSError:
+                post_size = -1
+            if post_size != before.get("size", 0) + len(payload) or not _written(target, content, tail=True):
                 return f"DOĞRULANAMADI: '{target}' sonuna ekleme geri okunamadı. 'Ekledim' deme."
             _mark_verified_effect("write_file")
             # Damga başta: olay önizlemesi ilk 140 karakterde kesilir (denetçi kapısı onu okur; CT1 B8).
             return f"Başarılı (doğrulandı): '{target}' sonuna {len(content)} karakter eklendi."
 
-        target.write_text(content, encoding="utf-8")
+        same_content = False
+        if before["kind"] == "file" and before.get("size") == len(payload):
+            try:
+                same_content = target.read_bytes() == payload
+            except OSError:
+                same_content = False
+        refusal = _guard_before_effect(path, target, before, "write_file", args)
+        if refusal:
+            return refusal
+        if same_content:
+            return f"Değişiklik yok: '{target}' zaten aynı içerikte; yazma atlandı, dosya yazılmadı."
+
+        target.write_text(_local_text(content), encoding="utf-8", newline="")
         if not _written(target, content):
             return f"DOĞRULANAMADI: '{target}' yazıldı ama geri okunan içerik eşleşmiyor. 'Yazdım' deme."
         _mark_verified_effect("write_file")
         return f"Başarılı (doğrulandı): '{target}' yazıldı ({len(content)} karakter)."
     except Exception as exc:
         return f"DOSYA YAZMA HATASI: {exc}"
+
+
+def _to_lf(text: str) -> str:
+    """Normalize CRLF and lone CR to LF for matching without touching the stored text."""
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _local_text(text) -> str:
+    """Normalize line endings to the local convention (new lines use os.linesep)."""
+    return _to_lf(text).replace("\n", os.linesep)
+
+
+def _encoded_text(text) -> bytes:
+    """Strictly encode local-format text as UTF-8 (lone surrogates raise UnicodeEncodeError)."""
+    return _local_text(text).encode("utf-8")
+
+
+def _dispatch_refusal(tool: str, args=None) -> str:
+    """Fail closed when the dispatch was superseded before this hand acts."""
+    from core.turn import effect_verify, voice_draft
+    try:
+        if voice_draft.may_dispatch():
+            return ""
+    except (RuntimeError, OSError, AttributeError, TypeError):
+        pass
+    effect_verify.note_skipped(tool, args or {}, "stale")
+    return voice_draft.STALE
+
+
+def _target_state(target: Path) -> dict:
+    """Resolved target location plus its current non-secret filesystem identity."""
+    try:
+        resolved = os.path.normcase(os.path.realpath(str(target)))
+    except (OSError, ValueError):
+        resolved = os.path.normcase(str(target))
+    try:
+        st = os.lstat(target)
+    except FileNotFoundError:
+        return {"resolved": resolved, "kind": "missing"}
+    except OSError as exc:
+        return {"resolved": resolved, "kind": "error", "error": type(exc).__name__}
+    if stat.S_ISLNK(st.st_mode):
+        kind = "link"
+    elif stat.S_ISREG(st.st_mode):
+        kind = "file"
+    elif stat.S_ISDIR(st.st_mode):
+        kind = "dir"
+    else:
+        kind = "other"
+    return {
+        "resolved": resolved,
+        "kind": kind,
+        "dev": int(getattr(st, "st_dev", 0)),
+        "ino": int(getattr(st, "st_ino", 0)),
+        "size": int(getattr(st, "st_size", 0)),
+        "mtime_ns": int(getattr(st, "st_mtime_ns", 0)),
+    }
+
+
+def _target_changed_message(target: Path) -> str:
+    return (f"YAPILMADI — hedef değişti: '{target}' işlem başladığında aynı hedefti; şimdi başka bir yer/öğe "
+            "gösteriyor. Dosyaya dokunulmadı; yapıldı deme.")
+
+
+def _guard_before_effect(raw_path: str, target: Path, before: dict, tool: str, args=None) -> str:
+    """Last-moment check: dispatch still valid and the resolved target is the same object."""
+    stale = _dispatch_refusal(tool, args)
+    if stale:
+        return stale
+    try:
+        fresh = _resolve_path(raw_path)
+        fresh_real = os.path.normcase(os.path.realpath(str(fresh)))
+    except (ValueError, RuntimeError, OSError):
+        fresh_real = ""
+    if fresh_real != before.get("resolved") or _target_state(target) != before:
+        return _target_changed_message(target)
+    return ""
 
 
 def _mark_verified_effect(tool: str) -> None:
@@ -535,8 +666,12 @@ def _mark_verified_effect(tool: str) -> None:
 def _written(target: Path, content: str, tail: bool = False) -> bool:
     """Yazma doğrulaması (CT1 B8): dosya diskten geri okunur; baytlar (boyut + içerik) metin kipinin yazacağıyla
     (satır sonu `os.linesep`, UTF-8) eşleşir mi? Eklemede dosyanın sonu eklenen parçayla eşleşmeli."""
-    want = str(content).replace("\n", os.linesep).encode("utf-8")
-    size = len(want)
+    if not isinstance(content, str):
+        return False
+    try:
+        want = _encoded_text(content)
+    except UnicodeEncodeError:
+        return False
     try:
         if not target.is_file():
             return False
@@ -544,13 +679,15 @@ def _written(target: Path, content: str, tail: bool = False) -> bool:
             if tail:
                 fh.seek(0, os.SEEK_END)
                 end = fh.tell()
-                if end < size:
+                if end < len(want):
                     return False
-                fh.seek(end - size)
-                return fh.read(size) == want
-            if os.fstat(fh.fileno()).st_size != size:
+                fh.seek(end - len(want))
+                return fh.read(len(want)) == want
+            size = int(os.fstat(fh.fileno()).st_size)
+            if size != len(want):
                 return False
-            return fh.read(size) == want
+            data = fh.read(size)
+            return data == want
     except OSError:
         return False
 
@@ -571,21 +708,80 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
             return f"HATA: Dosya bulunamadı: {target}"
         if not old_text:
             return "HATA: Değiştirilecek eski metin (old_text) boş olamaz."
+        if not isinstance(old_text, str) or not isinstance(new_text, str):
+            return "DOSYA DÜZENLEME HATASI: eski ve yeni metin (str) olmalı; dosyaya dokunulmadı."
 
-        content = target.read_text(encoding="utf-8", errors="replace")
-        count = content.count(old_text)
+        args = {"path": path}
+        stale = _dispatch_refusal("edit_file", args)
+        if stale:
+            return stale
+        try:
+            replacement = _local_text(new_text)
+            replacement.encode("utf-8")
+        except UnicodeEncodeError:
+            return "DOSYA DÜZENLEME HATASI: yeni metin geçerli UTF-8'e kodlanamıyor; dosyaya dokunulmadı."
+        before = _target_state(target)
+        try:
+            raw_bytes = target.read_bytes()
+        except OSError:
+            return f"HATA: Dosya okunamadı: {target}"
+        try:
+            raw_text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            return f"DOSYA DÜZENLEME HATASI: '{target}' geçerli UTF-8 kodlamasında değil; dosyaya dokunulmadı."
+
+        old_lf = _to_lf(old_text)
+        normalized = _to_lf(raw_text)
+        count = normalized.count(old_lf)
+        if count == 1 and normalized.find(old_lf) != normalized.rfind(old_lf):
+            count = 2
         if count == 0:
             return "HATA: Belirtilen old_text dosya içinde bulunamadı. Önce read_file ile içeriği doğrula."
         if count > 1:
             return f"HATA: old_text dosyada {count} kez geçiyor; benzersiz olması için çevresinden birkaç satır daha ekle."
 
-        updated = content.replace(old_text, new_text, 1)
-        target.write_text(updated, encoding="utf-8")
+        # Only CRLF changes the offset. Avoid a pair of Python int arrays per character.
+        pos = normalized.index(old_lf)
+        span_start, span_end = pos, pos + len(old_lf)
+        for match in re.finditer(r"\r\n", raw_text):
+            if match.start() >= span_end:
+                break
+            if match.start() < span_start:
+                span_start += 1
+            span_end += 1
+        separator = (re.search(r"\r\n|[\r\n]", raw_text[span_start:span_end])
+                     or re.search(r"\r\n|[\r\n]", raw_text[span_end:])
+                     or re.search(r"\r\n|[\r\n]", raw_text))
+        if separator:
+            replacement = _to_lf(new_text).replace("\n", separator.group())
+        updated = raw_text[:span_start] + replacement + raw_text[span_end:]
         try:
-            back = target.read_text(encoding="utf-8", errors="replace")
+            expected_bytes = updated.encode("utf-8")
+        except UnicodeEncodeError:
+            return "DOSYA DÜZENLEME HATASI: yeni metin geçerli UTF-8'e kodlanamıyor; dosyaya dokunulmadı."
+        if expected_bytes == raw_bytes:
+            refusal = _guard_before_effect(path, target, before, "edit_file", args)
+            if refusal:
+                return refusal
+            return f"Değişiklik yok: '{target}' içeriği zaten aynı; düzenleme atlandı, dosya yazılmadı."
+
+        refusal = _guard_before_effect(path, target, before, "edit_file", args)
+        if refusal:
+            return refusal
+        try:
+            if target.read_bytes() != raw_bytes:
+                return _target_changed_message(target)
+        except OSError:
+            return _target_changed_message(target)
+        refusal = _guard_before_effect(path, target, before, "edit_file", args)
+        if refusal:
+            return refusal
+        target.write_text(updated, encoding="utf-8", newline="")
+        try:
+            back_bytes = target.read_bytes()
         except OSError:
             return f"DOĞRULANAMADI: '{target}' düzenlendi ama geri okunamadı."
-        if back != updated or (new_text and new_text not in back):
+        if back_bytes != expected_bytes:
             return f"DOĞRULANAMADI: '{target}' düzenlendi ama geri okunan içerik eşleşmiyor."
         _mark_verified_effect("edit_file")
         return f"Başarılı: '{target}' içinde belirtilen blok güncellendi."
