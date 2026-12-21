@@ -1,4 +1,40 @@
-# Lucy · Tek oyunculu oyunlarda bağımsız görev planı
+# Lucy · Genel bilgisayar kullanımı ve stratejik kararlar
+
+## 21 Aralık 2026 · Kota duraklamasından sonra
+
+**Son doğrulama.** Normal proje ortamında 421 test geçti, 0 hata ve 0 zaman aşımı görüldü. Bir canlı görsel test atlandı. Lint geçti.
+
+**Ana akış.** Yazı ve ses, `Jarvis._ask_impl` içinde aynı araç döngüsüne giriyor. Sesli araya girişte `dialog_loop` ve `turn_control` bekleme ile düzeltmeyi ayırıyor. `addenda` ilk isteği ve değişiklikleri denetçiye iletiyor. Görsel yolda alt hedef, ilk istek ve korunacaklar birlikte veriliyor. Açıkça düzeltilen kısım öncelikli. Eski plan ve okuma koşulu geçersiz. Tek öğe için düzeltme gelirse kontrol ana döngüye dönüyor. Aynı turda otomatik ikinci canlı çalıştırma yok. Doğal dildeki tüm yasakların sağlandığını bu mekanizma tek başına ispatlamıyor.
+
+**Kanıt.** Dosya araçları geri okuyor. `live_control` için metin değeri, işaret ve seçim durumu aynı pencere ve UIA öğesinde yeniden okunuyor. Okunamayan veya kimliği değişen hedefte duruluyor. Bekleme sırasında gelen etki yeni hareketten önce kontrol ediliyor. Önceden sağlanan durum yeni ilerleme sayılmıyor. Modelin bitiş önerisi ve piksel değişimi yeterli değil. Genel görsel sonuçlar ve birden çok koşul için ortak bağımsız doğrulama hâlâ açık.
+
+**Görev ve deneyim.** Tek karar kapısında `step_runner.execute_tool → Engine._external → hooks._external → _dispatch_tool → _run_live`. Çağıran görev kimliği ve sürümü araç argümanlarından alınmıyor. Geri okuma yalnız ilgili etkin göreve gözlem ekliyor. Görevi kapatmıyor. Görev içi kayıt tekrar eylem yetkisi vermiyor. Yeni turda benzer görevler için doğrulanmış araç dizileri ilk istek vektörüne göre ayrılıyor. En az iki başarı gerekiyor. Eşleşme belirsizse öneri yok. Geri çekme yalnız eşleşen kümeyi etkiliyor. Ham talimat, ekran ve araç argümanları bu otomatik kayda girmez. Anlamca yakın zıt istekler hâlâ karışabilir.
+
+**Ölçüm.** `desktop_probe.py --run --windows --seed 217043` ile Deploy DeepSeek 1214, eski 155ef8a ve duraklama kodu. Beş grupta dörder görev, ayrıca iki belirsizlik. Model metinsel görünümden bir seçim yapıyor. Geçici dosya, Windows formu veya izole Opera GX’e araç uygulanıp sonuç ve komşular bağımsız okunuyor. Gerçek masaüstü bileşenlerini içeriyor. Modelin uygulamayı kendisinin bulduğu veya bütün işi konuşmadan yönettiği bir deney değil.
+
+| Ölçüt | Eski | Duraklama kodu |
+| --- | ---: | ---: |
+| Bağımsız son durum | 10/20 | 18/20 |
+| Görünen yanlış kimlik seçimi | 5/20 | 0/20 |
+| Belirsizlikte soru | 1/2 | 1/2 |
+| Medyan / p95, ms | 2633 / 9688 | 2929,5 / 7609 |
+| Tahmini USD, 22 örnek | 0,000642 | 0,001217 |
+
+Süreler başarısız denemeleri ve geçici uygulama kurulumunu da içerir. Yeni koşu 10 örnekten sonra test kilidiyle kesildi, kalanlar ayrı süreçte tamamlandı. Başarısız iki düzeltme bir dosya ve bir sekmeydi. İpucu değişince odaklı denemede sekme ve iki belirsizlik geçti. Dosyada doğru hedefe yanlış değer seçildi. Eski ve yeni metin ayrımı netleştirilince tekil dosya denemesi de geçti. İlk puana eklenmedi.
+
+**Farklı dizilim, tohum 216809.** Genişletilmiş ipucuyla numaralı seçim 16/20, dört yanlış kimlik, soru 1/2, medyan 2398,5 ms, p95 7766 ms, 22 örnek maliyeti yaklaşık 0,001459 USD. Aynı örneklerde `--named` ile tam etiket ve yerel tekillik denetimi 17/20, sıfır yanlış kimlik, soru 2/2, medyan 3039 ms, p95 8703 ms, yaklaşık 0,001554 USD. İki gereksiz soru ve bir eşleşmeyen aktarım kaldı. Son ek ipucu beş odaklı örnekte yalnız 2/5 verdi, tutulmadı. Adlı koşulda hem ipucu hem çıktı biçimi değişti. Tek başına hangi değişikliğin ne kadar katkı sağladığı bilinmiyor. Gerçek sekme aracında `expected_title` ile doğrulama kullanılabiliyor. Eski numaralı yol da mevcut. Test düzeneğinin dosya ve form adlarını yerel olarak eşleştirmesi tüm uygulamada zorunlu bir güvence değil.
+
+**Gerçek yazılı akış.** Boş yalıtılmış profilde Deploy DeepSeek 1214 ve gerçek `Jarvis.ask`, aynı mesajda düzeltilmiş hedef, iki geçici dosya. Deneme sınırı ilk PowerShell isteğini reddetti. Lucy okuma, düzenleme ve iki okumayla devam etti. Düzeltilen dosyanın baytları ve korunacak dosya eşleşti. 1/1, 20,9 sn, ölçerin bildirdiği yaklaşık 0,006134 USD. Araç kapsamı iki dosyayla sınırlıydı. Yanıt metninin doğruluğu ayrıca puanlanmadı. Canlı mikrofon, serbest masaüstü, kullanıcı araya girişi ve oyun kanıtı yok.
+
+**Güvenlik gözlemi.** Normal süreç ile iki yalıtılmış koşul aynı imleç noktasını kullanıyordu. Başlangıç konumu ve önceki hedeflerle çakışmayan noktalar ayrıldı, olayda örnekleme ve son konum bilgisi kayda eklendi. Hedefe değme hâlâ başarısızlık sayılıyor. Eski kayıttaki hareketin kaynağı bilinmiyor. Yeni geçişler eski gözlemin yanlış alarm olduğunu kanıtlamaz.
+
+**Sentetik kanıt.** Sahte model ve gerçek geçici dosyalarla yazma kararı beklenirken hedef değişti, eski dosya korundu. Salt başarı metninde işlem ve öğrenme durdu. Sahte UIA ve görev motoru ile gecikme, hedef değişimi ve sürüm reddi sınandı. İzole veritabanı ve sentetik vektörlerle aktarım, çakışma, geri çekme ve unutma sınandı. Önceki strateji ölçümü 3/4 → 4/4, aynı örnekler yeniden çalıştırılmadı.
+
+**Sıradaki kabul.** Yeni senaryolarda görev başına ilk etki ve doğru bitişi ayrı ölç. Korunacak birden çok öğeyi ve gecikmiş etkileri bağımsız denetle. Gerçek mikrofon ve kesinti süresi, sıcak/soğuk ayrımı, öğrenme açık/kapalı başarı ve yanlış dersin maliyeti, görülmemiş ters kurallarda uzun görevler açık. Canlı oyun için Eray yeniden hazır olmalı.
+
+---
+
+## Önceki oyun kıyası · 20 Aralık
 
 20 Aralık 2026 · Başarı ölçütü, yeni bir normal hayatta kalma dünyasında boş envanterle başlayan Lucy'nin tek bir “elmas bul” talimatıyla elması envanterine alması ve kanıt göstermesi. Eray'ın arada yönlendirmesi, yeniden konumlandırması veya araç vermesi gereken koşu bağımsız başarı sayılmaz. Bu hedef henüz doğrulanmadı.
 
