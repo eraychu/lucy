@@ -257,13 +257,14 @@ class LiveSpine:
         initial_memory: dict[str, Any] | None = None,
         initial_compass: tuple[float, float] | None = None,
         on_event: Callable[[SpineEvent], None] | None = None,
-        verify: Callable[[], bool] | None = None,
+        verify: Callable[[], bool | None] | None = None,
         **_ignored: Any,
     ) -> None:
         self.verify = verify
         self.hwnd = int(hwnd)
         self._goal_lock = threading.RLock()
         self._revision = 0
+        self._history_start = 0
         self._decision_revision = 0
         self.control = lambda: ("", 0, ())
         self._epoch = 0
@@ -352,6 +353,7 @@ class LiveSpine:
         with self._goal_lock:
             self._goal = cleaned
             self._revision += 1
+            self._history_start = len(self._history)
             self._reobserve = True
             self.verify = None
             self._plan.clear()
@@ -456,7 +458,7 @@ class LiveSpine:
     def _choose_effort(self, mode: ControlMode) -> str:
         if self.cfg.strategic or self._strategic or self._last_parse_err:
             return "low"
-        if self._history:
+        if len(self._history) > self._history_start:
             last = self._history[-1]
             if (not last.screen_changed) or last.stuck:
                 return "low"
@@ -464,10 +466,15 @@ class LiveSpine:
 
     def _build_user_text(self, mode: ControlMode, pkt: FramePacket, cursor_norm: tuple[float, float] | None) -> str:
         lines = [f"HEDEF: {self.goal}"]
-        if self._revision == 0:
-            lines.extend([f"KORU/YASAK: {self.cfg.constraints}", f"BEKLENEN: {self.cfg.expected}"])
+        if self.cfg.user_request:
+            lines.append(f"Alt hedefin sınırları için ilk talep (sonraki düzeltmeler öncelikli): {self.cfg.user_request}")
+        lines.append(f"KORU/YASAK: {self.cfg.constraints}")
+        if self._revision:
+            lines.append(f"İlk bitiş ölçütü (yalnız hâlâ geçerliyse): {self.cfg.expected}")
+            lines.append("Yalnız açıkça düzeltilen kısmı değiştir. Diğer hedef ve yasakları koru. "
+                         "Eski plan geçersiz. Hedefi yeniden bul. Çelişki çözülmezse eylem yapma.")
         else:
-            lines.append("Güncel düzeltmeyi uygula. Eski plan geçersiz. Önce hedefi yeniden bul.")
+            lines.append(f"BEKLENEN: {self.cfg.expected}")
         h, w = pkt.bgr.shape[:2]
         mode_line = f"MOD: {mode.value} | EKRAN: {w}x{h} | ADIM: {len(self._history) + 1}/{self.cfg.max_steps}"
         if mode == ControlMode.CURSOR and cursor_norm is not None:
@@ -483,9 +490,9 @@ class LiveSpine:
             lines.append("PLAN:\n" + "\n".join(f"  {p}" for p in self._plan))
         if self._state_note:
             lines.append(f"NOT: {self._state_note}")
-        if self._history:
+        if len(self._history) > self._history_start:
             hist_lines = []
-            for rec in self._history[-6:]:
+            for rec in self._history[max(self._history_start, len(self._history) - 6):]:
                 flags = []
                 if not rec.screen_changed:
                     flags.append("EKRAN_DEGISMEDI")
@@ -859,6 +866,24 @@ class LiveSpine:
         done, matched, error = uia_hands.BACKEND.call(read, 0.35)
         return bool(done and not error and matched)
 
+    def _checked_result(self) -> bool:
+        if self.verify is None:
+            return False
+        observed = self.verify()
+        if not self._current() or self.motor.check_safety():
+            self.stop("interrupted")
+            return True
+        if observed is None:
+            self.stop("target_unavailable")
+            return True
+        if not observed:
+            return False
+        self._done = True
+        self._stop_reason = "verified" if self._history else "already_satisfied"
+        self._summary = ("Hedef durumunu geri okuyup doğruladım." if self._history
+                         else "İstenen durum zaten sağlanmış, değiştirmedim.")
+        return True
+
     def _valid_target(self, act, before, mode):
         now = self.stream.latest()
         if now is None or now.rect != before.rect or self._mode_fn(now.rect) != mode:
@@ -938,11 +963,7 @@ class LiveSpine:
                 mode = self._mode_fn(pkt.rect)
                 cursor_norm = self._cursor_norm(pkt.rect) if mode == ControlMode.CURSOR else None
 
-                if self.verify and self.verify() and self._current() and not self.motor.check_safety():
-                    self._done = True
-                    self._stop_reason = "verified" if self._history else "already_satisfied"
-                    self._summary = ("İstenen alanın değerini geri okuyup doğruladım." if self._history
-                                     else "Alan zaten istenen değerdeydi, değiştirmedim.")
+                if self._checked_result():
                     break
 
                 # Auto-calibrate on first 3D frame when uncalibrated
@@ -966,6 +987,9 @@ class LiveSpine:
 
                 if not self._current() or self.motor.check_safety():
                     continue
+                # A delayed effect may have arrived while the planner was busy.
+                if self._checked_result():
+                    break
                 if not self._valid_target(act, pkt, mode):
                     self._state_note = "Hedef bölge veya pencere değişti. Yeni karede hedefi bul."
                     continue

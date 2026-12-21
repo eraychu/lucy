@@ -1292,7 +1292,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     if _ekler:   # Eray's addendum is new information for the fuse (not a loop)
                         draft = None
                         fuse.progress("bilgi", _loop_fuse.signature("ek", {"m": [m.get("content") for m in _ekler]}))
-                        messages.extend(_ekler)
+                        _addenda.extend_plan(messages, _ekler, goal_revisions)
 
                 req_messages = messages
                 if _fz.dur:
@@ -1452,8 +1452,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                         with _eyes.collecting() as _pics, \
                                 _voice_draft.proposal(hold, revision, cancel_event, pause_event), \
                                 _effect_verify.per_call() as _ev:
-                            res = fused_call(fuse, t_name, args, lambda: _htv.run(t_name, args, fuse, question=message,
-                                                                                  on_approval=on_approval))
+                            request_text = _addenda.review_goal(message, goal_revisions) if t_name == "live_control" else message
+                            res = fused_call(fuse, t_name, args, lambda: _htv.run(
+                                t_name, args, fuse, question=request_text, on_approval=on_approval))
                         proof.observe(t_name, args, _ev, res)
                         if _pics:
                             tool_images[tc.id] = list(_pics)
@@ -1484,9 +1485,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 turn_calls.extend(_round)
                 _round_statuses = [_tool_result.classify(text, name).status for name, _args, text in _round]
                 tool_statuses.extend(_round_statuses)
-                _acted_ok = _all_ok(_round_statuses) and (
-                    _acted_ok or action_verified(_round, statuses=_round_statuses)) \
-                    and not proof.missing.is_set()
+                _acted_ok = (_all_ok(_round_statuses) and not proof.missing.is_set()
+                             and (_acted_ok or action_verified(_round, statuses=_round_statuses)))
                 if skip_critic:
                     _turn_trail.note_inner(_round)
                 if hold and hold.revision != revision and not _is_cancelled():
@@ -1555,7 +1555,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 accepted = _all_ok(tool_statuses) and _verified is True and claim_guard.corrections == 0
                 outcome = proof.learning_result(turn_calls, accepted)
                 if outcome is not None:
-                    save_skill(used_tool_names, outcome, vector=request_vector(message))
+                    save_skill([n for n, _, _ in turn_calls], outcome, vector=request_vector(message))
             except Exception:
                 _swallowed()
 

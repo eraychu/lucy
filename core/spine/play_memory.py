@@ -70,33 +70,38 @@ def load_play_context(
 
 
 def _verified(snapshot):
-    return (snapshot.get("proof") == "field_readback" and snapshot.get("done") is True
+    return (snapshot.get("proof") in ("field_readback", "toggle_readback", "selected_readback") and snapshot.get("done") is True
             and bool(snapshot.get("task_id")) and type(snapshot.get("revision")) is int
             and snapshot.get("stop_reason") in ("verified", "already_satisfied"))
 
 
-def field_reader(hwnd: int, field: str, expected: str):
+def field_reader(hwnd: int, field: str, expected: str | bool, state_key: str = "value"):
     """Resolve the same named control in the pinned window on each independent read."""
     from tools import uia_hands
     be = uia_hands.BACKEND
     identity = None
 
     def read():
-        tgt, _ = be.resolve(field, hex(hwnd), True)
+        tgt, _ = be.resolve(field, hex(hwnd), state_key == "value")
         if (not tgt or tgt.password or tgt.name != field or tgt.root_hwnd != hwnd
-                or not tgt.runtime_id or tgt.ctype not in uia_hands.EDIT_TYPES):
+                or not tgt.runtime_id or not tgt.pid
+                or (state_key == "value" and tgt.ctype not in uia_hands.EDIT_TYPES)):
             return None
         state = be.read_state(tgt, be.patterns(tgt.elem))
-        return (tgt.pid, tgt.runtime_id), state.get("value") == expected
+        value = state.get(state_key)
+        if (not state.get("exists") or state.get("name") != field or value is None
+                or (state_key == "toggle" and value not in (0, 1))):
+            return None
+        return (tgt.pid, tgt.runtime_id, tgt.ctype), value == expected
 
     def check():
         nonlocal identity
         done, result, exc = be.call(read, 0.6)
         if not done or exc or not result:
-            return False
+            return None
         if identity is None:
             identity = result[0]
-        return identity == result[0] and result[1]
+        return result[1] if identity == result[0] else None
     return check
 
 
@@ -121,11 +126,9 @@ def save_play_context(
 
     # Bound total stored windows
     if len(data) > _MAX_WINDOWS:
-        ranked = sorted(
-            data.items(),
-            key=lambda kv: float(kv[1].get("updated_at") or 0.0) if isinstance(kv[1], dict) else 0.0,
-            reverse=True,
-        )
+        valid = ((k, v) for k, v in data.items() if isinstance(v, dict)
+                 and isinstance(v.get("updated_at"), (int, float)))
+        ranked = sorted(valid, key=lambda kv: kv[1]["updated_at"], reverse=True)
         data = dict(ranked[:_MAX_WINDOWS])
 
     try:
@@ -145,10 +148,17 @@ def sync_mission_progress(
 ) -> str:
     """Update a matching active `Mission` with verified play memory and evidence."""
     try:
-        from core.task_engine.mission import MissionStore
+        from core.task_engine.mission import MissionStore, live_owner
 
         if not mission_id or not _verified(snapshot):
             return ""
+        owner = live_owner.get()
+        if owner is not None:
+            engine = owner.ctx.engine
+            with engine._lock:
+                applied = engine.store.record_field_readback(
+                    mission_id, snapshot["task_id"], snapshot.get("mission_revision"), owner=owner)
+            return mission_id if applied else ""
         store = MissionStore(root=store_root)
         applied = store.record_field_readback(mission_id, snapshot["task_id"], snapshot.get("mission_revision"))
         return mission_id if applied else ""

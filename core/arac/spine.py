@@ -153,6 +153,7 @@ def _run_live(args: dict, b) -> str:
         LiveSpine,
         SpineConfig,
         field_reader,
+        load_play_context,
         normalize_window_key,
         save_play_context,
         sync_mission_progress,
@@ -160,6 +161,10 @@ def _run_live(args: dict, b) -> str:
     from core.turn import addenda, lane, voice_draft
     from core.turn.voice_draft import may_dispatch
 
+    from core.task_engine.mission import live_owner
+    owner = live_owner.get()
+    if owner and not owner.current():
+        return "YAPILMADI — görev değişti veya durduruldu."
     cancel = getattr(b, "cancel_event", None)
     if (cancel and cancel.is_set()) or not may_dispatch():
         return "YAPILMADI — talimat değişti veya durduruldu."
@@ -173,7 +178,7 @@ def _run_live(args: dict, b) -> str:
         return f"YAPILMADI — {err}"
 
     if bool(args.get("bring_front", True)):
-        if not may_dispatch() or (cancel and cancel.is_set()):
+        if not may_dispatch() or (cancel and cancel.is_set()) or (owner and not owner.current()):
             return "YAPILMADI — talimat değişti."
         from tools import hands
         _win, ok, detail = hands.focus_window(hwnd)
@@ -184,18 +189,30 @@ def _run_live(args: dict, b) -> str:
     seconds = max(3.0, min(120.0, float(args.get("seconds") or 45.0)))
     max_usd = max(0.01, min(1.5, float(args.get("max_usd") or 0.25)))
     model = str(args.get("model") or "").strip()
-    turn_task = lane.current_task() or lane.turn_task(threading.current_thread())
+    turn_task = owner.task_id if owner else lane.current_task() or lane.turn_task(threading.current_thread())
     prop = voice_draft.current_proposal()
     win_key = normalize_window_key(label)
     field = str(args.get("field") or "").strip()
     expected = args.get("value")
-    reader = field_reader(hwnd, field, expected) if field and isinstance(expected, str) else None
+    state_key = args.get("state_key", "value")
+    if field or "value" in args or "state_key" in args:
+        if not field or not ((state_key == "value" and isinstance(expected, str)) or
+                             (state_key in ("toggle", "selected") and type(expected) is bool)):
+            return "YAPILMADI — hedef adı ve beklenen durum eksik veya uyumsuz."
+        reader = field_reader(hwnd, field, expected, state_key)
+    else:
+        reader = None
     # A caller cannot select a Mission by inventing an ID in tool arguments.
-    mission_id = str(getattr(b, "mission_id", "") or "")
-    mission_revision = getattr(b, "mission_revision", None)
+    mission_id = owner.mid if owner else ""
+    mission_revision = owner.revision if owner else None
 
     def control():
         changes = addenda.pending_steering(turn_task)
+        if owner and not owner.current():
+            return "revised", 0, changes
+        if changes and reader:
+            # The original typed assertion is no longer authoritative.
+            return "revised", 0, changes
         if cancel and cancel.is_set():
             return "cancelled", 0, changes
         if prop is None:
@@ -215,15 +232,24 @@ def _run_live(args: dict, b) -> str:
         max_duration_s=seconds,
         max_usd=max_usd,
         strategic=args.get("strategic") is True,
-        constraints=str(args.get("constraints") or "")[:500],
-        expected=str(args.get("expected") or "")[:300],
+        user_request=owner.ctx.mission.goal if owner else str(getattr(b, "question", "") or ""),
+        constraints=str(args.get("constraints") or ""),
+        expected=str(args.get("expected") or ""),
         model=model,
         include_popups=bool(args.get("include_popups", False)),
     )
     focused = time.monotonic()
-    if not may_dispatch():
+    if not may_dispatch() or control()[0]:
         return "YAPILMADI — talimat değişti."
-    spine = LiveSpine(hwnd, goal, cfg=cfg, verify=reader, on_event=bridge.handle)
+    revision = prop[1] if prop else 0
+    hint = None
+    if reader and turn_task:
+        # Never use a previous readback as current evidence or replay an action.
+        win_key = f"{win_key}:{hwnd}:{mission_id}:{state_key}:{field}"
+        prior = load_play_context(win_key, task_id=turn_task, revision=revision)
+        if prior and prior.get("mission_id") == mission_id:
+            hint = {"state_note": "Aynı görevde bu öğe daha önce geri okundu. Güncel değeri esas al, işlemi tekrarlama."}
+    spine = LiveSpine(hwnd, goal, cfg=cfg, verify=reader, on_event=bridge.handle, initial_memory=hint)
     spine.control = control
     bridge.bind_spine(spine)
     get_logger("spine").info(f"init imports_ms={(imported-entered)*1000:.1f} focus_ms={(focused-imported)*1000:.1f} "
@@ -242,14 +268,15 @@ def _run_live(args: dict, b) -> str:
         rep = spine.run_until_done()
         if (control()[0] or control()[2] or not may_dispatch()):
             return "DOĞRULANAMADI — kontrol kesildi veya talimat değişti. Önceki etkiyi tekrarlama."
-        if reader and rep.done and reader() and not control()[0]:
-            snap = {"task_id": turn_task, "revision": prop[1] if prop else 0,
-                    "mission_revision": mission_revision, "proof": "field_readback",
+        if (reader and rep.done and rep.stop_reason in ("verified", "already_satisfied") and reader()
+                and not control()[0] and not control()[2] and may_dispatch()):
+            snap = {"task_id": turn_task, "revision": revision,
+                    "mission_revision": mission_revision, "proof": "field_readback" if state_key == "value" else state_key + "_readback",
                     "done": True, "stop_reason": rep.stop_reason}
             if turn_task:
+                if mission_id and not sync_mission_progress(mission_id, label, goal, snap):
+                    return "DOĞRULANAMADI — görev sürümü eşleşmedi. Önce sonucu kontrol et."
                 save_play_context(win_key, window_label=label, goal=goal, snapshot=snap, mission_id=mission_id)
-                if mission_id:
-                    sync_mission_progress(mission_id, label, goal, snap)
             from core.turn.effect_verify import mark_verified
             mark_verified("live_control")
             return "Doğrulandı. " + rep.summary
@@ -318,8 +345,10 @@ ARACLAR = (
                 "goal": {"type": "string", "description": "run için gerçekleştirilecek hedef (kendi sözlerinle)."},
                 "constraints": {"type": "string", "description": "Korunacaklar ve yasaklar, kullanıcının sözüne sadık kal."},
                 "expected": {"type": "string", "description": "Bitişte görülmesi gereken somut fark."},
-                "field": {"type": "string", "description": "Yalnız tek alan doldurma işinde benzersiz tam UIA adı."},
-                "value": {"type": "string", "description": "Yalnız bu alan için istenen tam son değer."},
+                "field": {"type": "string", "description": "Tek öğenin durumu hedefin tamamıysa benzersiz tam UIA adı."},
+                "state_key": {"type": "string", "enum": ["value", "toggle", "selected"],
+                              "description": "Metin, işaret veya seçim. Yalnız tek öğe hedefi için."},
+                "value": {"type": ["string", "boolean"], "description": "Metnin tam son değeri veya işaret/seçim için true/false."},
                 "strategic": {"type": "boolean", "description": "Kaynak çatışması, geri dönüş maliyeti, rakip veya uzun bağımlılık varsa ilk karardan önce true."},
                 "seconds": {"type": "number", "description": "run üst süresi (3-120 sn, varsayılan 45)."},
                 "max_usd": {"type": "number", "description": "run harcama sınırı (USD, varsayılan 0.25)."},

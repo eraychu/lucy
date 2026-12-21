@@ -815,7 +815,16 @@ class Engine:
             if ctx.tek_karar:
                 # Görev 9: dış araç sonucu (etki sınıfına göre; Görev 8 `icerik.not_edilir`) görev kutusunun iz kaydına
                 # girer ve işçiye `<dis_veri>` sınırıyla gider — `mission.untrusted` kullanılmaz.
-                res = self.external(name, args) if self.external else ""
+                if name == "live_control" and self.external:
+                    from core.task_engine.mission import LiveOwner, live_owner
+                    m = ctx.mission
+                    token = live_owner.set(LiveOwner(ctx, m.id, m.task_id, m.updated))
+                    try:
+                        res = self.external(name, args)
+                    finally:
+                        live_owner.reset(token)
+                else:
+                    res = self.external(name, args) if self.external else ""
                 return _beyin_eslemesi().icerik(name, args, res)
             if name in UNTRUSTED_EXTERNAL:
                 ctx.mission.untrusted = True   # eski yol: dış içerik okundu → bu görevde kod çalıştırma R2

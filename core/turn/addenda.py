@@ -143,6 +143,17 @@ def _said_aloud_fact(e: dict) -> str:
             f"«{line}».")
 
 
+def extend_plan(messages: list, updates: list, revisions: list[str]) -> None:
+    """Keep the reminder out of user history, provenance and the progress signature."""
+    messages.extend(updates)
+    if revisions:
+        messages.append({"role": "system", "content": (
+            "Yalnız açıkça düzeltilen kısmı değiştir. İlk istekten geçerli hedef, yasak ve "
+            "korunacakları sürdür. Eski sonucu yeni hedefe sayma. Önce mevcut etkiyi kontrol et. "
+            "Belirsizlik sonucu değiştiriyorsa tek kısa soru sor."
+        )})
+
+
 def review_goal(original: str, revisions: list[str]) -> str:
     """Keep the newest direction first even in the critic's truncated preview."""
     if not revisions:

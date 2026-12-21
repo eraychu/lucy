@@ -14,6 +14,7 @@ Files: live missions in `<root>/`, terminal ones in `<root>/done/` (one `os.repl
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import json
 import os
 import shutil
@@ -322,6 +323,24 @@ class Mission:
         return cls(**data)
 
 
+# Pinned before dispatch. No tool argument or window title can select the owner.
+live_owner: contextvars.ContextVar[LiveOwner | None] = contextvars.ContextVar("live_mission_owner", default=None)
+
+
+@dataclass(frozen=True)
+class LiveOwner:
+    ctx: object
+    mid: str
+    task_id: str
+    revision: float
+
+    def current(self):
+        m = self.ctx.mission
+        return (m.active and m.id == self.mid and m.task_id == self.task_id
+                and m.updated == self.revision and not m.pending_notes()
+                and not self.ctx.cancel_event.is_set() and not self.ctx.pause_event.is_set())
+
+
 class MissionStore:
     """One JSON file per mission (atomic, fsync). Root: explicit, else `data_paths.data_dir("JARVIS_MISSIONS_DIR",
     "missions")` (tests never touch real `data/`). Terminal missions live in `<root>/done/`, so `active()` and the
@@ -368,7 +387,7 @@ class MissionStore:
             if m.phase in TERMINAL:
                 self._retire(m.id)
 
-    def record_field_readback(self, mid: str, task_id: str, revision: float) -> bool:
+    def record_field_readback(self, mid: str, task_id: str, revision: float, *, owner=None) -> bool:
         """Attach one independent observation to the same active version, never complete the mission."""
         if not task_id or not mid.startswith("M") or not mid[1:].isdigit():
             return False
@@ -377,7 +396,12 @@ class MissionStore:
             if (not target or not target.active or target.id != mid or target.task_id != task_id
                     or target.updated != revision or target.pending_notes()):
                 return False
-            target.add_evidence("live_control", ok=True, detail="Alan değeri geri okundu.")
+            if owner is not None:
+                if not owner.current() or (mid, task_id, revision) != (owner.mid, owner.task_id, owner.revision):
+                    return False
+                # The engine will save this same instance again at step exit.
+                target = owner.ctx.mission
+            target.add_evidence("live_control", ok=True, detail="Hedef durumu geri okundu.")
             self.save(target)
             return True
 

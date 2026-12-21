@@ -85,6 +85,7 @@ class SpineConfig:
     include_popups: bool = False
     dry_run: bool = False
     allow_esc_in_game: bool = False
+    user_request: str = ""
 
 
 @dataclass

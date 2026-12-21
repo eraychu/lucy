@@ -198,6 +198,84 @@ def _two_writes(kw, n):
     return Msg("Yazdım.")
 
 
+def test_real_file_readback_through_turn():
+    import tempfile
+    from core import brain as B
+    from core.turn import effect_verify as ev
+    from tools import local
+
+    with tempfile.TemporaryDirectory() as folder:
+        def script(kw, n):
+            if n <= 2:
+                args = {"path": str(Path(folder) / f"{n}.txt"), "content": f"not {n}"}
+                return Msg("", [Call(f"c{n}", "write_file", args)])
+            return Msg("Yazdım.")
+
+        def run(dispatch):
+            j, _, ran = fake_jarvis(script, tool_fn=lambda n, a: ev.dispatch(dispatch, n, a))
+            def verify(goal, answer, **kw):
+                kw["outcome"]["accepted"] = True
+                return answer
+            j._verify_and_recover = verify
+            out, skill = patched(lambda: j._ask_impl("iki not yaz", route_info=tool_route("iki not yaz")),
+                                 extra=(patch.object(B, "_critic_needless", return_value=False),
+                                        patch.object(B, "request_vector", return_value=None)))
+            return out, skill, ran
+
+        out, skill, ran = run(lambda n, a, q: "TAMAM: yazıldı")
+        assert len(ran) == 1 and not skill.called and "doğrulayamadım" in str(out), (out, ran)
+        assert not list(Path(folder).iterdir())
+        out, skill, ran = run(lambda n, a, q: local.write_file(**a))
+        assert skill.call_count == 1 and skill.call_args.args == (["write_file", "write_file"], True), (out, ran)
+        assert [(Path(folder) / f"{i}.txt").read_text() for i in (1, 2)] == ["not 1", "not 2"]
+
+
+def test_correction_while_waiting_for_write():
+    import tempfile
+    import threading
+    from core import brain as B
+    from core.turn import addenda, lane, voice_draft, effect_verify as ev
+    from tools import local
+
+    with tempfile.TemporaryDirectory() as folder:
+        old, new = Path(folder) / "a.txt", Path(folder) / "b.txt"
+        old.write_bytes(b"keep")
+        request = "A dosyasına Z45 yaz, başka dosyaya dokunma."
+        change = "Onu bırak, yalnız B olsun."
+        hold = voice_draft.SpeechHold()
+        key = "test-correction-write"
+        def script(kw, n):
+            if n == 1:
+                addenda.push(key, change, steering=True)
+                hold.revise()
+            if n == 2:
+                assert change in str(kw["messages"]) and request in str(kw["messages"])
+            if n <= 2:
+                args = {"path": str(old if n == 1 else new), "content": "Z45"}
+                return Msg("", [Call(f"c{n}", "write_file", args)])
+            return Msg("B dosyasına yazdım.")
+
+        j, _, ran = fake_jarvis(script, tool_fn=lambda n, a: ev.dispatch(lambda n, a, q: local.write_file(**a), n, a))
+        j._history_window = lambda: [{"role": "user", "content": request}]
+        j._chat_history = lambda msg: j._history_window()
+        goals = []
+        def verify(goal, answer, **kw):
+            goals.append(goal)
+            kw["outcome"]["accepted"] = True
+            return answer
+        j._verify_and_recover = verify
+        box = {"ev": threading.Event(), "dispatch_hold": hold}
+        box["ev"].set()
+        try:
+            out, skill = patched(lambda: j._ask_impl(request, route_info=tool_route(request), anlam_box=box),
+                                 extra=(patch.object(B, "_critic_needless", return_value=False),
+                                        patch.object(lane, "turn_task", return_value=key)))
+            assert old.read_bytes() == b"keep" and new.read_bytes() == b"Z45" and len(ran) == 1, (out, ran)
+            assert goals and change in goals[0] and request in goals[0] and not skill.called
+        finally:
+            addenda.drain(key)
+
+
 def test_skill_follows_the_critic_verdict():
     from core import brain as B
 

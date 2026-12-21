@@ -529,6 +529,53 @@ def test_scoped_proof():
         assert load_play_context("pencere", task_id="a", revision=2, store_path=path)["verified_steps"] == 1
 
 
+def test_engine_live_readback():
+    from types import SimpleNamespace as NS
+    from unittest.mock import patch
+    from core.arac.spine import _run_live
+    from core.task_engine.engine import Engine
+    from core.task_engine.mission import MissionStore, live_owner
+    from core.spine.play_memory import field_reader
+    from tools import uia_hands
+
+    with tempfile.TemporaryDirectory() as d:
+        store = MissionStore(root=d)
+        m = store.create("seç", task_id="task")
+        ctx = NS(mission=m, tek_karar=True, pause_event=threading.Event(), cancel_event=threading.Event())
+        ctx.engine = NS(store=store, _lock=threading.RLock(),
+                        external=lambda name, args: _run_live(args, NS()))
+        tgt = NS(name="Tercih", password=False, root_hwnd=111, pid=9, runtime_id=(1,), ctype="CheckBoxControl", elem=None)
+        backend = NS(call=lambda fn, timeout: (True, fn(), None), resolve=lambda *a: (tgt, ""),
+                     patterns=lambda e: {}, read_state=lambda *a: dict(exists=True, name="Tercih", toggle=1))
+        with patch.object(uia_hands, "BACKEND", backend), patch("core.arac.spine._resolve_hwnd", return_value=(111, "x", "")), \
+                patch("core.spine.LiveSpine") as sp, \
+                patch("core.spine.load_play_context", return_value={"mission_id": m.id}), \
+                patch("core.spine.save_play_context") as save:
+            read = field_reader(111, "Tercih", True, "toggle")
+            assert read()
+            tgt.runtime_id = (2,)
+            assert read() is None
+            sp.return_value.run_until_done.return_value = NS(done=True, stop_reason="already_satisfied", summary="ok")
+            from core.task_engine.step_runner import execute_tool
+            ctx.gate = lambda *a: True
+            ctx.tasinan_bekleyen = ()
+            ctx.silme_karari = None
+            def invoke(name, args):
+                return execute_tool(name, args, ctx, Engine._external(ctx.engine, ctx))
+            args = dict(goal=m.goal, field=tgt.name, state_key="toggle", value=True, bring_front=False, mission_id="M9999")
+            result = invoke("live_control", args)
+            assert live_owner.get() is None and "Doğrulandı" in str(result), result
+            assert save.call_args.kwargs["mission_id"] == m.id
+            assert sp.call_args.kwargs["initial_memory"]["state_note"]
+            assert m.evidence == store.load(m.id).evidence and m.evidence and m.active
+            def changed():
+                m.touch()
+                return sp.return_value.run_until_done.return_value
+            sp.return_value.run_until_done.side_effect = changed
+            invoke("live_control", args)
+            assert len(m.evidence) == 1 and save.call_count == 1
+
+
 def test_revision_noise_and_readback():
     from core.turn import addenda, voice_draft
     from core.understanding.schema import Anlam
@@ -555,7 +602,8 @@ def test_revision_noise_and_readback():
         def call(msgs, effort, limit):
             response = brain(sp, stream, q, msgs)
             return json.dumps(response), "stop", 0.0, "stub"
-        sp = LiveSpine(100, "ilk", cfg=SpineConfig(max_steps=3, max_duration_s=2),
+        sp = LiveSpine(100, "ilk", cfg=SpineConfig(max_steps=3, max_duration_s=2,
+                                                     constraints="komşuya dokunma", expected="alan dolu"),
                        motor=motor, stream=stream, brain_fn=call, verify=verify,
                        mode_fn=lambda r: ControlMode.CURSOR, cursor_fn=q.cursor_pos)
         rep = sp.run_until_done()
@@ -568,7 +616,9 @@ def test_revision_noise_and_readback():
             threading.Timer(.04, lambda: stream.set_frame(_textured_frame())).start()
             return dict(action="ui", plan=["eski"], state_note="eski",
                         steps=[dict(op="type", text="eski")])
-        assert "düzeltme" in msgs[1]["content"][0]["text"]
+        text = msgs[1]["content"][0]["text"]
+        assert all(word in text for word in ("düzeltme", "komşuya dokunma", "alan dolu"))
+        assert sp.verify is None
         return dict(action="done")
     sp, rep, events = trial(stale)
     assert not events and not sp._plan and not sp._state_note and not rep.done
@@ -588,6 +638,11 @@ def test_revision_noise_and_readback():
     sp, rep, events = trial(background)
     assert rep.stop_reason == "no_progress" and not sp._history[0].screen_changed
     assert events.count(("button", "left", True)) == 1
+    _, rep, events = trial(background, lambda: None)
+    assert not events and not rep.done and rep.stop_reason == "target_unavailable"
+    delayed = iter([False, True])
+    _, rep, events = trial(background, lambda: next(delayed))
+    assert rep.done and not events and rep.brain_calls == 1
     _, rep, events = trial(background, lambda: True)
     assert rep.done and rep.stop_reason == "already_satisfied" and not events and not rep.brain_calls
 
@@ -602,6 +657,7 @@ def test_revision_noise_and_readback():
 
 def main() -> int:
     tests = [
+        test_engine_live_readback,
         test_scoped_proof,
         test_revision_noise_and_readback,
         test_calibration_symmetry_probe_chunking_and_clamp,

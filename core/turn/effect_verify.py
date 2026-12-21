@@ -29,7 +29,7 @@ class TurnEvidence:
         self._missing_result = ""
 
     def admit(self, name, args):
-        if name != "live_control" or args.get("action") != "run":
+        if name != "live_control" or str(args.get("action")).strip().lower() != "run":
             return True
         with self._lock:
             if self._live_started:
@@ -43,7 +43,7 @@ class TurnEvidence:
         if verified_for(evidence, name):
             self.verified.append(name)
             return
-        live = name == "live_control" and args.get("action") == "run"
+        live = name == "live_control" and str(args.get("action")).strip().lower() == "run"
         guarded = name in ("type_into_ui_element", "click_ui_element", "edit_file",
                            "write_file", "browser_type", "browser_click")
         if live or (guarded and str(result).startswith(("DOĞRULANAMADI", "TARAYICI ZAMAN AŞIMI"))):
@@ -54,6 +54,8 @@ class TurnEvidence:
         if name in ("write_file", "edit_file") and evidence.dispatched:
             if tool_result.classify(str(result or ""), name).status == "ok":
                 self.missing.set()
+                self._missing_result = "Dosyanın son içeriğini"
+                self.uncertain.set()
 
     def uncertainty_message(self):
         return f"{self._missing_result} doğrulayamadım. İşlemi tekrarlamadan durdum."
@@ -63,6 +65,8 @@ class TurnEvidence:
 
         effects = [n for n, args, _ in calls if not _reads(n, args)]
         if not effects or not set(effects) <= {"write_file", "edit_file", "type_into_ui_element"}:
+            return None
+        if self.missing.is_set():
             return None
         if self.uncertain.is_set():
             return False
