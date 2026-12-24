@@ -1,3 +1,9 @@
+## 25 Aralık 2026 · Serbest yazışma ve dosya sonucu
+
+[Normal pencere değerlendirmesi](../reports/lucy_yazili_degerlendirme_20261225.md) · İlk taslağın kaldığı 9 sohbette ortanca görünme 2,759 sn, kaynakla yenilenen 9 sohbette 4,404 sn. Konular ve muhakeme ayarı farklı. 1 QR işi 6,664 sn, doğru dosya ve içerik bağımsız doğrulandı. Lucy’nin aracı dosya yapısını kontrol etti. İçerik çözümünü gözlemci yaptı. Geçici klasör kısıtı Lucy’ye iletilmedi ve dosya masaüstünde kaldı. Gerçek iş sırasında konu değişimi, hedef düzeltme ve durdurma henüz sınanmadı.
+
+**Öneri** Panelde görünen 8 teknik etiketi, avatar davranışını koruyarak metinden ayırmayı ve ara balonların sonraki tura aktarımını denetlemeyi Eray’la değerlendir. Uygulama veya yeni canlı deneme kararı yok.
+
 ## 24 Aralık 2026 · Aynı turda bilgi, konuşma ve iş
 
 **Uygulandı.** Eray'ın yeni talebi uygulamayı açtı. Anlama ile taslak paralel kalıyor. Giriş kanalı başlangıçta sabitleniyor, hazır yorum ve son izlenim ilk isteğe ya da gerekli devam isteğine taşınıyor. Geç kaynak veya farklı çaba, yayımlanmamış cevabı değiştirebilir. Eşdeğer Deploy çabası veya yalnız geç beklenti ek istek açmıyor. İrade, güncel hedef, kontrol kanıtı ve teslim ayrı izleniyor. Kesilmiş sözde süre tahmini, devam bağlamında duyma kanıtı sayılmıyor.

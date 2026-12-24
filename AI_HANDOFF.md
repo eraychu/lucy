@@ -1,3 +1,11 @@
+## 25 Aralık 2026 · Normal yazılı pencere değerlendirildi
+
+[Sonuçlar ve kanıt sınırları](reports/lucy_yazili_degerlendirme_20261225.md) · Eray ile Deploy DeepSeek 1214 üzerinden 19 yazılı tur, 4 ek balon, 1 gerçek dosya işi. İlk açılıştaki sayaç sorunu nedeniyle bir selam ayrı tutuldu. Mikrofon ve seslendirme kapalı. Deneme bitti, pencere kapatıldı. Son günlük kayıt 0,034658 USD, 9 kapalı akışın ayrılan bedeliyle ihtiyatlı toplam 0,07450 USD, sınır 0,10 USD. Yeni ücretli çağrı izni yok.
+
+19 ilk istekte anlama hazır değildi. 9 sohbette kaynakla yenileme, 8 yanıtta panelde görünen teknik etiket var. Eray belirli bir dosya seçimi beklemiyordu. Masaüstüne yazılan QR yerelde çözülerek doğrulandı. Kullanıcıya görünür doğallık puanı ve iş sürerken müdahale kanıtı yok. Kalıcı uygulama değişikliği yapılmadı.
+
+**Sonraki adım** Eray’la görünür metin, avatar komutları ve sonraki konuşma geçmişinin tutarlılığını ele almayı değerlendir. Her yorumu yanıta zorlamak için kanıt yok.
+
 ## 24 Aralık 2026 · Uygulama açıldı, tur bağlamı ve kesinti
 
 Eray bu oturum için önceki araştırma kısıtını kaldırdı. İki yapay yazılı Deploy DeepSeek 1214 deneyi ayrı onaylandı ve tamamlandı. 0,03 USD sınırda 0,005517352 USD, 0,02 USD sınırda 0,009439394 USD harcandı. Yeni ücretli deneyin kapsamı önce Eray'la görüşülecek. Mikrofon açılmadı, ses üretilmedi, normal kullanıcı oturumu ve gerçek masaüstü işi denenmedi. Push yok.
