@@ -80,6 +80,7 @@ def plan_turn(
     wants_job_management: Callable[[str], bool] | None = None,
     anlam_box: dict | None = None,
     anlam_wait: float = 0.0,
+    cancel_event=None,
 ) -> TurnPlan:
     """Turun şeridini ve rotasını çıkar. Yan etkisi yok (durum yazmaz)."""
     t0 = time.monotonic()
@@ -153,7 +154,14 @@ def plan_turn(
             fut_mem = pool.submit(_memory)
             if not ev.is_set() and anlam_wait > 0:
                 _w0 = time.monotonic()
-                ev.wait(anlam_wait)
+                if cancel_event is None:
+                    ev.wait(anlam_wait)
+                else:
+                    while not ev.is_set() and not cancel_event.is_set():
+                        left = anlam_wait - (time.monotonic() - _w0)
+                        if left <= 0:
+                            break
+                        ev.wait(min(left, 0.05))
                 _actual = time.monotonic() - _w0
                 try:
                     from core import latency
@@ -165,7 +173,14 @@ def plan_turn(
                                        timed_out=not ev.is_set())
             _mw0 = time.monotonic()
             try:
-                memory = fut_mem.result(timeout=max(0.0, MEMORY_WAIT_SEC - (time.monotonic() - _m0)))
+                remaining = max(0.0, MEMORY_WAIT_SEC - (time.monotonic() - _m0))
+                if cancel_event is not None:
+                    from concurrent.futures import wait
+
+                    while remaining > 0 and not fut_mem.done() and not cancel_event.is_set():
+                        wait((fut_mem,), timeout=min(remaining, 0.05))
+                        remaining = max(0.0, MEMORY_WAIT_SEC - (time.monotonic() - _m0))
+                memory = "" if cancel_event is not None and cancel_event.is_set() else fut_mem.result(timeout=remaining)
             except FutureTimeout:
                 memory = ""
                 memory_timed_out = True

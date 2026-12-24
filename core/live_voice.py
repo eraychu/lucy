@@ -90,7 +90,7 @@ def _history_part(job_running: bool = False) -> str:
     result ("Nexus'ta bir mod var galiba…"). It is found by the answer the brain marked as composed (`_composed_answer`),
     not by its place in the history: any other assistant row after his message is a line she really SPOKE (the one before
     a `need_hands` escape), and stays."""
-    from core.mind.repeat_guard import strip_tags
+    from core.turn.display import visible
     from memory import database
 
     rows = database.get_history(limit=_GECMIS_ADET + 4)
@@ -109,7 +109,12 @@ def _history_part(job_running: bool = False) -> str:
         user = "Eray"
     lines = []
     for row in rows:
-        text = _short(strip_tags(row.get("content") or ""), _GECMIS_KARAKTER)
+        text = row.get("content") or ""
+        if row.get("role") == "assistant":
+            if text.startswith("[Arka Plan Özeti] "):
+                continue
+            text = visible(text)
+        text = _short(text, _GECMIS_KARAKTER)
         if text:
             lines.append(f"{user if row.get('role') == 'user' else 'Sen'}: {text}")
     if not lines:
@@ -844,7 +849,8 @@ def status_reply(question: str, status: str, commit: bool = True, anlam_box=None
                  "işin bittiğini ya da iptal edildiğini söyleme.")
         if hands:
             block += f"\nİstek: {hands.get('goal', '')}. Son kayıt: {(hands.get('step') or {}).get('note', '')}"
-    extra = "\n".join(p for p in (block, job_q, _interruption_facts(), reading, avoid) if p)
+    update = (anlam_box or {}).get("job_update")
+    extra = "\n".join(p for p in (block, job_q, _interruption_facts(), update, reading, avoid) if p)
     line = _call(q, extra, job_running=True, turns=turns) if q else ""
     if paused:
         from core.mind.claims import claims_action
@@ -899,7 +905,7 @@ def speak_live_event(speaker, event_context: str, fallback: str = "", block: boo
         print(f"Lucy > {line}")
         try:
             import jarvis_bridge
-            jarvis_bridge.send_chat("assistant", line)
+            jarvis_bridge.send_aside(line)
         except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
             _swallowed()
         speaker.speak(line, block=block, interrupt=interrupt, composed_at=t0)

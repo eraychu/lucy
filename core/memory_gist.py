@@ -97,8 +97,8 @@ def append_turn(role: str, text: str, tur: str | None = None) -> None:
     """Sohbet satırını (user/assistant) gist kuyruğuna ekle. `at` (epoch) makes the age readable after a restart;
     Lucy's lines also carry channel/kind (`_speech_meta`). `tur`: the source's own label ("devam", "tekrar",
     "canlı durum", "izleme"); when given it overrides the kind `_speech_meta` derives."""
-    from core.mind.repeat_guard import strip_tags
-    text = strip_tags(text)  # [anim]/[pause] kalıbı özete girip modele örnek olmasın
+    from core.turn.display import visible
+    text = visible(text) if role == "assistant" else str(text or "").strip()
     if not text:
         return
     rec = {"ts": time.strftime("%H:%M:%S"), "at": round(time.time(), 1), "role": str(role), "text": text[:400]}
@@ -271,8 +271,10 @@ def snippet() -> str:
             d = json.loads(raw)
         except Exception:
             continue
-        from core.mind.repeat_guard import strip_tags
-        txt = strip_tags(d.get("text") or "")  # eski (etiketli) kayıtlar için de
+        from core.turn.display import visible
+        txt = d.get("text") or ""
+        if d.get("role") == "assistant":
+            txt = visible(txt)
         if not txt:
             continue
         # 2026-12-08: without an age, lines from three days earlier ("Valorant antrenmanı") read as this conversation.

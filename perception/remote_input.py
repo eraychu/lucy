@@ -61,6 +61,17 @@ def reset_channels_for_tests() -> None:
         _LAST["kanal"], _LAST["at"] = "ses", 0.0
 
 
+class QueuedText:
+    """Level-triggered wake signal. Only pop_remote_command owns queue entries and their channel."""
+
+    @staticmethod
+    def is_set() -> bool:
+        import sys
+
+        queue = getattr(sys.modules.get("server"), "remote_queue", None)
+        return queue is not None and not queue.empty()
+
+
 def pop_remote_command(accept=None):
     """Telefon/web arayüzünden gelen yazılı komutu alır (yoksa None). Claude test mode (`core/claudetest`): the queue
     item's channel flag arms exactly this text (dev switch only); any other popped command disarms it.

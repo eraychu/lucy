@@ -259,6 +259,7 @@ class Anlam:
     yaninda_bitti: bool = False
     surum: int = SCHEMA_VERSION
     ham: dict = field(default_factory=dict, compare=False, repr=False)
+    duzelt_is_id: str = ""   # only an ID in the open jobs shown to this understanding call
 
     def answer(self, soru_id: str) -> BekleyenCevap | None:
         return next((b for b in self.bekleyen_sorular if b.soru_id == soru_id), None)
@@ -417,7 +418,7 @@ def _is_id(tur: str, v, is_ids) -> str | None:
     """v7/v11: iş kimliği (`IS_KIMLIKLI` türleri ve Hedef.sonra_is_id için tur "sonra"). Yalnız kısa bir kimlik dizesi;
     `is_ids` verilmişse (bağlamda listelenen açık işler) yalnız onlardan biri. Geçersiz/bilinmeyen kimlik → None
     (uydurma kimlik bir işi kapatmaz, bekletmez, öne almaz)."""
-    if tur not in (*IS_KIMLIKLI, "sonra") or not isinstance(v, str):
+    if tur not in (*IS_KIMLIKLI, "sonra", "duzelt") or not isinstance(v, str):
         return None
     v = v.strip()
     if not _IS_ID_RE.fullmatch(v) or (is_ids is not None and v not in is_ids):
@@ -560,6 +561,7 @@ def parse(text: str, is_ids=None, rica_ids=None) -> Anlam | None:
                  ciddi=d.get("ciddi") is True,   # v9: yalnız gerçek bool; "true" dizesi, 1, eksik → False
                  derinlik=_derinlik(d.get("derinlik")), duzeltmeler=tuple(duzeltme[:3]),
                  yonlendirme=d.get("yonlendirme") is True,
+                 duzelt_is_id=_is_id("duzelt", d.get("duzelt_is_id"), is_ids or set()) or "",
                  is_sonucu_sorusu=d.get("is_sonucu_sorusu") is True,   # only a real bool; a string / 1 / missing → False
                  yaninda=tuple(yaninda[:3]), yaninda_bitti=d.get("yaninda_bitti") is True,
                  ham=d)

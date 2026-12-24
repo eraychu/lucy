@@ -69,7 +69,7 @@ def _deliver(text: str, speaker, deliver_fn=None) -> bool:
             speaker.speak(text, block=False, interrupt=False)
             try:
                 import jarvis_bridge
-                jarvis_bridge.send_chat("assistant", text)
+                jarvis_bridge.send_aside(text)
             except Exception:
                 _swallowed()
             from core.nervous_system.frontend_bridge import set_chat_hold

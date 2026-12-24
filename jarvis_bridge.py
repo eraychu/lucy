@@ -214,10 +214,26 @@ def send_lucy_event(payload: dict):
     _send({"type": "lucy_event", **payload})
 
 
+def send_aside(text: str):
+    """A separate bubble outside ask(). Only these lines lack a normal conversation row."""
+    from core.turn.display import visible
+
+    words = visible(text)
+    if words:
+        send_chat("assistant", words)
+        try:
+            from memory.database import save_message
+            save_message("assistant", words)
+        except Exception:  # noqa: BLE001 — a history failure cannot undo the bubble
+            _swallowed()
+
+
 def send_chat(role: str, text: str, tur: str | None = None):
     """Telefon/arayüzde sohbet balonu göstermek için ('user' | 'assistant' | 'system'). `tur`: gist kaydındaki tür
     etiketi; verilmezse memory_gist kendi bağlamından türetir (cevap / kendiliğinden)."""
-    text = (text or "").strip()
+    from core.turn.display import visible
+
+    text = visible(text) if role == "assistant" else (text or "").strip()
     if not text:
         return
     entry = None

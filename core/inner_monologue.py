@@ -88,7 +88,7 @@ def _after_spoken(text: str, intent: str, now: float) -> None:
 
     try:
         import jarvis_bridge
-        jarvis_bridge.send_chat("assistant", text)
+        jarvis_bridge.send_aside(text)
     except Exception:
         _swallowed()
     with _lock:

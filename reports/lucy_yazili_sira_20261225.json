@@ -1,0 +1,466 @@
+{
+  "model": "Deploy DeepSeek 1214",
+  "unit": "s",
+  "cost_nano_usd": {
+    "bench": 5919176,
+    "read": 4581282,
+    "order": 4564544,
+    "final": 4055994
+  },
+  "held_nano_usd": 0,
+  "old": {
+    "medians": {
+      "read_s": 1.641,
+      "elapsed_s": 2.734,
+      "chat_s": 2.436,
+      "outside_s": 0
+    },
+    "rows": [
+      {
+        "case": "saka",
+        "read_s": 1.844,
+        "elapsed_s": 1.844,
+        "chat_s": 1.046,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 0.032,
+            "end_s": 1.078,
+            "ready": false,
+            "summary": false,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "sinir",
+        "read_s": 1.563,
+        "elapsed_s": 2.438,
+        "chat_s": 2.062,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 0.016,
+            "end_s": 1.203,
+            "ready": false,
+            "summary": false,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          },
+          {
+            "start_s": 1.563,
+            "end_s": 2.438,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "duygu",
+        "read_s": 2.015,
+        "elapsed_s": 2.015,
+        "chat_s": 1.688,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 0.015,
+            "end_s": 1.703,
+            "ready": false,
+            "summary": false,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "ucret",
+        "read_s": 1.547,
+        "elapsed_s": 5.578,
+        "chat_s": 5.14,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 0.0,
+            "end_s": 1.109,
+            "ready": false,
+            "summary": false,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          },
+          {
+            "start_s": 1.547,
+            "end_s": 5.578,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "sahip",
+        "read_s": 1.719,
+        "elapsed_s": 2.734,
+        "chat_s": 2.436,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 0.016,
+            "end_s": 1.437,
+            "ready": false,
+            "summary": false,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          },
+          {
+            "start_s": 1.719,
+            "end_s": 2.734,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "paylasim",
+        "read_s": 1.61,
+        "elapsed_s": 4.828,
+        "chat_s": 4.124,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 0.016,
+            "end_s": 0.922,
+            "ready": false,
+            "summary": false,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          },
+          {
+            "start_s": 1.61,
+            "end_s": 4.828,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "serbest",
+        "read_s": 1.641,
+        "elapsed_s": 6.469,
+        "chat_s": 5.891,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 0.016,
+            "end_s": 1.079,
+            "ready": false,
+            "summary": false,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          },
+          {
+            "start_s": 1.641,
+            "end_s": 6.469,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      }
+    ]
+  },
+  "intermediate": {
+    "medians": {
+      "read_s": 1.641,
+      "elapsed_s": 2.969,
+      "chat_s": 1.328,
+      "outside_s": 0
+    },
+    "rows": [
+      {
+        "case": "saka",
+        "read_s": 1.5,
+        "elapsed_s": 2.359,
+        "chat_s": 0.843,
+        "outside_s": 0.016,
+        "calls": [
+          {
+            "start_s": 1.516,
+            "end_s": 2.359,
+            "ready": true,
+            "summary": true,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "sinir",
+        "read_s": 1.297,
+        "elapsed_s": 2.266,
+        "chat_s": 0.969,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.297,
+            "end_s": 2.266,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "duygu",
+        "read_s": 1.891,
+        "elapsed_s": 2.813,
+        "chat_s": 0.922,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.891,
+            "end_s": 2.813,
+            "ready": true,
+            "summary": true,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "ucret",
+        "read_s": 1.484,
+        "elapsed_s": 3.484,
+        "chat_s": 2.0,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.484,
+            "end_s": 3.484,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "sahip",
+        "read_s": 1.641,
+        "elapsed_s": 2.969,
+        "chat_s": 1.328,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.641,
+            "end_s": 2.969,
+            "ready": true,
+            "summary": true,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "paylasim",
+        "read_s": 1.766,
+        "elapsed_s": 4.125,
+        "chat_s": 2.359,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.766,
+            "end_s": 4.125,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": [
+              "memory_lookup"
+            ]
+          }
+        ]
+      },
+      {
+        "case": "serbest",
+        "read_s": 1.672,
+        "elapsed_s": 4.25,
+        "chat_s": 2.578,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.672,
+            "end_s": 4.25,
+            "ready": true,
+            "summary": false,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      }
+    ]
+  },
+  "final": {
+    "medians": {
+      "read_s": 1.344,
+      "elapsed_s": 2.266,
+      "chat_s": 0.922,
+      "outside_s": 0
+    },
+    "rows": [
+      {
+        "case": "saka",
+        "read_s": 1.75,
+        "elapsed_s": 2.906,
+        "chat_s": 1.14,
+        "outside_s": 0.016,
+        "calls": [
+          {
+            "start_s": 1.766,
+            "end_s": 2.906,
+            "ready": true,
+            "summary": true,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "sinir",
+        "read_s": 1.344,
+        "elapsed_s": 1.922,
+        "chat_s": 0.578,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.344,
+            "end_s": 1.922,
+            "ready": true,
+            "summary": true,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "duygu",
+        "read_s": 1.313,
+        "elapsed_s": 2.188,
+        "chat_s": 0.875,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.313,
+            "end_s": 2.188,
+            "ready": true,
+            "summary": true,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "ucret",
+        "read_s": 1.375,
+        "elapsed_s": 3.14,
+        "chat_s": 1.765,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.375,
+            "end_s": 3.14,
+            "ready": true,
+            "summary": true,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "sahip",
+        "read_s": 1.25,
+        "elapsed_s": 2.172,
+        "chat_s": 0.922,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.25,
+            "end_s": 2.172,
+            "ready": true,
+            "summary": true,
+            "source": true,
+            "effort": "high",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "paylasim",
+        "read_s": 1.328,
+        "elapsed_s": 2.266,
+        "chat_s": 0.938,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.328,
+            "end_s": 2.266,
+            "ready": true,
+            "summary": true,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      },
+      {
+        "case": "serbest",
+        "read_s": 1.5,
+        "elapsed_s": 2.297,
+        "chat_s": 0.797,
+        "outside_s": 0,
+        "calls": [
+          {
+            "start_s": 1.5,
+            "end_s": 2.297,
+            "ready": true,
+            "summary": true,
+            "source": false,
+            "effort": "low",
+            "tools": []
+          }
+        ]
+      }
+    ]
+  }
+}

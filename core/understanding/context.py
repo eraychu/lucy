@@ -34,8 +34,18 @@ def _recent() -> list[tuple[str, str]]:
 
     j = _JARVIS.get("jarvis")
     min_id = int(getattr(j, "_session_min_id", 0) or 0)
-    return [(str(m.get("role") or ""), str(m.get("content") or "")) for m in get_history(limit=RECENT_TURNS,
-                                                                                          min_id=min_id)]
+    from core.turn.display import visible
+
+    rows = []
+    for item in get_history(limit=RECENT_TURNS, min_id=min_id):
+        role, text = item.get("role"), str(item.get("content") or "")
+        if role == "assistant":
+            if text.startswith("[Arka Plan Özeti] "):
+                continue  # internal worker record, never a quote from the conversation
+            text = visible(text)
+        if text and role in ("user", "assistant"):
+            rows.append((role, text))
+    return rows
 
 
 def _modes() -> dict:
