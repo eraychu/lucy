@@ -1,3 +1,9 @@
+## 24 Aralık 2026 · Cevap istekleri karşılaştırıldı
+
+[İnceleme ve kanıt](reports/lucy_model_girdileri_20261224.md) · 28 çevrimdışı durumda 38 cevap ve ayrı iki anlama gövdesi kontrol edildi. Beklenti değişince gövde aynı kaldı. Kaynak yenilemesi eski duyguyu taşıdı. Uygun mikrofon taslağında low → medium iki sürücü durumunda da aynı gövdeyi üretti. İlk statik sürüm son sistem metnini bile tam tanımlamıyor. Eski 60 izole turdaki 45 ek çağrının 44’ünde kaynak ve çaba değişti, birinde araç sonucu vardı. Canlı sıklık ve eski tam gövdeler bilinmiyor.
+
+Sonraki tek adım Eray’la aynı turdaki istek farkları ve cümle teslimi için ölçüm kapsamını değerlendirmek. Araştırma dışında değişiklik yok. Mikrofon, yeni model deneyi ve uygulama durdurması sürüyor.
+
 ## 24 Aralık 2026 · Bilişsel mimari incelemesi tamamlandı
 
 [Karar raporu](reports/lucy_bilissel_mimari_20261224.md) · Yalnız araştırma. Eray ile değerlendirmeden uygulama, deney, yeniden başlatma veya mikrofon açma yok. Yeni Deploy ve Fish harcaması yok. Normal yazı anlamada yazı, yalın konuşma isteminde ses diye tanımlanabiliyor. Beklenti yanıta açıkça bağlanmıyor. Yalın duygu özeti kullanıcı hâli ve konuşma tonu satırlarını eliyor. Uygun mikrofon taslağında iş bağlamı ve tüm yanıtı bekleme var. Deploy sohbetinde low ve medium aynı none değerinde. Bunlar mekanizma kanıtı, öğüdün veya belirli iki taslağın kesin sebebi bilinmiyor.

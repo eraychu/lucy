@@ -1,3 +1,9 @@
+## 24 Aralık 2026 · İlk ve son istek karşılaştırması
+
+[İstek raporu](../reports/lucy_model_girdileri_20261224.md) · Geç bilgi her bölümde aynı anda görünmüyor. Yalın kaynak yenilemesinde eski duygu kaldı, yazıdan işe geçişte bağlam yeniden kuruldu. Özel mikrofon taslağında low → medium aynı Deploy gövdesini tekrar hazırlayabiliyor. Eski model kayıtlarında kaynaklı high bazen yanlış çıkarım ve yazılmamış kayıt iddiası üretti.
+
+**Öneri, karar bekliyor.** Bir sonraki izinli ölçümde tek tur için son gövdelerin eşitliğini ve değişen alanları, yararlanılabilir bilgi zamanını ve cümle teslimini eşleştir. Kaynak, duyma ve araç sonucu taşıyan tekrarları ayrı tut. Deney veya uygulama başlamadı.
+
 ## 24 Aralık 2026 · Tek Lucy için araştırma sonucu
 
 [Bilişsel mimari ve karar seçenekleri](../reports/lucy_bilissel_mimari_20261224.md) · Normal yazı, yalın sohbet, araçlı mikrofon taslağı ve izole OpenGate aynı istemi kullanmıyor. Eşleşen iki izole grupta düşük/orta çabadan yükseğe geçen 33 ve 16 çiftte ilk cümle farkı +0,694 ve +0,7745 sn. Kaynak biçimi de değişti. Bu sonuç tek başına model etkisi veya canlı ses süresi sayılmaz. Görev motoru Python varsayılanında kapalı, jarvisModel.bat açıyor. Özel süreçte etkin ayarlar ve ses kesiminden sonra duyulan bölüm açık.
