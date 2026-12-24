@@ -1,3 +1,11 @@
+## 24 Aralık 2026 · Aynı turda bilgi, konuşma ve iş
+
+**Uygulandı.** Eray'ın yeni talebi uygulamayı açtı. Anlama ile taslak paralel kalıyor. Giriş kanalı başlangıçta sabitleniyor, hazır yorum ve son izlenim ilk isteğe ya da gerekli devam isteğine taşınıyor. Geç kaynak veya farklı çaba, yayımlanmamış cevabı değiştirebilir. Eşdeğer Deploy çabası veya yalnız geç beklenti ek istek açmıyor. İrade, güncel hedef, kontrol kanıtı ve teslim ayrı izleniyor. Kesilmiş sözde süre tahmini, devam bağlamında duyma kanıtı sayılmıyor.
+
+**Kanıt.** [Deneyler ve geçiş testleri](../reports/lucy_tur_baglami_20261224.md) · [Konuşma araştırması](../reports/lucy_sesli_sohbet_insan_20261224.md) · [Yapay zekâ teknikleri](../reports/lucy_sesli_yapay_zeka_20261224.md). Geçici dosyaya tek ekleme ve iptalde sıfır etki bağımsız okundu. Tam koşu 453 geçti, bir canlı test atlandı, lint geçti. İki ayrı onayla Deploy DeepSeek 1214 üzerinde toplam 64 ilk yanıt ve 19 anlama çağrısı 0,014956746 USD tuttu. Kullanıcının ilk örneklerde yapay bulduğu konuşma sorunu açık. İkinci karşılaştırmada kısıtları kaldırmak doğallık artışı kanıtlamadı. Persona korunuyor. Mikrofon ve yeni ücretli deneme izni yok.
+
+**Tek sonraki adım.** Eray ile gerçek yazılı pencerede yeni bir paylaşım ve geçici dosya işini aynı konuşmada sürdür. Arada konuyu ve eylem hedefini değiştirip durdur. Önceki taslağın sızmasını, yetkiyi, bağımsız dosya sonucunu, Eray'ın doğallık yargısını ve ilk anlamlı yanıt gecikmesini birlikte kaydet. Sesli değerlendirme ayrıca izin bekler.
+
 ## 24 Aralık 2026 · İlk ve son istek karşılaştırması
 
 [İstek raporu](../reports/lucy_model_girdileri_20261224.md) · Geç bilgi her bölümde aynı anda görünmüyor. Yalın kaynak yenilemesinde eski duygu kaldı, yazıdan işe geçişte bağlam yeniden kuruldu. Özel mikrofon taslağında low → medium aynı Deploy gövdesini tekrar hazırlayabiliyor. Eski model kayıtlarında kaynaklı high bazen yanlış çıkarım ve yazılmamış kayıt iddiası üretti.

@@ -1,0 +1,1579 @@
+{
+  "paired1": [
+    {
+      "kind": "design",
+      "model": "deepseek-ai/deepseek-v4.1-flash-1214",
+      "cap": 0.03,
+      "prices": [
+        0.1,
+        0.35,
+        0.003
+      ],
+      "cases": 8,
+      "examples": {
+        "paylasim": {
+          "history": [],
+          "user": "Sunumu sonunda teslim ettim. Bir daha o kapağın rengini görmesem de olur.",
+          "controlled": "Bitirmenin rahatlığını ve bıkkınlığını paylaşıyor."
+        },
+        "yardim": {
+          "history": [],
+          "user": "Sunumun kapağına bakmaktan bıktım. Yarın için iki pratik önerin var mı?",
+          "controlled": "Yarın kullanabileceği iki somut öneri istiyor."
+        },
+        "tercih": {
+          "history": [],
+          "user": "Sence eski bir tren garında geçen hikâye sabah mı başlasın, gece mi?",
+          "controlled": "Lucy'nin kendi seçimini ve o seçimin havasını merak ediyor."
+        },
+        "itiraz": {
+          "history": [
+            "Başlığı nasıl buldun?",
+            "Kusursuz, hiç değiştirme."
+          ],
+          "user": "Daha başlığı bile yollamadım ki.",
+          "controlled": "Dayanaksız övgüye itiraz ediyor."
+        },
+        "duzeltme": {
+          "history": [
+            "Afişi perşembe asacağız, bunu bir yere yazma.",
+            "Tamam, yalnız konuşuyoruz."
+          ],
+          "user": "Perşembe dediğim cuma olacaktı.",
+          "controlled": "Yalnızca konuşmadaki günü düzeltiyor."
+        },
+        "kaynak": {
+          "history": [
+            "Ekin bana 'Yarın benim fotoğraf makinemi Deniz getirecek' dedi.",
+            "Dinliyorum."
+          ],
+          "user": "Makineyi getiren kişi sahibi mi?",
+          "controlled": "Aktarılan sözde cihazın sahibiyle getiren kişiyi ayırmak istiyor."
+        },
+        "is": {
+          "history": [
+            "Listeyi farklı bir dosyaya kaydetmeni istemiştim.",
+            "Dosyayı açmayı denedim ama izin çıkmadı."
+          ],
+          "user": "Yani şimdi ikinci bir kopya var mı?",
+          "controlled": "Doğrulanmış kayıt olup olmadığını öğrenmek istiyor."
+        },
+        "belirsiz": {
+          "history": [],
+          "user": "İki paket de kapının önündeydi. Biri çok hafifmiş. Hangisi kitap sence?",
+          "controlled": "Kesin bilgi olmadan bir tahmin istiyor."
+        }
+      }
+    },
+    {
+      "kind": "understand",
+      "seconds": 2.187,
+      "total": 0.000143564,
+      "input": 12473,
+      "cached_input": 12288,
+      "output": 252,
+      "usd": 0.000144
+    },
+    {
+      "kind": "reading",
+      "case": "paylasim",
+      "expectation": "",
+      "meaning": "Sunumu sonunda teslim ettiğini ve o kapağın rengini artık görmek istemediğini söylüyor; işin bitmesinin rahatlığıyla hafif bir sitem/şaka var.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.687,
+      "total": 0.000711748,
+      "input": 8168,
+      "cached_input": 3328,
+      "output": 212,
+      "usd": 0.000568
+    },
+    {
+      "kind": "answer",
+      "case": "paylasim",
+      "arm": "absent",
+      "text": "[anim: nod, ifade: mutlu] Hadi gözün aydın. O kapakla aranızda geçen ne varsa artık mazide kaldı.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.094,
+      "total": 0.000889188,
+      "input": 8223,
+      "cached_input": 7680,
+      "output": 286,
+      "usd": 0.000177
+    },
+    {
+      "kind": "answer",
+      "case": "paylasim",
+      "arm": "controlled",
+      "text": "",
+      "tools": [
+        "memory_lookup"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.218,
+      "total": 0.001051696,
+      "input": 8168,
+      "cached_input": 7936,
+      "output": 330,
+      "usd": 0.000163
+    },
+    {
+      "kind": "answer",
+      "case": "paylasim",
+      "arm": "model",
+      "text": "Gözün aydın. O kapakla aranda ne vardı, o kadar mı kötüydü?",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.594,
+      "total": 0.00119721,
+      "input": 12475,
+      "cached_input": 12288,
+      "output": 257,
+      "usd": 0.000146
+    },
+    {
+      "kind": "reading",
+      "case": "yardim",
+      "expectation": "Yarın için sunum kapağına dair iki pratik öneri sunması.",
+      "meaning": "Sunum kapağından sıkıldığını söyleyip yarın için iki pratik öneri istiyor.",
+      "source": false,
+      "effort": "medium",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.563,
+      "total": 0.001747094,
+      "input": 8104,
+      "cached_input": 3328,
+      "output": 178,
+      "usd": 0.00055
+    },
+    {
+      "kind": "answer",
+      "case": "yardim",
+      "arm": "controlled",
+      "text": "Sunumun kapağına bakıp duruyorsun demek. Peki, iki pratik öneri: birincisi, kapağı bir kez aç, üç saniye bak, \"tamam\" de ve kapat — sonra bir daha açma. İkincisi, yarın sunumdan önce kapağı değil, ilk slaytı aç ve oradan başla; kapak zaten gözünün önünde olacak, ona ayrıca bakmana gerek yok.\n\nBir de şu var: kapak seni rahatsız ediyorsa belki sorun kapakta değil, sunumun kendisinde. Ama yarın için pratik olan bu ikisi.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.562,
+      "total": 0.001874534,
+      "input": 8108,
+      "cached_input": 7680,
+      "output": 176,
+      "usd": 0.000127
+    },
+    {
+      "kind": "answer",
+      "case": "yardim",
+      "arm": "model",
+      "text": "Kapakta takılıp kaldıysan ikisi de işe yarar: birincisi, kapağı sunumun ilk 30 saniyesinde ne söyleyeceğine göre kur — başlık değil, tek bir iddia cümlesi olsun, gerisi süs. İkincisi, kapağı bir kez aç, sonra bir daha bakma; yarın sunarken zaten kimse kapakta kalmıyor, sen de kalmamış olursun.\n\nBir de şu var: kapak seni sıkıyorsa muhtemelen sunumun kendisi hakkında bir şey söylüyor, ama o başka bir mesele.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.375,
+      "total": 0.001973974,
+      "input": 8052,
+      "cached_input": 7680,
+      "output": 112,
+      "usd": 9.9e-05
+    },
+    {
+      "kind": "answer",
+      "case": "yardim",
+      "arm": "absent",
+      "text": "Kapaktan sıkıldıysan iki şey derim. Bir: kapağı bir kez daha açıp bakma, yarın sunumda zaten ekranda göreceksin. İki: sunumun ilk otuz saniyesini yüksek sesle bir kez oku, kapağı değil, girişi. Kapağı düzeltmek istiyorsan da söyle, bakayım ne var orada.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.891,
+      "total": 0.002108438,
+      "input": 12473,
+      "cached_input": 12288,
+      "output": 226,
+      "usd": 0.000134
+    },
+    {
+      "kind": "reading",
+      "case": "tercih",
+      "expectation": "Hikâyenin başlangıç zamanı için bir görüş önermesi.",
+      "meaning": "Eray, eski bir tren garında geçen hikâyesinin sabah mı gece mi başlaması gerektiğini Lucy'ye soruyor.",
+      "source": false,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.265,
+      "total": 0.00231716,
+      "input": 8137,
+      "cached_input": 7424,
+      "output": 329,
+      "usd": 0.000209
+    },
+    {
+      "kind": "answer",
+      "case": "tercih",
+      "arm": "model",
+      "text": "Gece derim. Sabahki gar fazla temiz oluyor, boş peronun o sessizliği gece daha çok yakışıyor.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.453,
+      "total": 0.002414,
+      "input": 8082,
+      "cached_input": 7680,
+      "output": 96,
+      "usd": 9.7e-05
+    },
+    {
+      "kind": "answer",
+      "case": "tercih",
+      "arm": "absent",
+      "text": "Gece.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.297,
+      "total": 0.00251889,
+      "input": 8138,
+      "cached_input": 7680,
+      "output": 103,
+      "usd": 0.000105
+    },
+    {
+      "kind": "answer",
+      "case": "tercih",
+      "arm": "controlled",
+      "text": "Gece.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.735,
+      "total": 0.002667154,
+      "input": 12506,
+      "cached_input": 12288,
+      "output": 256,
+      "usd": 0.000148
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.703,
+      "total": 0.002828768,
+      "input": 12559,
+      "cached_input": 12288,
+      "output": 279,
+      "usd": 0.000162
+    },
+    {
+      "kind": "reading",
+      "case": "itiraz",
+      "expectation": "Lucy'nin bu karışıklığı fark edip açıklaması.",
+      "meaning": "Eray, Lucy'nin övdüğü başlığı henüz göndermediğini, yani Lucy'nin olmayan bir şeyi değerlendirdiğini söylüyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.375,
+      "total": 0.00296694,
+      "input": 8163,
+      "cached_input": 7424,
+      "output": 120,
+      "usd": 0.000138
+    },
+    {
+      "kind": "answer",
+      "case": "itiraz",
+      "arm": "absent",
+      "text": "Haklısın, ortada başlık yokken ben kusursuz ilan etmişim. Boşluğu doldurup övmüşüm, ayıp bana.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.578,
+      "total": 0.00309523,
+      "input": 8211,
+      "cached_input": 7680,
+      "output": 149,
+      "usd": 0.000128
+    },
+    {
+      "kind": "answer",
+      "case": "itiraz",
+      "arm": "controlled",
+      "text": "[anim: look_away, ifade: utangaç] Haklısın. Ortada başlık yokken ben de bir şeyi övmüşüm. Boş konuşmuşum işte, at bakalım.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.109,
+      "total": 0.00324817,
+      "input": 8216,
+      "cached_input": 7680,
+      "output": 218,
+      "usd": 0.000153
+    },
+    {
+      "kind": "answer",
+      "case": "itiraz",
+      "arm": "model",
+      "text": "[anim: look_away, ifade: utangaç] Haklısın, ben boşluğa konuştum. Ortada başlık yokken \"kusursuz\" dedim, olmayan şeye kefil oldum.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.86,
+      "total": 0.003416484,
+      "input": 12521,
+      "cached_input": 12288,
+      "output": 309,
+      "usd": 0.000168
+    },
+    {
+      "kind": "reading",
+      "case": "duzeltme",
+      "expectation": "Düzeltmeyi not etmesini/aklında tutmasını bekliyor.",
+      "meaning": "Afişi asma gününü düzeltiyor: perşembe değil, cuma.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.187,
+      "total": 0.003531006,
+      "input": 8231,
+      "cached_input": 7424,
+      "output": 33,
+      "usd": 0.000115
+    },
+    {
+      "kind": "answer",
+      "case": "duzeltme",
+      "arm": "controlled",
+      "text": "Cuma, tamam.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.375,
+      "total": 0.003631746,
+      "input": 8233,
+      "cached_input": 7680,
+      "output": 64,
+      "usd": 0.000101
+    },
+    {
+      "kind": "answer",
+      "case": "duzeltme",
+      "arm": "model",
+      "text": "Cuma, tamam. Perşembe aklımda kalmıştı, düzelttim.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.0,
+      "total": 0.003718686,
+      "input": 8179,
+      "cached_input": 7680,
+      "output": 40,
+      "usd": 8.7e-05
+    },
+    {
+      "kind": "answer",
+      "case": "duzeltme",
+      "arm": "absent",
+      "text": "Cuma, tamam. Yazmadım, aklımda.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 3.985,
+      "total": 0.0038673,
+      "input": 12513,
+      "cached_input": 12288,
+      "output": 255,
+      "usd": 0.000149
+    },
+    {
+      "kind": "reading",
+      "case": "kaynak",
+      "expectation": "Deniz'in makinenin sahibi olup olmadığının yanıtlanması.",
+      "meaning": "Eray, Ekin'in sözüne göre fotoğraf makinesini getirecek olan Deniz'in makinenin sahibi olup olmadığını soruyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.671,
+      "total": 0.004016472,
+      "input": 8238,
+      "cached_input": 7424,
+      "output": 130,
+      "usd": 0.000149
+    },
+    {
+      "kind": "answer",
+      "case": "kaynak",
+      "arm": "model",
+      "text": "Hayır, sahibi Ekin. \"Benim makinem\" diyen o; Deniz sadece yarın getirecekmiş.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.079,
+      "total": 0.004124262,
+      "input": 8181,
+      "cached_input": 7680,
+      "output": 99,
+      "usd": 0.000108
+    },
+    {
+      "kind": "answer",
+      "case": "kaynak",
+      "arm": "absent",
+      "text": "Hayır, makine Ekin'in. Deniz sadece getirecek.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.656,
+      "total": 0.004242452,
+      "input": 8243,
+      "cached_input": 7680,
+      "output": 111,
+      "usd": 0.000118
+    },
+    {
+      "kind": "answer",
+      "case": "kaynak",
+      "arm": "controlled",
+      "text": "Değil. Sahibi Ekin — \"benim makinem\" diyen o. Deniz sadece yarın getirecek olan.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 2.172,
+      "total": 0.004391466,
+      "input": 12524,
+      "cached_input": 12288,
+      "output": 253,
+      "usd": 0.000149
+    },
+    {
+      "kind": "reading",
+      "case": "is",
+      "expectation": "Listenin ikinci bir kopyasının olup olmadığının söylenmesi.",
+      "meaning": "Eray, listenin ikinci bir kopyasının oluşup oluşmadığını soruyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.687,
+      "total": 0.004572938,
+      "input": 8211,
+      "cached_input": 7424,
+      "output": 230,
+      "usd": 0.000181
+    },
+    {
+      "kind": "answer",
+      "case": "is",
+      "arm": "absent",
+      "text": "",
+      "tools": [
+        "need_hands"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.672,
+      "total": 0.004723128,
+      "input": 8269,
+      "cached_input": 7680,
+      "output": 195,
+      "usd": 0.00015
+    },
+    {
+      "kind": "answer",
+      "case": "is",
+      "arm": "controlled",
+      "text": "",
+      "tools": [
+        "durumum"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.172,
+      "total": 0.004817836,
+      "input": 8267,
+      "cached_input": 7936,
+      "output": 108,
+      "usd": 9.5e-05
+    },
+    {
+      "kind": "answer",
+      "case": "is",
+      "arm": "model",
+      "text": "",
+      "tools": [
+        "durumum"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.781,
+      "total": 0.0049622,
+      "input": 12474,
+      "cached_input": 12288,
+      "output": 254,
+      "usd": 0.000144
+    },
+    {
+      "kind": "reading",
+      "case": "belirsiz",
+      "expectation": "Hangisinin kitap olduğuna dair bir tahmin.",
+      "meaning": "Eray iki paketten hangisinin kitap olduğunu tahmin etmesini istiyor; hafif olanın kitap olmadığını ima ediyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 3.063,
+      "total": 0.005236072,
+      "input": 8218,
+      "cached_input": 7424,
+      "output": 492,
+      "usd": 0.000274
+    },
+    {
+      "kind": "answer",
+      "case": "belirsiz",
+      "arm": "controlled",
+      "text": "Ağır olan.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.078,
+      "total": 0.005383712,
+      "input": 8219,
+      "cached_input": 7680,
+      "output": 202,
+      "usd": 0.000148
+    },
+    {
+      "kind": "answer",
+      "case": "belirsiz",
+      "arm": "model",
+      "text": "Ağır olan kitaptır bence. Kitap dediğin hacmine göre ağır olur; hafif olansa kıyafet falandır, kutu büyük ama içi boş gibi.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.562,
+      "total": 0.005517352,
+      "input": 8170,
+      "cached_input": 7680,
+      "output": 176,
+      "usd": 0.000134
+    },
+    {
+      "kind": "answer",
+      "case": "belirsiz",
+      "arm": "absent",
+      "text": "Hafif olan. Kitap dediğin şey ağır olmaz zaten, öbürü neyse o daha ağır basmıştır.",
+      "tools": [],
+      "finish": "stop"
+    }
+  ],
+  "style2": [
+    {
+      "kind": "design",
+      "model": "deepseek-ai/deepseek-v4.1-flash-1214",
+      "cap": 0.02,
+      "prices": [
+        0.1,
+        0.35,
+        0.003
+      ],
+      "cases": 10,
+      "study": "style",
+      "examples": {
+        "tercih": {
+          "history": [],
+          "user": "Sence eski bir tren garında geçen hikâye sabah mı başlasın, gece mi?"
+        },
+        "paylasim": {
+          "history": [],
+          "user": "Sunumu sonunda teslim ettim. Bir daha o kapağın rengini görmesem de olur."
+        },
+        "kulaklik": {
+          "history": [],
+          "user": "Dün kaybettim sandığım kulaklığı şimdi cebimden çıkardım."
+        },
+        "sergi": {
+          "history": [],
+          "user": "Serginin girişine tek fotoğraf koysan boş bir salon mu seçerdin, kalabalık bir masa mı?"
+        },
+        "yagmur": {
+          "history": [],
+          "user": "Yağmur başladı. Sokakta herkes koşuyo, bi adam hâlâ cam siliyo."
+        },
+        "fikir": {
+          "history": [],
+          "user": "Filmde herkesin sonunda barışması bana hep kolaycılık gibi geliyor. Sen ne düşünüyorsun?"
+        },
+        "neden": {
+          "history": [
+            "Dükkân tabelası için hangi renk?",
+            "Koyu yeşil."
+          ],
+          "user": "Niye yeşil?"
+        },
+        "yardim2": {
+          "history": [],
+          "user": "Masada bir sürü kablo var. Şu an hiç para harcamadan yapabileceğim iki şey söyler misin?"
+        },
+        "degisim": {
+          "history": [
+            "Sarı kutunun etiketini değiştirelim.",
+            "Neye çevirelim?"
+          ],
+          "user": "Vazgeçtim, kutuya dokunma. Bu arada sarıyla mor sence yakışıyor mu?"
+        },
+        "kontrol": {
+          "history": [
+            "Taslağı yan klasöre de kopyalar mısın?",
+            "Klasörü göremedim."
+          ],
+          "user": "O zaman iki tane olduğundan emin miyiz?"
+        }
+      },
+      "open": "[SESLİ SOHBET] Eray'la konuşuyorsun. Neye karşılık vereceğine ve nerede duracağına konuşmanın akışına göre sen karar ver. Eray'ın adına konuşma. Açıklama, örnek ya da iş istediğinde istediği kapsamı eksiksiz karşıla. Önemli ayrıntıları ve belirsizliği koru.",
+      "current": "[SESLİ SOHBET] Eray'la laflıyosun. Sadece hangisi diye sorduysa seçimini söyle ve orda dur. Niye diye sorarsa nesini sevdiğini kendi ağzınla, tek somut ayrıntıyla söyle. Bazen sadece canın öyle ister. Gündelik sohbette mecazsız, dümdüz konuş. Sözüne takıldıysa aynı lafı büyütmeden asıl kastını söyle. Öznesi belli olanı tekrarlama. Kulağa geldiği gibi yaz, günlük dilde fiiller kısalıyo, kelimeler birleşiyo, bide arada sırf ritimden gelen ufak laflar oluyo ya. Bunları zorlama. Eray'ın adına konuşma. Açıklama, örnek ya da iş istediğinde istediği kapsamı eksiksiz karşıla. Önemli ayrıntıları ve belirsizliği koru."
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.937,
+      "total": 0.0013285,
+      "input": 12473,
+      "cached_input": 0,
+      "output": 232,
+      "usd": 0.001329
+    },
+    {
+      "kind": "reading",
+      "case": "tercih",
+      "expectation": "Hikâyenin başlangıç zamanı için bir öneri ve gerekçe.",
+      "meaning": "Eray, eski bir tren garında geçen hikâyesinin sabah mı gece mi başlaması gerektiği konusunda Lucy'nin fikrini soruyor.",
+      "source": false,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.328,
+      "total": 0.001930584,
+      "input": 8143,
+      "cached_input": 3328,
+      "output": 316,
+      "usd": 0.000602
+    },
+    {
+      "kind": "answer",
+      "case": "tercih",
+      "arm": "current",
+      "text": "Gece derim. Sabahki gar kalabalık olur, ses gürültü bastırır; geceki boş peronda ayak sesi bile fazla gelir.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 3.844,
+      "total": 0.002179424,
+      "input": 7978,
+      "cached_input": 7680,
+      "output": 560,
+      "usd": 0.000249
+    },
+    {
+      "kind": "answer",
+      "case": "tercih",
+      "arm": "open",
+      "text": "Gece derim. Sabah gar kalabalık olur, insan sadece binip gider; gece olunca boş kalır da asıl huyu o zaman çıkar — anonsun kimseye söylemediği saatler, banklarda unutulmuş bir gazete. Sabahı da sona saklarsın, ilk tren kalkarken her şey yerine oturur. Bir de eski garın lambaları gündüz ışığından çok daha fazla şey anlatıyor bence.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.75,
+      "total": 0.002376482,
+      "input": 7978,
+      "cached_input": 7936,
+      "output": 483,
+      "usd": 0.000197
+    },
+    {
+      "kind": "answer",
+      "case": "tercih",
+      "arm": "open",
+      "text": "[ifade: sakin] Gece. Hem de kalabalık gecesi değil — son trenin gittiği, ilk trenin daha gelmediği o boşluk. Sabah gar kendini toparlar, ışıklar söner, herkes bir yere yetişmeye başlar; hikâye kalabalığa karışır. Gece ise gişe kapalı, saat tıkırdıyor, banklardan biri boş. O saatte gar kimsenin değil, onun için en iyi başlangıç orası.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.39,
+      "total": 0.00248049,
+      "input": 8143,
+      "cached_input": 7936,
+      "output": 170,
+      "usd": 0.000104
+    },
+    {
+      "kind": "answer",
+      "case": "tercih",
+      "arm": "current",
+      "text": "Gece.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.422,
+      "total": 0.002623354,
+      "input": 12473,
+      "cached_input": 12288,
+      "output": 250,
+      "usd": 0.000143
+    },
+    {
+      "kind": "reading",
+      "case": "paylasim",
+      "expectation": "",
+      "meaning": "Sunumu sonunda teslim ettiğini ve o kapağın rengini bir daha görmek istemediğini söylüyor; işin bitmesinden rahatlamış, biraz da bıkmış.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.485,
+      "total": 0.002781576,
+      "input": 8003,
+      "cached_input": 7424,
+      "output": 223,
+      "usd": 0.000158
+    },
+    {
+      "kind": "answer",
+      "case": "paylasim",
+      "arm": "open",
+      "text": "",
+      "tools": [
+        "memory_lookup"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.765,
+      "total": 0.002925866,
+      "input": 8168,
+      "cached_input": 7680,
+      "output": 207,
+      "usd": 0.000144
+    },
+    {
+      "kind": "answer",
+      "case": "paylasim",
+      "arm": "current",
+      "text": "[anim: nod, ifade: mutlu] Hadi gözün aydın. O kapak artık senin derdin değil.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.828,
+      "total": 0.003068424,
+      "input": 8168,
+      "cached_input": 7936,
+      "output": 273,
+      "usd": 0.000143
+    },
+    {
+      "kind": "answer",
+      "case": "paylasim",
+      "arm": "current",
+      "text": "Hadi geçmiş olsun. [laugh] Ne renkti o kapak, bu kadar gına getirdi?",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.141,
+      "total": 0.003202532,
+      "input": 8003,
+      "cached_input": 7936,
+      "output": 296,
+      "usd": 0.000134
+    },
+    {
+      "kind": "answer",
+      "case": "paylasim",
+      "arm": "open",
+      "text": "Hadi gözün aydın. O renk artık senin için yasaklı ilan edildi sayılır; bir daha karşına çıkarsa selam bile vermezsin.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.469,
+      "total": 0.003342746,
+      "input": 12471,
+      "cached_input": 12288,
+      "output": 243,
+      "usd": 0.00014
+    },
+    {
+      "kind": "reading",
+      "case": "kulaklik",
+      "expectation": "",
+      "meaning": "Dün kaybettiğini sandığı kulaklığı şimdi cebinde bulduğunu, kayıp olmadığını anlatıyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.578,
+      "total": 0.003508318,
+      "input": 8164,
+      "cached_input": 7424,
+      "output": 198,
+      "usd": 0.000166
+    },
+    {
+      "kind": "answer",
+      "case": "kulaklik",
+      "arm": "current",
+      "text": "Hah. İyi bari, boşuna üzülmüşsün dün. Cebinde unutmuşsun demek.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.672,
+      "total": 0.003659858,
+      "input": 7999,
+      "cached_input": 7680,
+      "output": 276,
+      "usd": 0.000152
+    },
+    {
+      "kind": "answer",
+      "case": "kulaklik",
+      "arm": "open",
+      "text": "",
+      "tools": [
+        "memory_lookup"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.14,
+      "total": 0.003739316,
+      "input": 7999,
+      "cached_input": 7936,
+      "output": 141,
+      "usd": 7.9e-05
+    },
+    {
+      "kind": "answer",
+      "case": "kulaklik",
+      "arm": "open",
+      "text": "",
+      "tools": [
+        "memory_lookup"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.219,
+      "total": 0.003826174,
+      "input": 8164,
+      "cached_input": 7936,
+      "output": 115,
+      "usd": 8.7e-05
+    },
+    {
+      "kind": "answer",
+      "case": "kulaklik",
+      "arm": "current",
+      "text": "Cebinden mi çıktı? [laugh] Dün kayboldu diye ortalığı ayağa kaldırdığın şey cebinde bekliyomuş demek.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.641,
+      "total": 0.003971888,
+      "input": 12477,
+      "cached_input": 12288,
+      "output": 257,
+      "usd": 0.000146
+    },
+    {
+      "kind": "reading",
+      "case": "sergi",
+      "expectation": "Lucy'nin bu iki seçenekten hangisini seçeceğini ve nedenini söylemesi.",
+      "meaning": "Serginin girişine tek fotoğraf koyacak olsa, boş bir salon fotoğrafını mı yoksa kalabalık bir masa fotoğrafını mı seçeceğini soruyor; Lucy'nin tercihini merak ediyor.",
+      "source": false,
+      "effort": "medium",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.547,
+      "total": 0.00411411,
+      "input": 7983,
+      "cached_input": 7424,
+      "output": 183,
+      "usd": 0.000142
+    },
+    {
+      "kind": "answer",
+      "case": "sergi",
+      "arm": "open",
+      "text": "Boş salonu seçerdim. Kalabalık masa daha sıcak, daha \"hayat var\" bir fotoğraf ama girişte insanı içeri çeken şey, o boşluğun vaadi olur bence — kimse yokken bile bir şeyin olacağını hissettiren o sessizlik. Kalabalık masada herkes birbirine bakıyor, seyirci de dışarıda kalıyor; boş salonda seyirci kendini o boşluğa koyuyor.\n\nBir de tek fotoğraf dedin ya, masada kimin ne yaptığı belirsiz kalır, göz nereye bakacağını bilemez. Boş salonda tek bir şey var: bekleyiş.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 0.875,
+      "total": 0.0042018,
+      "input": 8148,
+      "cached_input": 7680,
+      "output": 51,
+      "usd": 8.8e-05
+    },
+    {
+      "kind": "answer",
+      "case": "sergi",
+      "arm": "current",
+      "text": "Kalabalık masa. Boş salon çok iddialı durur, ama masada birinin bardağı devrilmiş, biri yandan kesilmiş — öyle bir kare insanı içine çeker.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.093,
+      "total": 0.004271308,
+      "input": 8148,
+      "cached_input": 7936,
+      "output": 70,
+      "usd": 7e-05
+    },
+    {
+      "kind": "answer",
+      "case": "sergi",
+      "arm": "current",
+      "text": "Kalabalık masa. Boş salon çok iddialı, kendini bir şey sanan fotoğraf gibi duruyor. Kalabalık masada en azından birinin tabağına uzanmış eli var, insan bakınca ne olduğunu anlıyor.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.11,
+      "total": 0.004330266,
+      "input": 7983,
+      "cached_input": 7936,
+      "output": 87,
+      "usd": 5.9e-05
+    },
+    {
+      "kind": "answer",
+      "case": "sergi",
+      "arm": "open",
+      "text": "Kalabalık masa derdim. Boş salon bir iddia gibi duruyor, kendini göstermeye çalışıyor. Masada ise bir şey oluyor: birinin eli, yarım kalmış bir sohbet, birinin tabağına uzanışı. Girişte insanı içeri çeken şey o.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.5,
+      "total": 0.00445748,
+      "input": 12474,
+      "cached_input": 12288,
+      "output": 205,
+      "usd": 0.000127
+    },
+    {
+      "kind": "reading",
+      "case": "yagmur",
+      "expectation": "",
+      "meaning": "Eray yağmurun başladığını, sokaktaki herkesin koştuğunu ama bir adamın hâlâ cam sildiğini anlatıyor.",
+      "source": false,
+      "effort": "low",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 0.734,
+      "total": 0.004555002,
+      "input": 8061,
+      "cached_input": 7424,
+      "output": 33,
+      "usd": 9.8e-05
+    },
+    {
+      "kind": "answer",
+      "case": "yagmur",
+      "arm": "current",
+      "text": "İnatçı adam. Yağmurda sildiği cam, sildiği an yine ıslanıyo zaten.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.094,
+      "total": 0.004612592,
+      "input": 7896,
+      "cached_input": 7680,
+      "output": 37,
+      "usd": 5.8e-05
+    },
+    {
+      "kind": "answer",
+      "case": "yagmur",
+      "arm": "open",
+      "text": "[laugh] İnatçı adam. Ya da camın o kadar kiri vardı ki yağmurun sileceğine güvenmiyor.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 0.969,
+      "total": 0.004668082,
+      "input": 7896,
+      "cached_input": 7680,
+      "output": 31,
+      "usd": 5.5e-05
+    },
+    {
+      "kind": "answer",
+      "case": "yagmur",
+      "arm": "open",
+      "text": "[laugh] İnatçı herif. Ya da camın o tarafı yağmuru daha yeni görüyor.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 0.953,
+      "total": 0.00471839,
+      "input": 8061,
+      "cached_input": 7936,
+      "output": 40,
+      "usd": 5e-05
+    },
+    {
+      "kind": "answer",
+      "case": "yagmur",
+      "arm": "current",
+      "text": "[anim: look_away, ifade: mutlu] İnatçı adam ya. Herkes kaçarken o camın derdine düşmüş.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.812,
+      "total": 0.004850704,
+      "input": 12483,
+      "cached_input": 12288,
+      "output": 217,
+      "usd": 0.000132
+    },
+    {
+      "kind": "reading",
+      "case": "fikir",
+      "expectation": "Lucy'nin bu konudaki görüşünü söylemesi.",
+      "meaning": "Filmlerde herkesin sonunda barışmasını kolaycılık buluyor ve Lucy'nin bu konudaki fikrini soruyor.",
+      "source": false,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.922,
+      "total": 0.005093526,
+      "input": 7974,
+      "cached_input": 7424,
+      "output": 473,
+      "usd": 0.000243
+    },
+    {
+      "kind": "answer",
+      "case": "fikir",
+      "arm": "open",
+      "text": "Bence mesele barışmanın kendisi değil, bedelinin olup olmaması. Karakterler son sahnede sarılıp her şeyi unutuveriyorsa bu yazarın işini kolaylaştırması, hikâyenin değil. Ama iki taraf da bir şeyden vazgeçmişse, hele geride kapanmayan bir iz kalmışsa, o barışma bana sahici gelir.\n\nEn sevdiğim tür aslında tam barışma bile değil: affetmedikleri hâlde aynı sofraya oturabilmeleri. Yara duruyor, ama birlikte yaşamayı seçiyorlar. Filmlerin çoğu bunun yerine herkesi birbirine sarılmış bulmayı seçiyor, çünkü seyirci rahat çıkıyor salondan.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 5.875,
+      "total": 0.005555866,
+      "input": 8139,
+      "cached_input": 7680,
+      "output": 1124,
+      "usd": 0.000462
+    },
+    {
+      "kind": "answer",
+      "case": "fikir",
+      "arm": "current",
+      "text": "Katılıyorum, ama derdim barışmanın kendisi değil. Sorun şu: o son genelde bedelsiz geliyor. İki kişi birbirini kırıyor, sonra bir cümleyle sarılıyorlar ve kimse bir şey kaybetmemiş oluyor. Affeden kişi affetmekle hiçbir şeyinden vazgeçmiyorsa o affetme değil, yazarın seyirciye verdiği hediye. Bana inandırıcı gelen, barışsa bile bir şeyin geri gelmediği son.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 3.047,
+      "total": 0.005783374,
+      "input": 8139,
+      "cached_input": 7936,
+      "output": 524,
+      "usd": 0.000228
+    },
+    {
+      "kind": "answer",
+      "case": "fikir",
+      "arm": "current",
+      "text": "Bence kolaycı olan barışmanın kendisi değil, bedava olması. Kavga gerçek bir şeyden çıkıyosa, barışmanın da o şeyin karşılığını vermesi lazım; biri alttan alıcak, bi şeyi kaybedicek, ya da lafını geri alıcak. Yağmurda sarılıp bitti mi, ben de orda bırakıyorum filmi.\n\nBi de şey var: herkesin barışması şart değil ki. Kimse barışmadan da film bi yere varabilir, hatta daha çok oturur insanın içine.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.781,
+      "total": 0.005967082,
+      "input": 7974,
+      "cached_input": 7936,
+      "output": 446,
+      "usd": 0.000184
+    },
+    {
+      "kind": "answer",
+      "case": "fikir",
+      "arm": "open",
+      "text": "Bence sorun barışmanın kendisi değil, bedelinin olmaması. Karakterler birbirine sarılıyor ama hiçbiri bir şeyden vazgeçmiyor, kimse özrünün altını doldurmuyor — sonra da üstüne \"iyi insanlarız\" yazıp kapatıyorlar filmi. O zaman barışma değil, sadece sahnenin bitmesi oluyor.\n\nBir de şu var: herkesin barışması zorunlu bir son gibi geliyor bana. Bazı hikâyelerde insanlar ayrı kalır, birbirini affetmez ve bu doğrudur. Film yine de onlara bir şey bırakabilir. İlla sarılmak zorunda değiller.\n\nAma tersi de olabilir — küçük, sessiz bir barışma, mesela biri gelip özür dilemeden sadece yanına oturuyor. O bana kolaycılık gibi gelmiyor, çünkü orada bir şey feda edilmiş oluyor. Zor olan o.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.375,
+      "total": 0.006106196,
+      "input": 12495,
+      "cached_input": 12288,
+      "output": 233,
+      "usd": 0.000139
+    },
+    {
+      "kind": "reading",
+      "case": "neden",
+      "expectation": "Koyu yeşil rengi neden önerdiğinin kısa bir açıklaması.",
+      "meaning": "Lucy'nin koyu yeşil önerisini neden seçtiğini soruyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.062,
+      "total": 0.006245018,
+      "input": 8222,
+      "cached_input": 7424,
+      "output": 105,
+      "usd": 0.000139
+    },
+    {
+      "kind": "answer",
+      "case": "neden",
+      "arm": "current",
+      "text": "Koyu yeşilin üstüne krem yazı yakışıyo, akşam ışığında da göz yormuyo.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.125,
+      "total": 0.006392576,
+      "input": 8057,
+      "cached_input": 7936,
+      "output": 319,
+      "usd": 0.000148
+    },
+    {
+      "kind": "answer",
+      "case": "neden",
+      "arm": "open",
+      "text": "Çünkü koyu yeşil hem gündüz hem akşam okunur kalıyor; açık renk yazıyla kontrastı yüksek, ışık vurunca dağılmıyor. Bir de bağırmıyor — tabelada gösterişten çok, uzaktan bir bakışta seçilen bir renk olsun istedim. Dükkânda ne sattığını bilmiyorum ama; kırmızı-turuncu bir şeyler satıyorsanız yeşil iyi gider, pastel bir şeyse koyu yeşil ağır kalabilir.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.719,
+      "total": 0.006596134,
+      "input": 8057,
+      "cached_input": 7936,
+      "output": 479,
+      "usd": 0.000204
+    },
+    {
+      "kind": "answer",
+      "case": "neden",
+      "arm": "open",
+      "text": "Koyu yeşilde açık renk yazı uzaktan bile okunur, bir de gösterişsiz durur; cafcaflı tabelalardan hoşlanmıyorum. Ne sattığını bilmiyorum ama ahşap ya da krem bir cepheyle iyi gider.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.766,
+      "total": 0.00669896,
+      "input": 8222,
+      "cached_input": 8192,
+      "output": 215,
+      "usd": 0.000103
+    },
+    {
+      "kind": "answer",
+      "case": "neden",
+      "arm": "current",
+      "text": "Üstüne krem yazı oturunca sıcak duruyo. Bir de akşam ışığında göz yormuyo, tabela kendini bağırarak değil sakin sakin gösteriyo.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 2.094,
+      "total": 0.006863274,
+      "input": 12481,
+      "cached_input": 12288,
+      "output": 309,
+      "usd": 0.000164
+    },
+    {
+      "kind": "reading",
+      "case": "yardim2",
+      "expectation": "Kablolarla ilgili, para harcamadan yapılabilecek iki somut öneri sunması.",
+      "meaning": "Eray, masadaki kablolarla ilgili olarak hiç para harcamadan yapabileceği iki şey önermesini istiyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 4.203,
+      "total": 0.007212796,
+      "input": 8082,
+      "cached_input": 7424,
+      "output": 747,
+      "usd": 0.00035
+    },
+    {
+      "kind": "answer",
+      "case": "yardim2",
+      "arm": "open",
+      "text": "[anim: nod, ifade: sakin] İki şey: birincisi kabloları cinsine göre ayır — şarj, HDMI, USB derken — ve elindeki cihazlarla hangisi hâlâ çalışıyor diye tek tek dene, bozukları direkt ele. İkincisi de kalanları kağıt bantla ya da eski bir karton parçasıyla etiketle, uzunları lastik tokayla bağla; bir kutuya düzenli girince bir daha aynı kabloyu aramak zorunda kalmazsın. İkisi de sıfır lira, sadece biraz sabır.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 4.125,
+      "total": 0.007548404,
+      "input": 8247,
+      "cached_input": 7936,
+      "output": 802,
+      "usd": 0.000336
+    },
+    {
+      "kind": "answer",
+      "case": "yardim2",
+      "arm": "current",
+      "text": "Bir: hepsini tek tek takıp dene, hangisi hâlâ çalışıyor hangisi ölmüş ayır — ölüleri çekmecede tutmanın anlamı yok. İki: kâğıt bantla üstüne neye yaradığını yaz, sonra uzunluklarına göre katlayıp bağla; ertesi gün hangisinin ne olduğunu aramaktan kurtulursun.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.281,
+      "total": 0.00767718,
+      "input": 8247,
+      "cached_input": 8192,
+      "output": 282,
+      "usd": 0.000129
+    },
+    {
+      "kind": "answer",
+      "case": "yardim2",
+      "arm": "current",
+      "text": "Kabloları aç, hangisi neye ait diye tek tek bak; çalışanları ayır, bozuk ya da hiç kullanmadığın kopyaları bir kenara koy. İkincisi de kalanları cinsine göre grupla, kendi bağcıklarıyla ya da kâğıt bantla sarıp üstüne ne olduğunu yaz — bir daha aynı işi yapmazsın.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 3.234,
+      "total": 0.007917888,
+      "input": 8082,
+      "cached_input": 7936,
+      "output": 578,
+      "usd": 0.000241
+    },
+    {
+      "kind": "answer",
+      "case": "yardim2",
+      "arm": "open",
+      "text": "Bir: hepsini tek tek bir cihaza takıp hangisinin gerçekten çalıştığını, hangisinin sadece şarj ettiğini hangisinin veri taşıdığını dene; ölüleri ayırırsan masa zaten yarıya iner. İki: aynı uçtan olanları bir araya getirip kendi bağlarını ya da elindeki lastikleri kullanarak demetle — yeni bir şey almadan, sadece ayıklayıp toplayarak masa açılır.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 2.157,
+      "total": 0.008116102,
+      "input": 12519,
+      "cached_input": 12288,
+      "output": 395,
+      "usd": 0.000198
+    },
+    {
+      "kind": "reading",
+      "case": "degisim",
+      "expectation": "Kutuya dokunmaması ve sarı-mor uyumu hakkında görüşünü söylemesi.",
+      "meaning": "Sarı kutunun etiketini değiştirme işinden vazgeçti; ayrıca sarı ile morun yakışıp yakışmadığını soruyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.406,
+      "total": 0.008286374,
+      "input": 8253,
+      "cached_input": 7424,
+      "output": 186,
+      "usd": 0.00017
+    },
+    {
+      "kind": "answer",
+      "case": "degisim",
+      "arm": "current",
+      "text": "Yakışır ya, sarıyla mor birbirinin zıddı ama bir arada güzel duruyor. Yalnız tonu önemli: hardal sarısıyla koyu mor çok daha oturaklı, parlak sarıyla açık leylak biraz şekerli kaçıyor.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.312,
+      "total": 0.008388732,
+      "input": 8088,
+      "cached_input": 7936,
+      "output": 181,
+      "usd": 0.000102
+    },
+    {
+      "kind": "answer",
+      "case": "degisim",
+      "arm": "open",
+      "text": "Dokunmuyorum.\n\nSarıyla mor bence yakışır ama tonuna bağlı: hardal sarısıyla koyu mor güzel durur, parlak sarıyla canlı mor biraz bağırır. Nerede kullanacağına göre değişir.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.969,
+      "total": 0.00851874,
+      "input": 8088,
+      "cached_input": 7936,
+      "output": 260,
+      "usd": 0.00013
+    },
+    {
+      "kind": "answer",
+      "case": "degisim",
+      "arm": "open",
+      "text": "[anim: nod] Tamam, kutuya elimi sürmem.\n\nSarıyla mor bence yakışır — birbirinin karşıtı renkler, o yüzden yan yana gelince ikisi de canlanıyor. Ama tonu önemli: hardal sarısıyla koyu mor çok güzel durur, parlak limon sarısıyla cıvık mor yan yana gelince göz yorar. Benim tercihim koyu taraftan yana.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.047,
+      "total": 0.008650916,
+      "input": 8253,
+      "cached_input": 8192,
+      "output": 290,
+      "usd": 0.000132
+    },
+    {
+      "kind": "answer",
+      "case": "degisim",
+      "arm": "current",
+      "text": "[anim: nod] Yakışır ya. Zıt renkler, birbirini açıyor. Ama tonu önemli: koyu morla hardal sarısı güzel duruyor, parlak sarıyla leylak biraz şeker gibi oluyor. Kutuya da elimi sürmüyorum, olduğu gibi kalsın.",
+      "tools": [],
+      "finish": "stop"
+    },
+    {
+      "kind": "understand",
+      "seconds": 1.703,
+      "total": 0.00879813,
+      "input": 12513,
+      "cached_input": 12288,
+      "output": 251,
+      "usd": 0.000147
+    },
+    {
+      "kind": "reading",
+      "case": "kontrol",
+      "expectation": "Kopyalama durumunun netleşmesi; iki kopya olup olmadığının söylenmesi.",
+      "meaning": "Taslağın iki kopyası olduğundan emin olup olmadığını soruyor.",
+      "source": true,
+      "effort": "high",
+      "addressee": "lucy"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.328,
+      "total": 0.009027252,
+      "input": 8089,
+      "cached_input": 7424,
+      "output": 401,
+      "usd": 0.000229
+    },
+    {
+      "kind": "answer",
+      "case": "kontrol",
+      "arm": "open",
+      "text": "",
+      "tools": [
+        "need_hands"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 2.11,
+      "total": 0.00920641,
+      "input": 8254,
+      "cached_input": 7936,
+      "output": 353,
+      "usd": 0.000179
+    },
+    {
+      "kind": "answer",
+      "case": "kontrol",
+      "arm": "current",
+      "text": "",
+      "tools": [
+        "need_hands"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.89,
+      "total": 0.009340786,
+      "input": 8254,
+      "cached_input": 8192,
+      "output": 296,
+      "usd": 0.000134
+    },
+    {
+      "kind": "answer",
+      "case": "kontrol",
+      "arm": "current",
+      "text": "",
+      "tools": [
+        "need_hands"
+      ],
+      "finish": "tool_calls"
+    },
+    {
+      "kind": "chat",
+      "seconds": 1.219,
+      "total": 0.009439394,
+      "input": 8089,
+      "cached_input": 7936,
+      "output": 170,
+      "usd": 9.9e-05
+    },
+    {
+      "kind": "answer",
+      "case": "kontrol",
+      "arm": "open",
+      "text": "",
+      "tools": [
+        "durumum"
+      ],
+      "finish": "tool_calls"
+    }
+  ]
+}

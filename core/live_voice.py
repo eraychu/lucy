@@ -525,10 +525,25 @@ def cut_facts(cut: dict | None, tail=(), heard=(), now_mono: float | None = None
     parts = ["Eray'a sesli bir cevap veriyordun; o araya girince sesin kesildi"
              + (f" ({_ago(now_wall - float(cut['at']))})" if cut.get("at") else "")
              + (f": cevabın {total} cümlesinin {said_n + 1}. cümlesindeydin." if total else ".")]
-    if last_heard:
-        parts.append(f"Kesildiğin yerde ağzından çıkan son parça: «{last_heard}».")
-    if unsaid:
-        parts.append(f"Söylenmeden kalan kısım (kendi taslağın): «{unsaid}».")
+    boundary = str(cut.get("cut_word") or "").strip()
+    if boundary:
+        # The speaker estimates this word by elapsed time. It includes the
+        # boundary in both fields for replay, without a word-level receipt.
+        prefix = str(cut.get("spoken_part") or "").split()
+        if prefix and prefix[-1] == boundary and unsaid.split()[:1] == [boundary]:
+            prefix.pop()
+        if cut.get("last_said"):
+            parts.append(f"Oynatıcıda biten son parça «{cut['last_said']}».")
+        if prefix:
+            parts.append(f"Kesintiden önceki tahmini bölüm «{' '.join(prefix)}».")
+        parts.append("Kesilme yeri süreden tahmin edildi. Eray'ın nereye kadar duyduğu bilinmiyor.")
+        if unsaid:
+            parts.append(f"Tahmini kesilme yerinden itibaren taslağın «{unsaid}».")
+    else:
+        if last_heard:
+            parts.append(f"Kesinti öncesi son parça «{last_heard}».")
+        if unsaid:
+            parts.append(f"Kalan taslağın «{unsaid}».")
     said = []
     for h in heard or ():
         line = f"«{str(h.get('text') or '').strip()}» ({_ago(now_mono - float(h.get('at') or now_mono))}"

@@ -171,6 +171,18 @@ def facts_are_facts():
     check("okunmaz, dinlenir" in f and "[SESSIZ]" in f, f"spoken-medium fact + the silent form: {f}")
     low = f.lower()
     check(not any(w in low for w in ("en fazla", "kelime", "kısa tut", "özetle", "devam et,")), f"no cap/menu: {f}")
+    cut = dict(cut_word="kırmızı", spoken_part="Önce kırmızı", remaining="kırmızı olanı al.",
+               last_said="Buldum.", said_n=1)
+    estimated = cut_facts(cut, ["Sonra maviye bak."])
+    check(estimated.count("kırmızı") == 1 and "«Önce»" in estimated and "«Buldum.»" in estimated,
+          "the cut word does not appear in both the heard and remaining sections")
+    check("nereye kadar duyduğu bilinmiyor" in estimated and "«kırmızı olanı al. Sonra maviye bak.»" in estimated,
+          "the estimate is labelled and keeps the whole tail")
+    first = cut_facts(dict(cut_word="Ada", spoken_part="Ada", remaining="Ada geldi."))
+    check(first.count("Ada") == 1 and "önceki tahmini bölüm" not in first,
+          "cut during first word gives no claim about an earlier prefix")
+    repeated = cut_facts(dict(cut_word="çok", spoken_part="çok çok", remaining="çok yavaş."))
+    check(repeated.count("çok") == 2, "real repetition survives the shared boundary")
 
 
 def split_is_per_sentence():

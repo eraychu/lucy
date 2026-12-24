@@ -1,3 +1,15 @@
+## 24 Aralık 2026 · Uygulama açıldı, tur bağlamı ve kesinti
+
+Eray bu oturum için önceki araştırma kısıtını kaldırdı. İki yapay yazılı Deploy DeepSeek 1214 deneyi ayrı onaylandı ve tamamlandı. 0,03 USD sınırda 0,005517352 USD, 0,02 USD sınırda 0,009439394 USD harcandı. Yeni ücretli deneyin kapsamı önce Eray'la görüşülecek. Mikrofon açılmadı, ses üretilmedi, normal kullanıcı oturumu ve gerçek masaüstü işi denenmedi. Push yok.
+
+[Uygulama ve kanıt](reports/lucy_tur_baglami_20261224.md) · [Deney verisi](reports/lucy_tur_deneyleri_20261224.json) · [İnsan konuşması](reports/lucy_sesli_sohbet_insan_20261224.md) · [Sesli yapay zekâ](reports/lucy_sesli_yapay_zeka_20261224.md). Yazı ve seslendirme ayrıldı. Hazır yorum ve his, kaynak yenilemesinde ve okuma devamında güncel. Deploy eşdeğer çabasında gereksiz tekrar önlendi. Öneri, cümle kabulü ve ses başlatma ayrı izleniyor. Kesilen kelime devam bağlamında tahmin olarak tek kez yer alıyor. 17 bütünleşme örneğinde gerçek SDK ve sentetik sağlayıcı kullanıldı. Geçici dosyada ekleme ve iptalin etkisi geri okundu. Tam koşu 453 geçti, bir canlı test atlandı. Lint geçti.
+
+Eray gar için iki yanıtı da yapay buldu. Sunumda “Hadi” ile başlayan biraz daha iyi, o da yapay. Sade üslup daha uzun açıklamalar ve ek hafıza istekleri getirebildi. Persona değiştirilmedi. Beklenti yanlış olabiliyor. Tek başına izin veya yeniden üretim gerekçesi değil. Sesin duyulan sınırı, doğal sohbet ve bağımsız iş başarısı açık.
+
+**Çalışma ağacı.** Başlangıçtaki kaydedilmemiş geliştirmeler ve hazırlanmış dosyalar korundu. İstek akışı önceden izlenmeyen `core/turn/request_context.py` dâhil güncel yerel kodu kullanıyor. Ana kod değişiklikleri çalışma ağacında. Sadece bu oturumdaki iç içe değişikliklerin yerel kopyası `scratch/lucy_tur_baglami_20261224.patch`. Zaten uygulanmış durumda. Önceki yerel tabana göre üretildi, temiz HEAD'e doğrudan uygulanamaz.
+
+**Sonraki tek adım.** Eray ile normal yazılı oturumda sohbet sürerken geçici bir dosya işine geçiş, konu değişimi, düzeltme ve durmayı sınamak. Kendi deneyimini, müdahalelerini ve bağımsız geri okumayı aynı tur kimliğiyle ayır.
+
 ## 24 Aralık 2026 · Cevap istekleri karşılaştırıldı
 
 [İnceleme ve kanıt](reports/lucy_model_girdileri_20261224.md) · 28 çevrimdışı durumda 38 cevap ve ayrı iki anlama gövdesi kontrol edildi. Beklenti değişince gövde aynı kaldı. Kaynak yenilemesi eski duyguyu taşıdı. Uygun mikrofon taslağında low → medium iki sürücü durumunda da aynı gövdeyi üretti. İlk statik sürüm son sistem metnini bile tam tanımlamıyor. Eski 60 izole turdaki 45 ek çağrının 44’ünde kaynak ve çaba değişti, birinde araç sonucu vardı. Canlı sıklık ve eski tam gövdeler bilinmiyor.
