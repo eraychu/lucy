@@ -1,3 +1,9 @@
+## 24 Aralık 2026 · Bilişsel mimari incelemesi tamamlandı
+
+[Karar raporu](reports/lucy_bilissel_mimari_20261224.md) · Yalnız araştırma. Eray ile değerlendirmeden uygulama, deney, yeniden başlatma veya mikrofon açma yok. Yeni Deploy ve Fish harcaması yok. Normal yazı anlamada yazı, yalın konuşma isteminde ses diye tanımlanabiliyor. Beklenti yanıta açıkça bağlanmıyor. Yalın duygu özeti kullanıcı hâli ve konuşma tonu satırlarını eliyor. Uygun mikrofon taslağında iş bağlamı ve tüm yanıtı bekleme var. Deploy sohbetinde low ve medium aynı none değerinde. Bunlar mekanizma kanıtı, öğüdün veya belirli iki taslağın kesin sebebi bilinmiyor.
+
+Sonraki tek adım Eray’la raporun 12. bölümündeki ilk ölçüm kapsamını değerlendirmek. İlk öneriden duyulan veya görülen cevaba hangi bilginin ulaştığını aynı turda ayırma önerisi henüz onaylanmadı.
+
 ## 22 Aralık 2026 · Oturum 1 · 85916f0
 
 - Gerçek Qt pencereleri ve yalıtılmış Jarvis.ask, Deploy DeepSeek 1214. Önce seçimden sonra durdu (0/1). Sonra B'de Akşam ve Kaydet birer kez, doğru rastgele kod, A değişmedi (1/1). Yardım yok. 6,62 sn yarım iş → 30,90 sn tamamlanmış iş. Hız kazancı ölçülmedi.

@@ -1,3 +1,9 @@
+## 24 Aralık 2026 · Tek Lucy için araştırma sonucu
+
+[Bilişsel mimari ve karar seçenekleri](../reports/lucy_bilissel_mimari_20261224.md) · Normal yazı, yalın sohbet, araçlı mikrofon taslağı ve izole OpenGate aynı istemi kullanmıyor. Eşleşen iki izole grupta düşük/orta çabadan yükseğe geçen 33 ve 16 çiftte ilk cümle farkı +0,694 ve +0,7745 sn. Kaynak biçimi de değişti. Bu sonuç tek başına model etkisi veya canlı ses süresi sayılmaz. Görev motoru Python varsayılanında kapalı, jarvisModel.bat açıyor. Özel süreçte etkin ayarlar ve ses kesiminden sonra duyulan bölüm açık.
+
+**Karar bekleyen öneri** mevcut anlama ve yetki kapılarını koruyarak girdi kanalı, son düzeltme, erişilen kanıt, fiili muhakeme ayarı ve teslimi tur bazında eşleştirmek. İlk adım Eray ile ölçüm kapsamını değerlendirmek. Uygulama, canlı deneme ve mikrofon için durdurma geçerli.
+
 ## 22 Aralık 2026 · Oturum 1 bulguları ve oturum 2 önceliği · 85916f0
 
 **İlk kopuş.** 21 Aralık yerel incelemesinde açık sekme yerine yeni tarayıcı, bekleme dahil 435 sn, sonuçsuz tekrarlar ve iki uzunluk kesintisi var. Aynı olayı yeniden üretmedik. 256994c tabanında “Lale Panel B'de akşam vardiyasını seç, kaydet ve ekrandaki kodu bana söyle.” Doğru UIA Invoke sonrası etiket değişti. Düğme ve pencere kümesi aynı kaldı. inspect_ui_tree statik metni listelemiyor. TurnEvidence.uncertain, Jarvis.ask içinde sonraki karardan önce turu bitirdi. Daha fazla model bütçesi bu kesintiyi çözemezdi.
