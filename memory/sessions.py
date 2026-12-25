@@ -149,7 +149,9 @@ def summarize_pending(client, model, up_to_id, complete=None, heard_before=None)
         heard = database.heard_rows(hi=cutoff, limit=HEARD_MAX, db=db)
     rows = list(reversed(rows))
     # Claude test turns (`core/claudetest`, history tag) are not a relationship event: kept out of session summaries.
-    rows = [r for r in rows if not str(r["content"] or "").startswith("[claudetest]")]
+    from memory.dialogue import spoken_content
+
+    rows = [dict(r, content=text) for r in rows if (text := spoken_content(r["role"], r["content"]))]
     if len(rows) + len(heard) < MIN_MESSAGES:
         return None
 

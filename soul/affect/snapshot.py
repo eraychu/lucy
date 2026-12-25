@@ -20,9 +20,9 @@ MAX_CAUSES = 4
 
 _AXIS_TR = {"anger": "öfke", "hurt": "kırgınlık", "flustered": "utanma", "playful": "oyunbazlık"}
 # The rule closing her feelings block; the lean prompt says it once in its static part (`core/turn/lean_context`).
-FEELINGS_RULE = ("- KURAL: Hislerinin nedeni yalnız burada ve bilinç bloğunda yazanlardır. Burada olmayan bir "
-                 "sebep (yanağın yanıyor, sallanıyorsun, biri dürttü…) UYDURMA. Duygunu etiketleme; "
-                 "tonunla ve kelime seçiminle belli et.")
+FEELINGS_RULE = ("- KURAL: Hislerinin nedeni yalnız burada belirtilenlerle sınırlı. Belirtilmeyen bir neden UYDURMA. "
+                 "Yüz ifaden veya birinin seni nasıl gördüğü tek başına ne hissettiğini göstermez. "
+                 "Hissin doğrudan sorulursa şimdiki hâline göre açıkça yanıtla. Diğer zamanlarda tonuna yansısın.")
 
 # C3 §5 — tavır → (Fish TTS etiketi, kazanç, avatar duygusu). Mühendislik (arayüz eşlemesi; kişilik değil): etiketler
 # voice/speaker `_FISH_TAGS_KEEP` içinden, avatar duyguları avatar sözlüğünden.

@@ -1387,7 +1387,7 @@ def _b_az_once(an: An) -> str:
               "el": "elini kullanmak", "oyun_notu": "oyun notuna yazmak"}.get(str(r.get("tur")), str(r.get("tur")))
         yas = _sure_tr(max(0.0, an.t - float(r.get("t") or an.t)))
         durum = str(r.get("durum") or "")
-        sonuc = "oldu" if durum in ("yapildi", "basladi") else "olmadı"
+        sonuc = {"yapildi": "oldu", "basladi": "başladı, sonuç henüz bilinmiyor"}.get(durum, "olmadı")
         neden = str(r.get("neden") or "")
         satir = (f"{yas} önce{', önceki açılışta,' if r.get('onceki') else ''} {ne} istedin "
                  f"({str(r.get('ozet') or '')[:80]}): {sonuc}" + (f" — {neden[:280]}" if neden else "") + ".")
@@ -2261,16 +2261,21 @@ _SATIR_TAZE_SN = 600.0   # engineering: "a moment ago" for the conversation brai
 
 
 def prompt_line(now: float | None = None) -> str:
-    """For the conversation brain: what she did on her own a moment ago (done acts only, no numbers)."""
+    """Recent independent action. A handoff to another system is not confirmation of its effect."""
     t = time.time() if now is None else float(now)
     with _LOCK:
         son = [r for r in _S["sonuclar"] if r.get("durum") in ("yapildi", "basladi")
-               and t - float(r.get("t") or 0.0) <= _SATIR_TAZE_SN and r.get("tur") != "soyle"]
+               and 0 <= t - float(r.get("t") or 0.0) <= _SATIR_TAZE_SN and r.get("tur") != "soyle"]
     if not son:
         return ""
     ne = {"jest": "bir hareket yaptın", "git": "yürüdün", "izle": "Eray'la birlikte izlemeye başladın",
           "is": "kendi işinle ilgili bir şey yaptın", "not": "defterine yazdın", "giy": "kıyafetini değiştirdin"}
     r = son[-1]
+    if r["durum"] == "basladi":
+        ne = {"git": "yürümeye", "izle": "Eray'la birlikte izlemeye", "is": "kendi işine",
+              "giy": "kıyafet değiştirmeye"}
+        return (f"Az önce kendiliğinden {ne.get(str(r.get('tur')), 'bir işe')} başladın "
+                f"({str(r.get('ozet') or '')[:80]}). Bu kayıtta sonucu yok.")
     return f"Az önce kendiliğinden {ne.get(str(r.get('tur')), 'bir şey yaptın')} ({str(r.get('ozet') or '')[:80]})."
 
 

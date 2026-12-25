@@ -6,6 +6,20 @@ from core.jarvis_log import swallowed
 from memory import database
 
 
+def spoken_content(role: str, content: str) -> str:
+    """Only dialogue can be a quotation. Clean before ranking, cropping or pairing adjacent rows."""
+    text = str(content or "")
+    if text.startswith("[claudetest]") or role not in ("assistant", "user"):
+        return ""
+    if role == "user":
+        return text
+    if text.startswith("[Arka Plan Özeti] "):
+        return ""
+    from core.turn.display import visible
+
+    return visible(text) if "[" in text else text
+
+
 def excerpt(text: str, cap: int) -> str:
     """Preserve both the premise and the final revision under the same budget."""
     if len(text) <= cap:
@@ -25,6 +39,7 @@ def select(rows, terms):
     """Rank anchors, keep the exchange around each, including an unlabelled follow-up."""
     from core.understanding.overheard import split_unsure_row
 
+    rows = [(role, text) for role, raw in rows if (text := spoken_content(role, raw))]
     prefixes = {t[:5] for t in terms}
     matches = [terms & _terms(content, prefixes) if role in ("user", "assistant")
                and not split_unsure_row(content)[0] else set() for role, content in rows]
@@ -48,7 +63,7 @@ def select(rows, terms):
         role, content = rows[i]
         if role == "user" and split_unsure_row(content)[0]:
             continue
-        if role in ("user", "assistant"):
+        if content and role in ("user", "assistant"):
             result.append({"role": role, "content": excerpt(content, 180)})
     return result
 

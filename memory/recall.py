@@ -168,10 +168,13 @@ def _read_konusma(lo: float, hi: float, tokens, cov: _Cov) -> list[_Item]:
         if "no such table" in str(exc):
             return []
         raise
+    from memory.dialogue import spoken_content
+
     seq: list[tuple[float, str, str]] = []
     for _rid, role, content, ts in rows:
         t = _from_utc(ts)
-        if t is None or str(content or "").startswith("[claudetest]"):
+        content = spoken_content(role, content)
+        if t is None or not content:
             continue   # test turns are not a relationship event (same rule as the session summaries)
         seq.append((t, role, str(content or "")))
     by_day: dict[dt.date, list] = {}
@@ -324,6 +327,20 @@ def _journal_paths(paths: Paths) -> list[Path]:
     return [base.with_name(base.name + ".1"), base]
 
 
+def _read_wishes(lo: float, hi: float, tokens, cov: _Cov) -> list[_Item]:
+    from core.mind import will
+    from tools import memory_hands as mh
+
+    out = []
+    for t, label, text in will.wish_events():
+        if lo <= t < hi:
+            day = _local_day(t)
+            cov.add(day, "istek")
+            out.append(_Item("kendi_hayati", t, day, f"{label} {_dhm(t)}", _clip(text, LINE_CHARS),
+                             mh._score(tokens, text) if tokens else 0))
+    return out
+
+
 def _read_hayat(lo: float, hi: float, tokens, cov: _Cov, paths: Paths) -> list[_Item]:
     from tools import memory_hands as mh
 
@@ -412,6 +429,8 @@ def _coverage_text(c: dict[str, int], topic_hits: int | None) -> str:
         bits.append(f"{c['hayat']} hayat kaydı")
     elif c.get("bakis"):
         bits.append(f"{c['bakis']} bakış, hiçbiri eyleme dönmedi")
+    if c.get("istek"):
+        bits.append(f"{c['istek']} istek kaydı")
     if c.get("hedef"):
         bits.append(f"{c['hedef']} kendi hedefi")
     if c.get("is"):
@@ -427,6 +446,7 @@ def recall_period(baslangic: str, bitis: str = "", konu: str = "", turler=None, 
     from core import secret_filter
     from tools import memory_hands as mh
 
+    live_stores = paths is None
     paths = paths or Paths()
     t_now = time.time() if now is None else float(now)
     today = dt.date.fromtimestamp(t_now)
@@ -466,6 +486,8 @@ def recall_period(baslangic: str, bitis: str = "", konu: str = "", turler=None, 
     if "ozet" in want:
         read("özetler", lambda: _read_ozet(lo, hi, tokens, cov))
     if "kendi_hayati" in want:
+        if live_stores:
+            read("saklanan tarihli istekler", lambda: _read_wishes(lo, hi, tokens, cov))
         read("günlük", lambda: _read_diary(days, tokens, cov, paths))
         read("hayat günlüğü", lambda: _read_hayat(lo, hi, tokens, cov, paths))
     if want & {"kendi_hayati", "isler"}:

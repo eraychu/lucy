@@ -15,7 +15,7 @@ from __future__ import annotations
 
 NAME = "need_hands"
 
-DEFINITION = {
+DEFINITION: dict = {
     "type": "function",
     "function": {
         "name": NAME,
@@ -35,7 +35,14 @@ def request_kwargs(lean: bool = False, closed: bool = False) -> dict:
         return {"tools": [DEFINITION], "tool_choice": "auto"}   # off path: byte for byte what it always was
     from core.turn import pull
 
-    return {"tools": [DEFINITION, *pull.definitions()], "tool_choice": "none" if closed else "auto"}
+    # The full chat prompt offers just the escape. The lean one also lists inline reads.
+    escape = {**DEFINITION, "function": {
+        **DEFINITION["function"],
+        "description": ("Bu listede bulunan okuma araçlarını doğrudan kullanabilirsin. Ekrana bakmak, dosya "
+                        "açmak, yazmak veya burada olmayan başka bir araç gerekiyorsa bu çağrı aynı turu "
+                        "tüm araçlarınla sürdürür."),
+    }}
+    return {"tools": [escape, *pull.definitions()], "tool_choice": "none" if closed else "auto"}
 
 
 def chat_lane_only(tools) -> bool:

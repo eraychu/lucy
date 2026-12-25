@@ -34,16 +34,13 @@ def _recent() -> list[tuple[str, str]]:
 
     j = _JARVIS.get("jarvis")
     min_id = int(getattr(j, "_session_min_id", 0) or 0)
-    from core.turn.display import visible
+    from memory.dialogue import spoken_content
 
     rows = []
     for item in get_history(limit=RECENT_TURNS, min_id=min_id):
         role, text = item.get("role"), str(item.get("content") or "")
-        if role == "assistant":
-            if text.startswith("[Arka Plan Özeti] "):
-                continue  # internal worker record, never a quote from the conversation
-            text = visible(text)
-        if text and role in ("user", "assistant"):
+        text = spoken_content(role, text)
+        if text:
             rows.append((role, text))
     return rows
 

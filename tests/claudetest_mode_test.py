@@ -245,9 +245,17 @@ def test_summary_skips_test_turns() -> None:
     from memory import sessions
     rows = [{"id": 1, "role": "user", "content": "[claudetest] dene"},
             {"id": 2, "role": "assistant", "content": "[claudetest] tamam"}]
-    got = [r for r in rows if not str(r["content"] or "").startswith("[claudetest]")]
-    src = Path(sessions.__file__).read_text(encoding="utf-8")
-    check("session summaries drop [claudetest] rows", not got and 'startswith("[claudetest]")' in src)
+    rows.insert(0, {"id": 3, "role": "user", "content": "Merhaba", "created_at": None})
+    db = MagicMock()
+    db.execute.return_value.fetchall.return_value = rows
+    complete = MagicMock(return_value="")
+    with (patch.object(sessions, "initialize_sessions"), patch.object(sessions, "_last_covered_id", return_value=0),
+          patch.object(sessions, "connect") as conn, patch("memory.database.heard_rows", return_value=[]),
+          patch.object(sessions, "_away_blocked", return_value=False), patch.object(sessions, "MIN_MESSAGES", 1)):
+        conn.return_value.__enter__.return_value = db
+        sessions.summarize_pending(None, None, 3, complete=complete)
+    check("session summaries drop [claudetest] rows",
+          complete.call_count == 1 and complete.call_args.args[1] == "ERAY: Merhaba")
 
 
 def main() -> int:

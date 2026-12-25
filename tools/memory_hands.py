@@ -108,7 +108,7 @@ def _dialogue_context(hits):
     """Include nearby replies and corrections even when they never repeat the search term."""
     from core.understanding.overheard import split_unsure_row
     from memory import database
-    from memory.dialogue import excerpt
+    from memory.dialogue import excerpt, spoken_content
     from memory.recall import SESSION_GAP_S
 
     labels = {int(label.split("#")[1].split(",")[0]): label for _, _, label, _ in hits
@@ -125,8 +125,8 @@ def _dialogue_context(hits):
                 "AND abs(strftime('%s', m.created_at) - strftime('%s', a.created_at)) <= ? ORDER BY m.id",
                 (mid, SESSION_GAP_S)).fetchall()
             for rid, role, content in rows:
-                if (rid in seen or role not in ("user", "assistant") or split_unsure_row(content)[0]
-                        or content.startswith("[claudetest]")):
+                content = spoken_content(role, content)
+                if rid in seen or not content or split_unsure_row(content)[0]:
                     continue
                 seen.add(rid)
                 who = "Eray" if role == "user" else "Lucy"
@@ -147,10 +147,11 @@ def _konusmalar(tokens, query=""):
     from core.understanding.overheard import split_unsure_row
 
     from memory import local_dialogue
+    from memory.dialogue import spoken_content
 
     kim = {"user": "Eray", "assistant": "Lucy"}
-    eligible = [(rid, role, content, ts) for rid, role, content, ts in rows
-                if role in kim and not split_unsure_row(content)[0] and not content.startswith("[claudetest]")]
+    eligible = [(rid, role, content, ts) for rid, role, raw, ts in rows
+                if (content := spoken_content(role, raw)) and not split_unsure_row(content)[0]]
     nearby = local_dialogue.nearest(query, [(rid, text) for rid, _, text, _ in eligible]) if query else {}
     for rid, role, content, ts in eligible:
         score = _score(tokens, content)
@@ -283,7 +284,8 @@ def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
     hits = hits[:MAX_SONUC]
     tail = f" Not: {'; '.join(errors)}." if errors else ""
     if not hits:
-        return f"SONUÇ YOK: kayıtlarda «{q}» ile ilgili bir şey bulunamadı ({k}).{tail}"
+        return (f"SONUÇ YOK: «{q}» için taranan kısımda eşleşme bulunamadı ({k}). "
+                f"Bu arama tüm geçmişi kapsamaz.{tail}")
     lines = [f"[BELLEK ARAMASI] «{q}» — {len(hits)} kayıt ({k}):"]
     try:
         nearby = _dialogue_context(hits)
@@ -297,7 +299,8 @@ def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
         else:
             lines.append(line)
     if nearby:
-        lines.append("Konuşma alıntıları eskiden yeniye. Komşu söz başka bir konuya geçebilir. "
+        lines.append("Konuşma alıntıları eskiden yeniye. Lucy'nin kendi cümlesi söylendiğine kanıt, "
+                     "anlatılanın yaşanıp yaşanmadığına değil. Komşu söz başka bir konuya geçebilir. "
                      "Düzeltme veya erteleme yalnız ilgili seçime ait.")
         last = None
         for rid, line in sorted(nearby.items()):

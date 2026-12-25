@@ -119,6 +119,7 @@ class Istek:
     tur: str = "istek"
     ilgili: list = field(default_factory=list)
     ilerleme: list = field(default_factory=list)
+    ilk_kayit: float = 0.0          # kayıt oluşturulduğu an; eski kayıtlarda bilinmiyor, at ile doldurulmaz
 
 
 _S: dict = {"istekler": [], "loaded": False, "readonly": False, "unread": False}
@@ -373,7 +374,7 @@ def desire(metin: str, siddet: float, kaynak: str = "", kritik: bool = False, no
                         and _fold(r.metin) == key), key=lambda r: float(r.son or 0.0), default=None)
             ret = eski is not None and eski.reddedildi
             rec = Istek(id=uuid.uuid4().hex[:10], metin=text, istek_siddeti=s, kaynak=_clean(kaynak, 40),
-                        kritik=bool(kritik), at=t, son=t, is_tanimi=tarif, reddedildi=ret,
+                        kritik=bool(kritik), at=t, son=t, ilk_kayit=t, is_tanimi=tarif, reddedildi=ret,
                         eray_cevaplari=list(eski.eray_cevaplari) if ret and eski is not None else [])
             _S["istekler"].append(rec)
             _log(f"istek doğdu ({s:.2f}, {rec.kaynak}{', Eray reddetmişti' if ret else ''}): {text}")
@@ -850,6 +851,24 @@ def grudges(now: float | None = None) -> list[dict]:
         items = [(r, _ukde_strength(r, t, p)) for r in _S["istekler"] if r.tur == "istek" and r.durum == "ukde"]
     return [{"id": r.id, "metin": r.ukde or r.metin, "tur": "ukde", "siddet": r.ukde_siddet, "guc": g,
              "at": r.ukde_at, "soylendi": False, "ekran": None} for r, g in items if g >= float(p["ukde_esik"])]
+
+
+def wish_events() -> list[tuple[float, str, str]]:
+    """Dated evidence from retained wishes. A refresh is neither a new wish nor a completed action."""
+    with _LOCK:
+        _load()
+        if _S.get("unread") or _S.get("readonly"):
+            raise OSError("İstek geçmişi eksik")
+        events = []
+        for r in _S["istekler"]:
+            if r.tur != "istek":
+                continue
+            if r.ilk_kayit:
+                events.append((r.ilk_kayit, "istek kaydı", r.metin))
+            if r.son and r.durum in ("sondu", "vazgecti", "yapildi"):
+                state = {"sondu": "söndü", "vazgecti": "bırakıldı", "yapildi": "tamamlandı"}[r.durum]
+                events.append((r.son, "istek kapandı (" + state + ")", r.metin))
+        return events
 
 
 def ended(n: int = 40) -> list[dict]:
