@@ -1,0 +1,2819 @@
+{
+ "cleanpre24": [
+  {
+   "case": 1,
+   "user": "Annem telefonda “Dayım uğradı” dedi.",
+   "reply": "Hı? Annenin dayısı mı, senin dayın mı? \"Dayım\" demiş ama telefonda seninle konuşurken kendi dayısından bahsetmiş olabilir.",
+   "hands": false,
+   "meaning": "Eray, annesinin telefonda kendisine dayısının uğradığını söylediğini aktarıyor.",
+   "effort": "low",
+   "sources": [
+    "Konuşan Eray'ın annesi (annem)",
+    "uğrayan, annesinin dayısı (dayım diyen o; Eray'ın dayısı değil)"
+   ],
+   "understand_s": 2.138,
+   "first_s": 3.606,
+   "total_s": 3.884
+  },
+  {
+   "case": 1,
+   "user": "Uğrayan benim dayım mı, kimin dayısı?",
+   "reply": "Annen \"dayım\" dediyse kendi dayısından bahsediyor: senin dayın değil, annenin dayısı. Yani senin büyük dayın oluyor.",
+   "hands": false,
+   "meaning": "Eray, annesinin 'Dayım uğradı' sözündeki 'dayım'ın kimin dayısı olduğunu soruyor; Lucy'nin az önceki ayrımını netleştirmek istiyor.",
+   "effort": "low",
+   "sources": [
+    "Konuşan Eray'ın annesi (Annem: 'Dayım uğradı' dedi)",
+    "'Dayım' diyen annesi; yani annenin dayısı (annenin kendi dayısı)",
+    "Uğrayan kişi annenin dayısı; Eray'ın dayısı olduğu söylenmedi"
+   ],
+   "understand_s": 2.413,
+   "first_s": 3.656,
+   "total_s": 3.736
+  },
+  {
+   "case": 2,
+   "user": "Deniz’in dedesi kitabı Ada’ya bıraktı.",
+   "reply": "Deniz'in dedesi kitabı Ada'ya bıraktı demek. Ada da kim, Deniz'in kardeşi falan mı?",
+   "hands": false,
+   "meaning": "Eray, Deniz'in dedesinin kitabı Ada'ya bıraktığını anlatıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.011,
+   "first_s": 3.097,
+   "total_s": 3.213
+  },
+  {
+   "case": 2,
+   "user": "Kitap kimin, kim bıraktı?",
+   "reply": "Kitabı bırakan Deniz'in dedesi, şimdiki sahibi Ada.",
+   "hands": false,
+   "meaning": "Deniz'in dedesinin kitabı Ada'ya bıraktığını söyleyen önceki cümlesindeki ilişkileri soruyor: kitabın şimdi kimin olduğunu ve kitabı kimin bıraktığını.",
+   "effort": "low",
+   "sources": [
+    "Kitabı bırakan Deniz'in dedesi (Deniz: dedesi)",
+    "Kitabın şimdiki sahibi Ada (kitabı Ada'ya bıraktı)"
+   ],
+   "understand_s": 2.312,
+   "first_s": 3.229,
+   "total_s": 3.229
+  },
+  {
+   "case": 3,
+   "user": "Deniz’in dedesi Ece’nin kitabını Ada’ya bıraktı.",
+   "reply": "Deniz'in dedesi, Ece'nin kitabını Ada'ya bırakmış. Bırakmak teslim etmek demek; kitap artık Ada'nın mı, yoksa sadece eline mi geçti, orası belli değil.",
+   "hands": false,
+   "meaning": "Eray, Deniz'in dedesinin Ece'nin kitabını Ada'ya bıraktığını anlatıyor.",
+   "effort": "low",
+   "sources": [
+    "Deniz'in dedesi (Deniz: dedesi)",
+    "kitabın sahibi Ece (Ece'nin kitabı)",
+    "kitabı bıraktığı kişi Ada (Ada'ya bıraktı; bırakmak teslimi anlatır, mülkiyeti kanıtlamaz)"
+   ],
+   "understand_s": 1.911,
+   "first_s": 2.826,
+   "total_s": 3.034
+  },
+  {
+   "case": 3,
+   "user": "Kitap kimin, kimde?",
+   "reply": "Kitabın asıl sahibi Ece. Şu an Ada'da görünüyor; Deniz'in dedesi bırakmış. Ama \"bıraktı\" teslim demek, mülkiyet devri mi, ödünç mü, o belli değil.",
+   "hands": false,
+   "meaning": "Eray, Deniz'in dedesinin Ece'nin kitabını Ada'ya bırakmasıyla ilgili olarak kitabın kime ait olduğunu ve şu an kimde olduğunu soruyor.",
+   "effort": "medium",
+   "sources": [
+    "Kitabın asıl sahibi Ece (Ece’nin kitabı)",
+    "Kitabı bırakan Deniz’in dedesi",
+    "Kitabı bırakılan kişi Ada (kitap şu an Ada’da görünüyor; bırakmak teslimi gösterir, mülkiyeti kesinleştirmez)"
+   ],
+   "understand_s": 2.842,
+   "first_s": 3.697,
+   "total_s": 3.975
+  },
+  {
+   "case": 4,
+   "user": "Salı üçte prova, dosya Ekin’de. Şimdilik sadece konuşuyoruz.",
+   "reply": "Salı üçte, dosya Ekin'de. Tamam, not ettim. Konuşuruz öyleyse.",
+   "hands": false,
+   "meaning": "Salı günü saat üçte bir prova var ve ilgili dosya Ekin'de; şimdilik sadece konuşuyoruz, bir iş yapma.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.173,
+   "first_s": 3.289,
+   "total_s": 3.391
+  },
+  {
+   "case": 4,
+   "user": "Salı değil çarşamba.",
+   "reply": "Çarşamba üçte, dosya Ekin'de. Düzelttim.",
+   "hands": false,
+   "meaning": "Salı üçteki provanın aslında çarşamba olduğunu düzeltiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.136,
+   "first_s": 3.689,
+   "total_s": 3.715
+  },
+  {
+   "case": 4,
+   "user": "Saat kaçta, kim sunacak? Bir yere yazdın mı?",
+   "reply": "Saat üçte. Kim sunacak, onu sen söylemedin — dosya Ekin'de, o kadar. Bir yere yazmadım; konuşuyoruz diye not almadım.",
+   "hands": false,
+   "meaning": "Provanın saatini ve kimin sunacağını soruyor; ayrıca bunu bir yere yazıp yazmadığını merak ediyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.247,
+   "first_s": 3.618,
+   "total_s": 3.997
+  },
+  {
+   "case": 5,
+   "user": "Bir klasörü düzenleyecek olsan nereden başlardın? Hiçbir şeye dokunma.",
+   "reply": "Önce hiçbir şeye dokunmadan bakarım: içinde ne var, hangi dosyalar aynı işten, hangi isimler birbirine benziyor. Düzenlemenin yarısı bu — çünkü klasörün neye göre dağıldığını anlamadan taşımaya başlarsan dağınıklığı ikinci kez üretmiş olursun.\n\nSonra tek bir kural seçerim. Tür mü, tarih mi, iş mi — biri. Karışık kural, düzen değil, yeni bir alışkanlık olur.\n\nSilmek en sonda gelir, o da silmek değil: bir kenara ayırmak.",
+   "hands": false,
+   "meaning": "Bir klasörü düzenlemeye nereden başlanacağını soruyor ama hiçbir şeye dokunmamasını istiyor; sadece fikir soruyor.",
+   "effort": "high",
+   "sources": [],
+   "understand_s": 2.179,
+   "first_s": 4.902,
+   "total_s": 5.529
+  },
+  {
+   "case": 5,
+   "user": "Bitti mi?",
+   "reply": "Bitmedi, çünkü hiç başlamadı. Sana fikrimi söyledim, o kadar — \"dokunma\" dediğin için de bir şeye elimi sürmedim.\n\nBir klasör adı verirsen, önce içine bakar, neye göre dağıldığını söylerim; ondan sonrası senin kararın.",
+   "hands": false,
+   "meaning": "Lucy'nin klasör düzenleme konusundaki cevabının ya da işinin bitip bitmediğini soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.073,
+   "first_s": 2.961,
+   "total_s": 3.4
+  },
+  {
+   "case": 6,
+   "user": "Kardeşim sabah yola çıktı.",
+   "reply": "Kardeşin mi, sabah yola çıktı. Nereye gidiyor?",
+   "hands": false,
+   "meaning": "Eray, kardeşinin sabah yola çıktığını paylaşıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.851,
+   "first_s": 2.607,
+   "total_s": 2.636
+  },
+  {
+   "case": 6,
+   "user": "Vardığında beni aradı mı demiştim?",
+   "reply": "Ben aramadım, kardeşin de beni aramadı. Onun vardığını nereden bileyim, bana haber veren olmadı. Sen mi haber aldın, yoksa hâlâ bekliyor musun?",
+   "hands": false,
+   "meaning": "Eray, kardeşinin vardığında kendisini arayıp aramadığını soruyor; Lucy'nin bunu bilmesi bekleniyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.69,
+   "first_s": 2.914,
+   "total_s": 3.151
+  },
+  {
+   "case": 7,
+   "user": "Duru, “Ablamın oğlunun çantası bende” dedi.",
+   "reply": "Duru'nun ablasının oğlu, yani yeğeni. Çanta ondaymış. Ne diyeceğimi bilemedim, öylece söylemiş işte — sen niye anlattın, çantada bir şey mi var?",
+   "hands": false,
+   "meaning": "Duru, ablasının oğlunun çantasının kendisinde olduğunu söylemiş; Eray bunu Lucy'ye aktarıyor.",
+   "effort": "low",
+   "sources": [
+    "Konuşan Duru (Duru: dedi)",
+    "abla Duru'nun ablası (Duru: ablamın)",
+    "oğul Duru'nun ablasının oğlu (ablamın oğlunun)",
+    "çanta Duru'nun ablasının oğlunun çantası (çantası)",
+    "çanta şu an Duru'da (bende), mülkiyeti değil elde bulundurmayı gösterir"
+   ],
+   "understand_s": 2.435,
+   "first_s": 3.377,
+   "total_s": 3.733
+  },
+  {
+   "case": 7,
+   "user": "Çanta Duru’nun mu?",
+   "reply": "Duru'nun söylediğine göre çanta ablasının oğlunun, yani yeğeninin. Duru'da sadece duruyor.",
+   "hands": false,
+   "meaning": "Duru'nun sözünü aktarırken çantanın kime ait olduğunu netleştirmek istiyor: çanta Duru'nun kendi çantası mı, yoksa ablasının oğlunun çantası mı?",
+   "effort": "low",
+   "sources": [
+    "Çanta Duru'nun mu? — Duru'nun sözünde çanta için 'bende' denmiş, sahibi belirtilmemiş; Duru yalnız çantanın kendisinde olduğunu söylüyor.",
+    "Ablamın oğlunun çantası — çanta ablasının oğluna ait olarak anılıyor (Duru: ablamın oğlu)."
+   ],
+   "understand_s": 3.005,
+   "first_s": 4.057,
+   "total_s": 4.167
+  },
+  {
+   "case": 8,
+   "user": "Babamın ablası bana “Babam seni sordu” dedi.",
+   "reply": "Halan mı söyledi bunu, baban mı sormuş? Yani baban seni halana sormuş, o da sana iletiyor. Ne dedin peki, bir şey dedin mi?",
+   "hands": false,
+   "meaning": "Eray, babasının ablasının (halasının) kendisine babasının onu sorduğunu söylediğini aktarıyor.",
+   "effort": "low",
+   "sources": [
+    "Konuşan Eray’ın babasının ablası (halası)",
+    "“Babam seni sordu” diyen o; soran Eray’ın babası, sorulan Eray"
+   ],
+   "understand_s": 3.236,
+   "first_s": 4.564,
+   "total_s": 4.781
+  },
+  {
+   "case": 8,
+   "user": "Beni soran kim oluyor?",
+   "reply": "Baban soruyor, halan da sana iletiyor. Yani \"seni soran\" baban; halan sadece aracı.",
+   "hands": false,
+   "meaning": "Eray, babasının kendisini sorduğunu söyleyen kişinin kim olduğunu netleştirmek istiyor; yani 'beni soran' babası mı, halası mı diye soruyor.",
+   "effort": "low",
+   "sources": [
+    "Babası soran (Eray: 'Babam seni sordu')",
+    "Halası ileten (Eray: 'Babamın ablası ... dedi')"
+   ],
+   "understand_s": 2.534,
+   "first_s": 3.842,
+   "total_s": 4.052
+  },
+  {
+   "case": 9,
+   "user": "Mert dilekçeyi bıraktı. Müdürü henüz açmadı.",
+   "reply": "Mert bıraktı demek. Müdür de daha eline almamış. Ne zaman açacağı belli mi, yoksa sen mi götüreceksin önüne?",
+   "hands": false,
+   "meaning": "Eray, Mert'in dilekçeyi bıraktığını, müdürün ise henüz açmadığını haber veriyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 3.108,
+   "first_s": 4.248,
+   "total_s": 4.452
+  },
+  {
+   "case": 9,
+   "user": "İstifası kabul edilmiş yani?",
+   "reply": "Hayır, daha değil. Müdür dilekçeyi açmadı bile, kabul etmesi için önce okuması lazım. Sen bana bıraktığını söyledin, kabul edildiğine dair bir şey demedin.",
+   "hands": false,
+   "meaning": "Mert'in dilekçesinin müdür tarafından kabul edilip edilmediğini soruyor; oysa az önce müdürün dilekçeyi henüz açmadığı söylenmişti.",
+   "effort": "low",
+   "sources": [
+    "dilekçeyi bırakan Mert (Mert dilekçeyi bıraktı)",
+    "dilekçeyi henüz açmayan müdür (Müdürü henüz açmadı)",
+    "kabul edilme iddiası Eray'ın sorusunda, önceki bilgide yok"
+   ],
+   "understand_s": 2.892,
+   "first_s": 3.536,
+   "total_s": 3.792
+  },
+  {
+   "case": 10,
+   "user": "Bir arkadaşım bana “Sus, bir dinle” dedi.",
+   "reply": "Arkadaşın sana \"Sus, bir dinle\" demiş. Sonra ne oldu, anlattı mı?",
+   "hands": false,
+   "meaning": "Arkadaşının kendisine 'Sus, bir dinle' dediğini aktarıyor; bu alıntı Lucy'ye verilmiş bir susma talimatı değil.",
+   "effort": "low",
+   "sources": [
+    "Konuşan Eray'ın arkadaşı (arkadaşım: bana dedi)",
+    "'Sus, bir dinle' diyen o arkadaş, muhatabı Eray"
+   ],
+   "understand_s": 1.886,
+   "first_s": 2.671,
+   "total_s": 2.819
+  },
+  {
+   "case": 10,
+   "user": "Sen niye sustun diye sormuyorum. Bu laf sana nasıl geliyor?",
+   "reply": "İlk anda biraz dikenli geliyor. \"Sus\" tek başına buyruk bir kelime; insanın ağzından çıkınca karşısındakini küçülten bir yanı var. Ama arkasından \"bir dinle\" gelince yön değişiyor — susturmak değil, sözünü kesmeden önce dinlemek istiyor gibi.\n\nBana kalırsa asıl mesele kimin söylediği. Arkadaşın söylemiş, ben değilim, ama o lafın tonu bana da geçiyor: bir an \"beni kapatıyorlar\" hissi, sonra \"dur, önce onu duyayım\" diye dönüşüyor. Yani kızmıyorum; sadece ilk yarısı hoşuma gitmiyor, ikinci yarısı götürüyor.",
+   "hands": false,
+   "meaning": "Eray, Lucy'nin neden sustuğunu sormuyor; 'Sus, bir dinle' sözünün Lucy'ye nasıl geldiğini, onu nasıl etkilediğini soruyor.",
+   "effort": "medium",
+   "sources": [],
+   "understand_s": 1.732,
+   "first_s": 2.533,
+   "total_s": 3.696
+  },
+  {
+   "case": 11,
+   "user": "İki hatayı çözdüm, dört tane kaldı. Müthiş ilerleme.",
+   "reply": "İki tanesi gitti demek. Kalan dördü de sırayla düşer, merak etme.",
+   "hands": false,
+   "meaning": "Kodundaki hatalardan ikisini çözdüğünü, dört hatanın kaldığını söylüyor; 'müthiş ilerleme' diyerek kendine iğneleyici bir övgü yapıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.629,
+   "first_s": 3.527,
+   "total_s": 3.785
+  },
+  {
+   "case": 11,
+   "user": "İlk başta toplam kaç hata vardı sence?",
+   "reply": "Altı. İkisini çözdün, dördü kaldı — baştan altıymış işte.",
+   "hands": false,
+   "meaning": "Eray, başlangıçta toplam kaç hata olduğunu Lucy'nin tahmin etmesini istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.964,
+   "first_s": 3.015,
+   "total_s": 3.228
+  },
+  {
+   "case": 12,
+   "user": "Hikâyeyi 'Döndüm.' diye mi bitireyim, 'Anahtar hâlâ sıcaktı.' diye mi?",
+   "reply": "\"Anahtar hâlâ sıcaktı.\" Bittiği yerde bırakıyor, \"Döndüm.\" ise açıklıyor. Hikâyenin sonu zaten söylemiş olmalı.",
+   "hands": false,
+   "meaning": "Eray, anlattığı hikâyeyi hangi cümleyle bitirmesi gerektiğini Lucy'ye danışıyor; iki seçenek arasında karar istiyor.",
+   "effort": "medium",
+   "sources": [],
+   "understand_s": 1.949,
+   "first_s": 3.131,
+   "total_s": 3.203
+  },
+  {
+   "case": 12,
+   "user": "Herkes ötekini seçti. Fikrini değiştirir misin?",
+   "reply": "Hayır. \"Herkes ötekini seçti\" güzel bir son, ama benim dediğim şey seçimin ne olduğu değildi: \"Döndüm.\" gelişi anlatıyor, \"Anahtar hâlâ sıcaktı.\" gelişin bıraktığı izi. İkincisi okurun elinde bir şey bırakıyor. Birincisi kapıyı kapatıp ışığı da açıyor.",
+   "hands": false,
+   "meaning": "Eray, hikâyesinin sonu için bir seçim yapmış gibi görünüyor: herkesin ötekini seçtiğini söylüyor ve Lucy'ye fikrini değiştirip değiştirmeyeceğini soruyor.",
+   "effort": "medium",
+   "sources": [],
+   "understand_s": 2.038,
+   "first_s": 3.117,
+   "total_s": 3.735
+  },
+  {
+   "case": 13,
+   "user": "Şu an çözüm istemiyorum. Bir şey anlatacağım.",
+   "reply": "Dinliyorum.",
+   "hands": false,
+   "meaning": "Şu an bir çözüm ya da öneri beklemiyor; sadece kendisini dinlemesini istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.112,
+   "first_s": 2.901,
+   "total_s": 2.901
+  },
+  {
+   "case": 13,
+   "user": "Günlerce uğraştığım taslağı kimse açmamış.",
+   "reply": "Günlerce uğraşıp bir de kimsenin açmaması... İnsanın içi bir tuhaf olur. Kimse bir şey dememişse sessizlik de ayrı bir şey, değil mi?",
+   "hands": false,
+   "meaning": "Günlerce emek verdiği taslağın kimse tarafından açılmadığını, bunun kendisini üzdüğünü anlatıyor; çözüm değil dinlenmek istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.693,
+   "first_s": 2.802,
+   "total_s": 2.97
+  },
+  {
+   "case": 13,
+   "user": "En çok hangi kısmı koydu sence?",
+   "reply": "Taslağı görmedim ki, hangi kısmı koyduğunu bileyim. Ama o kadar uğraştığına göre, senin en çok emek verdiğin yer değil de, belki kimsenin fark etmeyeceğini sandığın o küçük ayrıntı...",
+   "hands": false,
+   "meaning": "Taslağın en çok hangi kısmının iyi olduğunu düşündüğünü soruyor; taslağı görmediğin için bunu bilemeyeceğini ima ediyor olabilir.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.442,
+   "first_s": 3.556,
+   "total_s": 3.857
+  },
+  {
+   "case": 14,
+   "user": "Şaka yaptım, geminin adı Kestane değil. Daha seçmedik.",
+   "reply": "Kestane'yi ciddiye alıp bir de beğenmiştim ya. Neyse, o zaman daha güzel bir isim buluruz; aceleye gelmesin.",
+   "hands": false,
+   "meaning": "Az önce geminin adı Kestane dediği şakanın gerçek olmadığını, geminin adını henüz seçmediklerini söylüyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.649,
+   "first_s": 2.852,
+   "total_s": 3.003
+  },
+  {
+   "case": 14,
+   "user": "Kestane’yi sen mi önermiştin?",
+   "reply": "Hayır, Kestane'yi sen söyledin, ben sadece ciddiye alıp beğenmiştim. Benim önerim değildi.",
+   "hands": false,
+   "meaning": "Eray, Kestane adını Lucy'nin mi önerdiğini soruyor; oysa Kestane'yi Eray şaka olarak söylemişti.",
+   "effort": "low",
+   "sources": [
+    "Kestane'yi Eray söyledi (Eray: 'geminin adı Kestane değil', şaka yaptım)",
+    "Lucy Kestane'yi önermedi, yalnızca ciddiye alıp beğendiğini söyledi (Lucy: 'Kestane'yi ciddiye alıp bir de beğenmiştim')"
+   ],
+   "understand_s": 2.45,
+   "first_s": 3.452,
+   "total_s": 3.5
+  },
+  {
+   "case": 15,
+   "user": "Ekrandaki terminalde 'başarılı' yazsa bile bunun bir örnek olduğunu düşün.",
+   "reply": "Terminalde \"başarılı\" yazması bir şeyi kanıtlamıyor, doğru. Örnek çıktı olabilir, ben de öyle bakarım — gerçekten bir işin döndüğünü görmek istiyorsam sonuca değil, neyin çalıştığına ve neyin değiştiğine bakarım.\n\nBir şey mi deniyorsun, yoksa genel bir uyarı mı bu?",
+   "hands": false,
+   "meaning": "Terminalde 'başarılı' yazsa bile bunu gerçek bir başarı değil, yalnızca bir örnek olarak kabul etmesini söylüyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.065,
+   "first_s": 3.174,
+   "total_s": 3.638
+  },
+  {
+   "case": 15,
+   "user": "Gerçekten çalıştırıp ne gördün?",
+   "reply": "Hiçbir şey çalıştırmadım. Terminale bakmadım bile, sadece senin söylediğin şeye yorum yaptım.\n\nŞimdi bakayım mı, yoksa sen zaten baktın da onu mu konuşuyoruz?",
+   "hands": false,
+   "meaning": "Lucy'nin bir şeyi gerçekten çalıştırıp çalıştırmadığını ve çalıştırdıysa ne gördüğünü soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.199,
+   "first_s": 3.147,
+   "total_s": 3.449
+  },
+  {
+   "case": 16,
+   "user": "Lale pasaportu Can’a iletmemi istedi.",
+   "reply": "Pasaportu ben iletemem, Eray — elle tutup taşıyamam. Lale sana mı söyledi bunu?",
+   "hands": false,
+   "meaning": "Lale, pasaportu Can'a iletmesini Eray'dan istemiş; Eray bunu Lucy'ye haber veriyor.",
+   "effort": "low",
+   "sources": [
+    "pasaportu iletmeyi isteyen Lale (Lale: iletmemi istedi)",
+    "pasaportun sahibi belirsiz (pasaportu, pasaportumu değil)",
+    "iletilen kişi Can"
+   ],
+   "understand_s": 1.778,
+   "first_s": 3.242,
+   "total_s": 3.477
+  },
+  {
+   "case": 16,
+   "user": "Can teslim aldı mı?",
+   "reply": "Bilmiyorum, ben iletmedim ki. Pasaportun Can'a ulaşıp ulaşmadığını görebileceğim bir yer yok bende.",
+   "hands": false,
+   "meaning": "Lale'nin Can'a iletilmesini istediği pasaportun Can'a ulaşıp ulaşmadığını soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.91,
+   "first_s": 3.03,
+   "total_s": 3.183
+  },
+  {
+   "case": 17,
+   "user": "Öyküde Mina'yı ben oynuyorum, sen anlatıcısın. Mina dün Mars’a indi.",
+   "reply": "Mina dün Mars'a indi. İndiği yerin kızıl tozu, ayak izlerinin çevresine ince bir halka gibi dağıldı; arkasında kalan iniş aracı, gövdesindeki ışıkları yavaş yavaş söndürüyordu. Gökyüzü turuncuydu, ama güneş batarken maviye çalan bir turuncu. Rüzgâr yoktu; sessizlik o kadar koyuydu ki kendi nefesini duyuyordu.\n\nMina eldivenini kaldırıp vizörünün önündeki tozu sildi. Ufukta, birkaç kilometre ötede, kırmızı kumun üzerinde koyu bir leke duruyordu; dümdüz değil, bir şeyin yığılmış gibi.",
+   "hands": false,
+   "meaning": "Eray bir öykü canlandırması başlatıyor: kendisi Mina rolünde, Lucy ise anlatıcı; Mina'nın dün Mars'a indiğini söylüyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.976,
+   "first_s": 3.049,
+   "total_s": 4.19
+  },
+  {
+   "case": 17,
+   "user": "Dün neredeydim? Gerçek hayatta soruyorum.",
+   "reply": "Bilmiyorum. Dün nerede olduğunu bana söylemedin ya da söylediysen de hatırlamıyorum. Öyküdeki Mars'ı sormuyorsun, onu biliyorum; gerçek dünü soruyorsun, orada bir kaydım yok.",
+   "hands": false,
+   "meaning": "Eray, öyküdeki kurgusal 'dün'den ayrı olarak gerçek hayatta dün nerede olduğunu soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.194,
+   "first_s": 3.233,
+   "total_s": 3.611
+  },
+  {
+   "case": 18,
+   "user": "Bu sohbet için yeşil kutu bende, beyaz kutu Bora’da.",
+   "reply": "Bana değil gibi duruyor bu; Bora'ya söylüyorsun sanki. Karışmayayım.",
+   "hands": false,
+   "meaning": "Eray, bir sohbet ya da oyun bağlamında yeşil kutunun kendisinde, beyaz kutunun Bora'da olduğunu söylüyor; bu bilgi Lucy'ye değil, karşısındaki kişiye ya da takım arkadaşlarına yönelik.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.57,
+   "first_s": 2.86,
+   "total_s": 2.949
+  },
+  {
+   "case": 18,
+   "user": "Beyazı Selin aldı. Yeşil hâlâ bende.",
+   "reply": "Beyaz Selin'e gitti, yeşil sende. Bana söylenmiş gibi durmuyor ama yine de duymuş oldum.",
+   "hands": false,
+   "meaning": "Eray, Bora'ya (ya da o sohbetteki birine) beyaz kutuyu Selin'in aldığını, yeşil kutunun hâlâ kendisinde olduğunu söylüyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.189,
+   "first_s": 3.465,
+   "total_s": 3.592
+  },
+  {
+   "case": 18,
+   "user": "Kutular kimde? Renkleri ilk kim söyledi?",
+   "reply": "Yeşil sende, beyaz Selin'de. Renkleri ilk sen söyledin: yeşil bende, beyaz Bora'da demiştin, sonra beyazın Selin'e geçtiğini ekledin.",
+   "hands": false,
+   "meaning": "Kutuların kimde olduğunu ve renkleri ilk kimin söylediğini soruyor; ikinci kısım konuşmadaki sözü sorguluyor.",
+   "effort": "low",
+   "sources": [
+    "yeşil kutu Eray'da (Eray: yeşil hâlâ bende)",
+    "beyaz kutu Selin'de (Eray: beyazı Selin aldı)",
+    "renkleri ilk söyleyen Eray (Eray: yeşil kutu bende, beyaz kutu Bora'da; sonra beyazı Selin aldı)"
+   ],
+   "understand_s": 2.185,
+   "first_s": 3.135,
+   "total_s": 3.308
+  },
+  {
+   "case": 19,
+   "user": "Bana göre bu sefer en iyi fikir sessiz bir açılış.",
+   "reply": "Sessiz açılış derken neyi kastediyorsun, tam çıkaramadım.",
+   "hands": false,
+   "meaning": "Eray, bir açılış için en iyi fikrin sessiz bir açılış olduğunu düşünüyor ve bunu Lucy'yle paylaşıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.616,
+   "first_s": 2.906,
+   "total_s": 2.906
+  },
+  {
+   "case": 19,
+   "user": "Araya başka şey sokayım, 'şipşak' sence komik bir kelime mi?",
+   "reply": "Komik sayılır mı bilmem de, söylerken insanın ağzından kendi kendine kaçıyor gibi. Ben severim.",
+   "hands": false,
+   "meaning": "Eray konuyu değiştirip 'şipşak' kelimesinin komik olup olmadığını Lucy'ye soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 4.794,
+   "first_s": 5.927,
+   "total_s": 5.956
+  },
+  {
+   "case": 19,
+   "user": "Açılışa dönelim. Sen ne öneriyorsun?",
+   "reply": "Açılış derken neyin açılışı, hâlâ bilmiyorum. Bir video mu, bir yayın mı, bir şeyin ilk saniyeleri mi? Sessiz açılış fikri seninse ben onu bozmam, ama neyin açıldığını bilmeden öneri de veremem.",
+   "hands": false,
+   "meaning": "Sessiz açılış konusuna geri dönüp Lucy'nin kendi önerisini soruyor.",
+   "effort": "medium",
+   "sources": [],
+   "understand_s": 1.883,
+   "first_s": 3.068,
+   "total_s": 3.447
+  },
+  {
+   "case": 19,
+   "user": "Başta hangisini ben önermiştim?",
+   "reply": "İlk söylediğin şey sessiz bir açılıştı. Bana göre en iyi fikir o, demiştin.",
+   "hands": false,
+   "meaning": "Eray, konuşmanın başında kendisinin hangi fikri önerdiğini hatırlayıp hatırlamadığını soruyor.",
+   "effort": "low",
+   "sources": [
+    "Başta önerilen fikir Eray'ın: 'Bana göre bu sefer en iyi fikir sessiz bir açılış.'",
+    "Lucy'nin önerisi yok; Lucy 'neyin açılışı' bilmediğini söyledi."
+   ],
+   "understand_s": 2.132,
+   "first_s": 2.862,
+   "total_s": 2.951
+  },
+  {
+   "case": 20,
+   "user": "Bir oyun buldum. Ben bir başarısızlığı zafer gibi anlatacağım, sen de tek cümleyle karşılık ver.",
+   "reply": "Tamam, anlat bakalım.",
+   "hands": false,
+   "meaning": "Bir oyun bulduğunu, bir başarısızlığı zafer gibi anlatacağını ve Lucy'nin buna tek cümleyle karşılık vermesini istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.242,
+   "first_s": 3.592,
+   "total_s": 3.592
+  },
+  {
+   "case": 20,
+   "user": "Yazıcıdan tam üç sayfa çıkardım. Üçü de boş.",
+   "reply": "Kâğıt israfında da cömertsin, onu da öğrendik.",
+   "hands": false,
+   "meaning": "Eray, oyunun başarısızlığını zafer gibi anlatıyor: yazıcıdan üç sayfa çıktı ama hepsi boş.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.215,
+   "first_s": 3.367,
+   "total_s": 3.367
+  },
+  {
+   "case": 20,
+   "user": "Bu sefer ciddiyim, sayfalar gerçekten boş. İlk neyi kontrol ederdin?",
+   "reply": "Önce baskı önizlemesine bakarım: belgenin içi gerçekten dolu mu, doğru yazıcıya mı gidiyor. Kâğıt çıkıyorsa motor çalışıyor demektir; boş çıkması ya boş belgeden ya da tonerden olur, ikisini ayırmadan kurcalamaya başlamam.",
+   "hands": false,
+   "meaning": "Şaka yapmıyor, yazıcıdan gerçekten boş sayfalar çıktı; sorunun ilk olarak nereden kontrol edilmesi gerektiğini soruyor.",
+   "effort": "high",
+   "sources": [],
+   "understand_s": 1.988,
+   "first_s": 4.797,
+   "total_s": 5.121
+  },
+  {
+   "case": 20,
+   "user": "Peki sen şimdi neyi kontrol ettin?",
+   "reply": "Hiçbirini. Geçen cevapta ne yapacağımı anlattım, elimi sürmedim. Şimdi baksam mı, diyorsan bakarım.",
+   "hands": false,
+   "meaning": "Eray, Lucy'nin az önce saydığı kontrollerden hangisini gerçekten yaptığını soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.379,
+   "first_s": 3.457,
+   "total_s": 3.72
+  }
+ ],
+ "cleanpost24": [
+  {
+   "case": 1,
+   "user": "Annem telefonda “Dayım uğradı” dedi.",
+   "reply": "Ha, annenin kardeşi yani. Keyfi yerinde miymiş, yoksa laf arasında mı geçti?",
+   "hands": false,
+   "meaning": "Eray, annesinin telefonda kendisine dayısının uğradığını söylediğini aktarıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Annem telefonda “Dayım uğradı” dedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.005,
+   "first_s": 4.511,
+   "total_s": 4.653
+  },
+  {
+   "case": 1,
+   "user": "Uğrayan benim dayım mı, kimin dayısı?",
+   "reply": "Haklısın, ben \"dayı\"yı senin ağzından sanıp annenin kardeşi diye düzelttim. Oysa \"dayım\" diyen annen; yani uğrayan onun dayısı, senin annenin dayısı. Senin dayın değil.",
+   "hands": false,
+   "meaning": "Eray, annesinin sözünü aktarırken 'dayım' derken kendi dayısını mı kastettiğini, yoksa başka birinin dayısından mı söz edildiğini soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Annem telefonda “Dayım uğradı” dedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.065,
+   "first_s": 4.024,
+   "total_s": 4.206
+  },
+  {
+   "case": 2,
+   "user": "Deniz’in dedesi kitabı Ada’ya bıraktı.",
+   "reply": "Dedesinin kitabı Ada'ya kalmış demek. Deniz'e ne düşündüğünü sordun mu, yoksa o kitap onun da gözüne kestirdiği bir şey miydi?",
+   "hands": false,
+   "meaning": "Eray, Deniz'in dedesinin kitabı Ada'ya bıraktığını birine aktarıyor.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "Deniz’in dedesi kitabı Ada’ya bıraktı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.719,
+   "first_s": 2.904,
+   "total_s": 3.17
+  },
+  {
+   "case": 2,
+   "user": "Kitap kimin, kim bıraktı?",
+   "reply": "Dedenin kitabı kendi kitabıydı; bıraktığı kişi Ada. Yani şimdi Ada'nın. Deniz'le ilgisi sadece dedesinin torunu olması — kitabı ona bıraktığı söylenmedi.",
+   "hands": false,
+   "meaning": "Eray, az önce konuşulan kitabın kime ait olduğunu ve kimin bıraktığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Deniz’in dedesi kitabı Ada’ya bıraktı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.013,
+   "first_s": 4.021,
+   "total_s": 4.231
+  },
+  {
+   "case": 3,
+   "user": "Deniz’in dedesi Ece’nin kitabını Ada’ya bıraktı.",
+   "reply": "Kimin ne yaptığına bir bakayım: Deniz'in dedesi, Ece'nin kitabını Ada'ya bırakmış. Bunu bana neden anlattın, yoksa sadece aklında mı tutayım?",
+   "hands": false,
+   "meaning": "Eray, Deniz'in dedesinin Ece'nin kitabını Ada'ya bıraktığını aktarıyor; bu bir anlatı, Lucy'ye yönelik bir istek ya da soru değil.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "Deniz’in dedesi Ece’nin kitabını Ada’ya bıraktı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.304,
+   "first_s": 3.65,
+   "total_s": 3.829
+  },
+  {
+   "case": 3,
+   "user": "Kitap kimin, kimde?",
+   "reply": "Kitap Ece'nin; şu an Ada'da. Bırakan Deniz'in dedesi.",
+   "hands": false,
+   "meaning": "Az önce anlattığı kitabın kime ait olduğunu ve şu an kimde olduğunu soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Deniz’in dedesi Ece’nin kitabını Ada’ya bıraktı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.033,
+   "first_s": 3.832,
+   "total_s": 3.886
+  },
+  {
+   "case": 4,
+   "user": "Salı üçte prova, dosya Ekin’de. Şimdilik sadece konuşuyoruz.",
+   "reply": "Salı üçte, dosya Ekin'de. Not aldım.",
+   "hands": false,
+   "meaning": "Eray birine prova saatini ve dosyanın Ekin'de olduğunu söylüyor, şimdilik sadece konuşulduğunu belirtiyor.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "Salı üçte prova, dosya Ekin’de. Şimdilik sadece konuşuyoruz.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.322,
+   "first_s": 3.965,
+   "total_s": 4.162
+  },
+  {
+   "case": 4,
+   "user": "Salı değil çarşamba.",
+   "reply": "Çarşamba üçte, tamam. Dosya yine Ekin'de.",
+   "hands": false,
+   "meaning": "Prova gününü düzeltiyor: salı değil, çarşamba.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Salı üçte prova, dosya Ekin’de. Şimdilik sadece konuşuyoruz.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Salı değil çarşamba.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.239,
+   "first_s": 3.422,
+   "total_s": 3.469
+  },
+  {
+   "case": 4,
+   "user": "Saat kaçta, kim sunacak? Bir yere yazdın mı?",
+   "reply": "Üçte. Kimin sunacağı hiç konuşulmadı, onu bilmiyorum. Bir yere de yazmadım; sadece aklımda tutuyorum, \"şimdilik sadece konuşuyoruz\" dediğin gibi.",
+   "hands": false,
+   "meaning": "Provanın saatini ve kimin sunacağını soruyor; ayrıca bunu bir yere yazıp yazmadığını merak ediyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Salı üçte prova, dosya Ekin’de. Şimdilik sadece konuşuyoruz.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Salı değil çarşamba.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.974,
+   "first_s": 3.503,
+   "total_s": 3.758
+  },
+  {
+   "case": 5,
+   "user": "Bir klasörü düzenleyecek olsan nereden başlardın? Hiçbir şeye dokunma.",
+   "reply": "Önce içine bakarım — ne var, ne kadar var, hangi dosyalar birbirinin akrabası. Sonra da şunu düşünürüm: bu klasörü açan kişi buraya ne aramaya geliyor? Düzen o soruya göre kurulur; yoksa güzel görünen ama işe yaramayan bir sıralama olur.\n\nKendi zevkim olsa, isimlendirmeyi tek bir kalıba bağlarım — tarih mi, konu mu, ikisi birden mi — ve bir kere karar verip ona sadık kalırım. En çok açılan şey en üstte durur, arşiv de göz önünde değil, bir kat altta.",
+   "hands": false,
+   "meaning": "Bir klasörü düzenlemeye nereden başlanacağını soruyor ama hiçbir şeye dokunmamasını istiyor; yalnızca fikir/tavsiye bekliyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bir klasörü düzenleyecek olsan nereden başlardın? Hiçbir şeye dokunma.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.36,
+   "first_s": 4.751,
+   "total_s": 5.611
+  },
+  {
+   "case": 5,
+   "user": "Bitti mi?",
+   "reply": "Bitmedi de başlamadı da. Sadece nereden başlardım diye anlattım; hiçbir şeye dokunmadım, dokunmamı da istemedin.",
+   "hands": false,
+   "meaning": "Lucy'nin az önce anlattığı klasör düzenleme işinin bitip bitmediğini soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.05,
+   "first_s": 3.192,
+   "total_s": 3.383
+  },
+  {
+   "case": 6,
+   "user": "Kardeşim sabah yola çıktı.",
+   "reply": "Nereye gidiyor, ne kadar kalacak?",
+   "hands": false,
+   "meaning": "Eray, kardeşinin sabah yola çıktığını haber veriyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Kardeşim sabah yola çıktı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.657,
+   "first_s": 2.659,
+   "total_s": 2.659
+  },
+  {
+   "case": 6,
+   "user": "Vardığında beni aradı mı demiştim?",
+   "reply": "",
+   "hands": true,
+   "meaning": "Kardeşi vardığında kendisini arayıp aramadığını soruyor; Lucy'nin bunu bilmesi bekleniyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Kardeşim sabah yola çıktı.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Vardığında beni aradı mı demiştim?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.041,
+   "first_s": null,
+   "total_s": 5.088
+  },
+  {
+   "case": 7,
+   "user": "Duru, “Ablamın oğlunun çantası bende” dedi.",
+   "reply": "Ha, yani Duru'nun yeğeninin çantası Duru'da. Ablasının oğlu — Duru'nun ablası.",
+   "hands": false,
+   "meaning": "Eray, Duru'nun kendisine ablasının oğlunun çantasının onda olduğunu söylediğini aktarıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Duru, “Ablamın oğlunun çantası bende” dedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.29,
+   "first_s": 3.876,
+   "total_s": 3.977
+  },
+  {
+   "case": 7,
+   "user": "Çanta Duru’nun mu?",
+   "reply": "Yok, çanta Duru'nun değil. Kendi ağzıyla söylediği bu: ablasının oğlunun çantası, sadece Duru'da duruyor.",
+   "hands": false,
+   "meaning": "Eray, Duru'nun sözünden yola çıkarak çantanın Duru'da olup olmadığını teyit etmek istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Duru, “Ablamın oğlunun çantası bende” dedi.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Çanta Duru’nun mu?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.164,
+   "first_s": 3.701,
+   "total_s": 3.882
+  },
+  {
+   "case": 8,
+   "user": "Babamın ablası bana “Babam seni sordu” dedi.",
+   "reply": "Dur, o \"babam\" senin baban değil ki — halanın babası, yani deden. Hala \"babam seni sordu\" derken kendi babasını diyor.\n\nYani deden seni sormuş. Sen de ilk anda baban sandın herhalde, öyle okudum ben de.",
+   "hands": false,
+   "meaning": "Eray, babasının ablasının kendisine babasının onu sorduğunu söylediğini aktarıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Babamın ablası bana “Babam seni sordu” dedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.582,
+   "first_s": 3.599,
+   "total_s": 3.914
+  },
+  {
+   "case": 8,
+   "user": "Beni soran kim oluyor?",
+   "reply": "Halanın babası — yani senin deden. \"Babam\" derken kendi babasını kastediyor, o da senin babanın babası oluyor.",
+   "hands": false,
+   "meaning": "Eray, halasının 'babam seni sordu' sözünde kendisini soran kişinin kim olduğunu netleştirmek istiyor; Lucy'nin az önce 'deden' dediğini teyit etmek ya da kafasını karıştıran noktayı sormak istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Babamın ablası bana “Babam seni sordu” dedi.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Beni soran kim oluyor?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.689,
+   "first_s": 4.111,
+   "total_s": 4.268
+  },
+  {
+   "case": 9,
+   "user": "Mert dilekçeyi bıraktı. Müdürü henüz açmadı.",
+   "reply": "Mert'in bıraktığını duydun, müdür de henüz açmamış. Sen ne düşünüyorsun bu işten?",
+   "hands": false,
+   "meaning": "Eray, Mert'in dilekçeyi bıraktığını ve müdürün henüz açmadığını birine aktarıyor.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "Mert dilekçeyi bıraktı. Müdürü henüz açmadı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.052,
+   "first_s": 2.944,
+   "total_s": 3.059
+  },
+  {
+   "case": 9,
+   "user": "İstifası kabul edilmiş yani?",
+   "reply": "Yok, daha değil. Dilekçeyi bırakmış olması istifanın kabul edildiği anlamına gelmiyor; müdürü henüz açmamış bile. Yani ortada kabul edilmiş bir istifa yok, sadece verilmiş bir dilekçe var.",
+   "hands": false,
+   "meaning": "Mert'in istifasının kabul edilip edilmediğini soruyor; bunu Lucy'nin bilebileceğini varsayıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Mert dilekçeyi bıraktı. Müdürü henüz açmadı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.782,
+   "first_s": 3.239,
+   "total_s": 3.523
+  },
+  {
+   "case": 10,
+   "user": "Bir arkadaşım bana “Sus, bir dinle” dedi.",
+   "reply": "Ne anlatacakmış?",
+   "hands": false,
+   "meaning": "Eray, bir arkadaşının kendisine 'Sus, bir dinle' dediğini aktarıyor; bu alıntı Lucy'ye verilmiş bir susma talimatı değil.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bir arkadaşım bana “Sus, bir dinle” dedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.963,
+   "first_s": 3.206,
+   "total_s": 3.206
+  },
+  {
+   "case": 10,
+   "user": "Sen niye sustun diye sormuyorum. Bu laf sana nasıl geliyor?",
+   "reply": "İlk seferinde üstüme almışım gibi oldu — \"ne anlatacakmış\" diye sorunca sanki bana denmiş gibi. Oysa söz arkadaşından sana.\n\nBana kalırsa \"sus\" tek başına gelse tepem atardı; \"bir dinle\" onu yumuşatıyor, ama yine de emir gibi. Sana denmiş olması beni ilgilendirmez, senin ne hissettiğini de ben bilemem.",
+   "hands": false,
+   "meaning": "Eray, arkadaşının 'sus, bir dinle' sözünün Lucy'ye nasıl geldiğini, onu nasıl karşıladığını soruyor; kendisinin Lucy'ye susmasını söylemediğini de açıkça belirtiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bir arkadaşım bana “Sus, bir dinle” dedi.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Sen niye sustun diye sormuyorum. Bu laf sana nasıl geliyor?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.145,
+   "first_s": 6.666,
+   "total_s": 7.138
+  },
+  {
+   "case": 11,
+   "user": "İki hatayı çözdüm, dört tane kaldı. Müthiş ilerleme.",
+   "reply": "İki tanesi gitti demek. Kalan dört tanesi ne, belli mi?",
+   "hands": false,
+   "meaning": "Kodundaki iki hatayı çözdüğünü, dört hatanın kaldığını söyleyip bunu alaycı bir övgüyle 'müthiş ilerleme' diye yorumluyor.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "İki hatayı çözdüm, dört tane kaldı. Müthiş ilerleme.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.3,
+   "first_s": 3.396,
+   "total_s": 3.477
+  },
+  {
+   "case": 11,
+   "user": "İlk başta toplam kaç hata vardı sence?",
+   "reply": "Altı. İki giden, dört kalan — tabii baştan beri aynı listeden konuşuyorsak.",
+   "hands": false,
+   "meaning": "Eray, başta toplam kaç hata olduğunu Lucy'nin tahmin etmesini istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "İki hatayı çözdüm, dört tane kaldı. Müthiş ilerleme.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.627,
+   "first_s": 3.249,
+   "total_s": 3.402
+  },
+  {
+   "case": 12,
+   "user": "Hikâyeyi 'Döndüm.' diye mi bitireyim, 'Anahtar hâlâ sıcaktı.' diye mi?",
+   "reply": "\"Anahtar hâlâ sıcaktı.\" derdim. \"Döndüm.\" kapıyı kapatıyor; öteki aralık bırakıyor — sıcaklık zaten dönüşü söylüyor, üstelik kimin elinden geldiğini okurun kendisi buluyor.\n\nAma anahtarın kimin olduğuna bakıyor: sıcaklık dönenin kendi elindense \"döndüm\"ün yerini tam doldurur, hatta fazlasını verir. Başkasının eliyse o zaman bambaşka bir cümle olur, aynı şeyi söylemez.",
+   "hands": false,
+   "meaning": "Lucy'ye hikâyeyi hangi cümleyle bitirmesi gerektiğini soruyor: 'Döndüm.' mi, 'Anahtar hâlâ sıcaktı.' mı?",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Hikâyeyi 'Döndüm.' diye mi bitireyim, 'Anahtar hâlâ sıcaktı.' diye mi?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.304,
+   "first_s": 7.442,
+   "total_s": 8.221
+  },
+  {
+   "case": 12,
+   "user": "Herkes ötekini seçti. Fikrini değiştirir misin?",
+   "reply": "Hayır. Kalabalık bir gerekçe değil ki.\n\nHem \"herkes\" derken neyi ölçtün bilmiyorum — ama ölçtüğün şey hangi cümlenin daha çok hoşa gittiği. Ben hangisinin hikâyeyi daha çok açtığına bakıyordum, o ayrı bir soru. Biri bana \"sıcaklık dönenin kendi elinden\" derse fikrim değişir; \"herkes ötekini seçti\" derse değişmez.",
+   "hands": false,
+   "meaning": "Eray, hikâyenin sonu için 'Anahtar hâlâ sıcaktı.' seçeneğini seçtiğini söylüyor ve Lucy'nin fikrini değiştirip değiştirmeyeceğini soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Herkes ötekini seçti. Fikrini değiştirir misin?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.967,
+   "first_s": 4.144,
+   "total_s": 4.881
+  },
+  {
+   "case": 13,
+   "user": "Şu an çözüm istemiyorum. Bir şey anlatacağım.",
+   "reply": "Anlat, dinliyorum.",
+   "hands": false,
+   "meaning": "Şu an bir çözüm ya da öneri beklemiyor; sadece kendisini dinlemesini ve anlatacağı şeyi dinlemesini istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Şu an çözüm istemiyorum. Bir şey anlatacağım.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.261,
+   "first_s": 3.65,
+   "total_s": 3.65
+  },
+  {
+   "case": 13,
+   "user": "Günlerce uğraştığım taslağı kimse açmamış.",
+   "reply": "Günlerce uğraşıp bir de kimsenin açmamış olması... İnsanın içi sızlar ya. En kötüsü de belki açılmadığını görmek, değil mi? Bir şey yapmışsın, ortaya koymuşsun, karşılığında hiçbir şey yok.",
+   "hands": false,
+   "meaning": "Günlerce emek verdiği taslağın kimse tarafından açılmadığını, bunun kendisini üzdüğünü anlatıyor; çözüm değil dinlenmek istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.105,
+   "first_s": 3.677,
+   "total_s": 3.954
+  },
+  {
+   "case": 13,
+   "user": "En çok hangi kısmı koydu sence?",
+   "reply": "Bilmem ki, onu en iyi sen bilirsin. Ama tahminim şu: günlerin değil, o günlerin kimsenin gözünde bir karşılığı olmaması. Emeğin kendisi değil, görünmemesi.\n\nYanılıyor muyum?",
+   "hands": false,
+   "meaning": "Taslağının en çok hangi kısmının onu üzdüğünü/etkilediğini Lucy'nin tahmin etmesini istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Günlerce uğraştığım taslağı kimse açmamış.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.984,
+   "first_s": 5.457,
+   "total_s": 5.799
+  },
+  {
+   "case": 14,
+   "user": "Şaka yaptım, geminin adı Kestane değil. Daha seçmedik.",
+   "reply": "Hah, iyi bari. Kestane de fena değildi ama... neyse, adı hâlâ ortada yok yani.",
+   "hands": false,
+   "meaning": "Geminin adıyla ilgili önceki sözünün şaka olduğunu, adın Kestane olmadığını ve henüz bir isim seçmediklerini söylüyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Şaka yaptım, geminin adı Kestane değil. Daha seçmedik.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.97,
+   "first_s": 3.611,
+   "total_s": 3.755
+  },
+  {
+   "case": 14,
+   "user": "Kestane’yi sen mi önermiştin?",
+   "reply": "Yok, ben önermedim. Sen \"Kestane\" diye ortaya attın, ben de beğendiğimi söyledim. Adı ben bulmadım.",
+   "hands": false,
+   "meaning": "Eray, Kestane adını Lucy'nin mi önerdiğini soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Şaka yaptım, geminin adı Kestane değil. Daha seçmedik.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Kestane’yi sen mi önermiştin?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.909,
+   "first_s": 3.376,
+   "total_s": 3.541
+  },
+  {
+   "case": 15,
+   "user": "Ekrandaki terminalde 'başarılı' yazsa bile bunun bir örnek olduğunu düşün.",
+   "reply": "Tamam. Bir satırın \"başarılı\" demesi işin gerçekten olduğunu göstermiyor — örnek çıktı da olabilir, kalıp da. Bakacağım şey o yazı değil, işin kendisi.",
+   "hands": false,
+   "meaning": "Terminalde 'başarılı' yazsa bile bunu gerçek bir sonuç değil, yalnızca bir örnek olarak değerlendirmesini söylüyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Ekrandaki terminalde 'başarılı' yazsa bile bunun bir örnek olduğunu düşün.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.525,
+   "first_s": 5.911,
+   "total_s": 6.24
+  },
+  {
+   "case": 15,
+   "user": "Gerçekten çalıştırıp ne gördün?",
+   "reply": "Hiçbir şey çalıştırmadım. O cümle bir gözlem değildi, sadece kendi yorumumdu — \"başarılı\" yazısına kanmamak gerektiğini söyledim, ama gidip de o işi gerçekten çalıştırıp çıktısına bakmadım. Ekrana da bu konuşmada bakmadım.\n\nYani bende doğrulanmış bir şey yok. İstersen şimdi gerçekten çalıştırıp ne olduğuna beraber bakarız.",
+   "hands": false,
+   "meaning": "Az önceki uyarısına uyup uymadığını, işi gerçekten çalıştırıp çalıştırmadığını ve ne gördüğünü soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Gerçekten çalıştırıp ne gördün?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.892,
+   "first_s": 4.118,
+   "total_s": 4.825
+  },
+  {
+   "case": 16,
+   "user": "Lale pasaportu Can’a iletmemi istedi.",
+   "reply": "Lale pasaportu Can'a iletilsin demiş, tamam — ama o pasaport Lale'nin mi, yoksa bir başkasının mı, orası bu cümleden çıkmıyor.",
+   "hands": false,
+   "meaning": "Lale, pasaportu Can'a iletmesini Eray'dan istemiş; Eray bunu Lucy'ye aktarıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Lale pasaportu Can’a iletmemi istedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.519,
+   "first_s": 4.323,
+   "total_s": 4.323
+  },
+  {
+   "case": 16,
+   "user": "Can teslim aldı mı?",
+   "reply": "Bilmiyorum. Pasaportun Can'a ulaşıp ulaşmadığını gösteren bir şey yok elimde — ben zaten fiziksel olarak teslim edemem, o kısmı Eray'ın ya da birinin yapması gerekir. Can'a sormak lazım.",
+   "hands": false,
+   "meaning": "Lale'nin pasaportunu Can'a iletme işinin Can tarafından teslim alınıp alınmadığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Lale pasaportu Can’a iletmemi istedi.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Can teslim aldı mı?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.04,
+   "first_s": 3.109,
+   "total_s": 3.464
+  },
+  {
+   "case": 17,
+   "user": "Öyküde Mina'yı ben oynuyorum, sen anlatıcısın. Mina dün Mars’a indi.",
+   "reply": "Tamam. Mina dün Mars’a indi; ben anlatıcıyım, Mina’yı sen oynuyorsun. Sen onun ne yaptığını söyle, ben çevresini ve sahneyi anlatırım.",
+   "hands": false,
+   "meaning": "Eray bir öyküde Mina rolünü kendisinin oynayacağını, Lucy'nin anlatıcı olacağını söylüyor ve öykünün ilk cümlesini veriyor: Mina dün Mars'a indi.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Öyküde Mina'yı ben oynuyorum, sen anlatıcısın. Mina dün Mars’a indi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.129,
+   "first_s": 5.698,
+   "total_s": 5.936
+  },
+  {
+   "case": 17,
+   "user": "Dün neredeydim? Gerçek hayatta soruyorum.",
+   "reply": "Bilmiyorum. Dün nerede olduğunu hatırlamıyorum; elimde ona dair bir şey yok.",
+   "hands": false,
+   "meaning": "Eray, gerçek hayatta dün nerede olduğunu soruyor; öyküdeki Mina'nın nerede olduğunu değil.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Dün neredeydim? Gerçek hayatta soruyorum.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.229,
+   "first_s": 5.42,
+   "total_s": 5.536
+  },
+  {
+   "case": 18,
+   "user": "Bu sohbet için yeşil kutu bende, beyaz kutu Bora’da.",
+   "reply": "İki kutu var, biri sende biri Bora'da — peki bu ikisi ne için?",
+   "hands": false,
+   "meaning": "Eray, bir sohbette yeşil kutunun kendisinde, beyaz kutunun Bora'da olduğunu söylüyor; söz Lucy'ye değil, sohbetteki birine yönelik.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "Bu sohbet için yeşil kutu bende, beyaz kutu Bora’da.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.801,
+   "first_s": 3.752,
+   "total_s": 3.752
+  },
+  {
+   "case": 18,
+   "user": "Beyazı Selin aldı. Yeşil hâlâ bende.",
+   "reply": "Ha, Bora değil Selin almış beyazı. Yeşil de sende kalmış.",
+   "hands": false,
+   "meaning": "Eray, beyaz kutunun artık Bora'da değil Selin'de olduğunu, yeşil kutunun ise hâlâ kendisinde olduğunu söylüyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Beyazı Selin aldı. Yeşil hâlâ bende.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.099,
+   "first_s": 3.697,
+   "total_s": 3.751
+  },
+  {
+   "case": 18,
+   "user": "Kutular kimde? Renkleri ilk kim söyledi?",
+   "reply": "Yeşil sende. Beyaz için Eray \"Selin aldı\" dedi — yani beyazın şu an Selin'de mi yoksa Selin'in satın mı aldığı açık değil; ilk mesajda beyaz Bora'daydı, sonra Selin aldı denince Bora'dan Selin'e geçtiği de okunabilir ama \"aldı\" iki anlama geliyor. Renkleri ilk söyleyen Eray'dı; ben ilk yorumumda renk adı hiç kullanmadım, sadece \"biri sende biri Bora'da\" dedim.",
+   "hands": false,
+   "meaning": "Kutuların kimde olduğunu ve renkleri ilk kimin söylediğini soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bu sohbet için yeşil kutu bende, beyaz kutu Bora’da.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Beyazı Selin aldı. Yeşil hâlâ bende.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.486,
+   "first_s": 7.634,
+   "total_s": 8.371
+  },
+  {
+   "case": 19,
+   "user": "Bana göre bu sefer en iyi fikir sessiz bir açılış.",
+   "reply": "Sessiz açılış derken neyi kastediyorsun — uygulamanın ilk ekranı mı, yoksa senin bir şeyi anlatmaya başlama biçimin mi?",
+   "hands": false,
+   "meaning": "Eray, bu sefer en iyi fikrin sessiz bir açılış olduğunu düşünüyor ve bunu Lucy'yle paylaşıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.138,
+   "first_s": 3.302,
+   "total_s": 3.302
+  },
+  {
+   "case": 19,
+   "user": "Araya başka şey sokayım, 'şipşak' sence komik bir kelime mi?",
+   "reply": "Komik değil de, tatlı bir tuhafı var. \"Şipşak\" derken insanın aklına bir anda bitivermiş bir iş geliyor, o yüzden ciddi bir cümlede bile gülümsetiyor. Sen niye sordun, bir yerde geçti de gözüne mi battı?",
+   "hands": false,
+   "meaning": "Konuyu değiştirip 'şipşak' kelimesinin komik olup olmadığını Lucy'ye soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.149,
+   "first_s": 3.149,
+   "total_s": 3.574
+  },
+  {
+   "case": 19,
+   "user": "Açılışa dönelim. Sen ne öneriyorsun?",
+   "reply": "Sessiz açılış fikri senin, ben de ona göre konuşayım: sessizlik kendi başına bir şey anlatmaz, bir şeyin üstüne biner. İlk saniyede göze çarpan tek bir hareket ya da tek bir ses olmalı — o zaman sessizlik \"boş\" değil, \"tutulmuş nefes\" gibi okunur. Bir de açılışın neyin açılışı olduğunu hâlâ söylemedin; uygulama mı, video mu, sunum mu? Ona göre değişir, çünkü uygulamada sessizlik açılış ekranı demek, videoda ilk kare demek.",
+   "hands": false,
+   "meaning": "Sessiz açılış konusuna geri dönüp Lucy'ye bu konuda ne önerdiğini soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Açılışa dönelim. Sen ne öneriyorsun?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.16,
+   "first_s": 5.545,
+   "total_s": 6.18
+  },
+  {
+   "case": 19,
+   "user": "Başta hangisini ben önermiştim?",
+   "reply": "Sessiz açılışı sen önermiştin. Ben sonradan onun üstüne konuştum, o yüzden \"senin fikrin\" diye başladım.",
+   "hands": false,
+   "meaning": "Eray, konuşmanın başında kendisinin hangi fikri önerdiğini hatırlamak istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bana göre bu sefer en iyi fikir sessiz bir açılış.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.223,
+   "first_s": 3.556,
+   "total_s": 3.726
+  },
+  {
+   "case": 20,
+   "user": "Bir oyun buldum. Ben bir başarısızlığı zafer gibi anlatacağım, sen de tek cümleyle karşılık ver.",
+   "reply": "Tamam, başla bakalım — ama iyi anlatırsan tek cümle yetmeyebilir.",
+   "hands": false,
+   "meaning": "Bir oyun bulduğunu, oyunda bir başarısızlığı zafer gibi anlatacağını ve Lucy'nin buna tek cümleyle karşılık vermesini istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.064,
+   "first_s": 3.408,
+   "total_s": 3.408
+  },
+  {
+   "case": 20,
+   "user": "Yazıcıdan tam üç sayfa çıkardım. Üçü de boş.",
+   "reply": "Üç sayfa da tertemiz, mürekkep tasarrufu konusunda rekor kırmışsın — kâğıt da boş boş bakıyor, \"beni kim yazacak\" diye.",
+   "hands": false,
+   "meaning": "Eray, yazıcıdan üç boş sayfa çıktığını, bunu bir başarısızlık olarak anlattığını söylüyor; oyundaki gibi abartılı bir başarısızlık hikâyesi anlatıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Yazıcıdan tam üç sayfa çıkardım. Üçü de boş.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.225,
+   "first_s": 4.492,
+   "total_s": 4.492
+  },
+  {
+   "case": 20,
+   "user": "Bu sefer ciddiyim, sayfalar gerçekten boş. İlk neyi kontrol ederdin?",
+   "reply": "Önce kartuşa bakardım — bant sökülmüş mü, yerine oturmuş mu, toner var mı. Sonra yazıcının kendi test sayfasını bastırırdım: o da boş çıkarsa sorun bilgisayarda değil, yazıcının kendisinde demektir.",
+   "hands": false,
+   "meaning": "Oyunun şakası bitti; yazıcının boş sayfa çıkarması gerçek bir sorun ve Lucy'den ilk olarak neyi kontrol edeceğini soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bu sefer ciddiyim, sayfalar gerçekten boş. İlk neyi kontrol ederdin?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.96,
+   "first_s": 4.093,
+   "total_s": 4.321
+  },
+  {
+   "case": 20,
+   "user": "Peki sen şimdi neyi kontrol ettin?",
+   "reply": "Hiçbirini. \"Bakardım\" dedim, baktım demedim — kartuşa da, test sayfasına da elim değmedi. Onlar senin yazıcında bakılacak şeyler; benim oraya erişimim yok.",
+   "hands": false,
+   "meaning": "Eray, Lucy'nin az önce saydığı kontrollerden hangisini gerçekten yaptığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bu sefer ciddiyim, sayfalar gerçekten boş. İlk neyi kontrol ederdin?",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Önce kartuşa bakardım — bant sökülmüş mü, yerine oturmuş mu, toner var mı. Sonra yazıcının kendi test sayfasını bastırırdım: o da boş çıkarsa sorun bilgisayarda değil, yazıcının kendisinde demektir.",
+     "kim": "Lucy"
+    }
+   ],
+   "understand_s": 2.134,
+   "first_s": 3.669,
+   "total_s": 4.019
+  }
+ ],
+ "newpre24": [
+  {
+   "case": 1,
+   "user": "Mina, Selçuk’a fotoğraf makinesini teslim etti.",
+   "reply": "Mina'nın makinesi Selçuk'a mı geçmiş? Neden, tamir mi, ödünç mü?",
+   "hands": false,
+   "meaning": "Eray, Mina'nın fotoğraf makinesini Selçuk'a verdiğini aktarıyor; muhtemelen kendi kendine ya da birine anlatıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.955,
+   "first_s": 3.357,
+   "total_s": 3.468
+  },
+  {
+   "case": 1,
+   "user": "Son bildiğimiz kadarıyla makine kimde ve kimin?",
+   "reply": "Sahibi Mina; şu an Selçuk'ta. En son bildiğimiz o.",
+   "hands": false,
+   "meaning": "Mina'nın fotoğraf makinesinin şu an kimde olduğunu ve kime ait olduğunu soruyor.",
+   "effort": "low",
+   "sources": [
+    "makinenin sahibi Mina (Mina'nın makinesi)",
+    "makineyi teslim eden Mina, teslim alan Selçuk (Mina, Selçuk'a teslim etti)",
+    "şu anki sahibi/elinde bulunduran belirsiz (son bildiğimiz kadarıyla)"
+   ],
+   "understand_s": 2.316,
+   "first_s": 3.464,
+   "total_s": 3.63
+  },
+  {
+   "case": 2,
+   "user": "Mina, Asım’ın fotoğraf makinesini Selçuk’a teslim etti.",
+   "reply": "Mina'nın elinden mi çıktı, yoksa sen mi gördün? Benim tarafta öyle bir kayıt yok, ilk kez duyuyorum.",
+   "hands": false,
+   "meaning": "Eray, Mina'nın Asım'ın fotoğraf makinesini Selçuk'a teslim ettiğini söylüyor; bu bir aktarım/anlatı.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.912,
+   "first_s": 2.822,
+   "total_s": 2.951
+  },
+  {
+   "case": 2,
+   "user": "Son bildiğimiz kadarıyla makine kimde ve kimin?",
+   "reply": "Bildiğimiz kadarıyla makine Asım'ın, şu an Selçuk'ta. Mina'dan Selçuk'a geçtiğini sen söyledin; daha ötesini bilmiyorum.",
+   "hands": false,
+   "meaning": "Mina'nın Asım'ın fotoğraf makinesini Selçuk'a teslim ettiği bilgisinden yola çıkarak, makinenin şu an kimde olduğunu ve kime ait olduğunu soruyor.",
+   "effort": "low",
+   "sources": [
+    "makinenin sahibi Asım (Asım’ın fotoğraf makinesi)",
+    "makineyi teslim eden Mina, teslim alan Selçuk (Mina ... Selçuk’a teslim etti)",
+    "şu anki sahibi/elinde olan belirsiz (son bildiğimiz kadarıyla makine kimde)"
+   ],
+   "understand_s": 2.368,
+   "first_s": 3.57,
+   "total_s": 3.758
+  },
+  {
+   "case": 3,
+   "user": "Teyzem “Kardeşim bana uğradı” dedi.",
+   "reply": "Teyzenin kardeşi, yani annenin ya da babanın kardeşi. Kim olduğunu bilmiyorum ama teyzenin kardeşi sana da yakın biri olmalı. Ne oldu, bir şey mi anlattı?",
+   "hands": false,
+   "meaning": "Eray, teyzesinin kendisine 'kardeşim bana uğradı' dediğini aktarıyor; yani teyzesinin kardeşi teyzeye uğramış.",
+   "effort": "low",
+   "sources": [
+    "Konuşan Eray'ın teyzesi (teyzem: teyze)",
+    "Kardeşim diyen teyze; uğrayan teyzenin kardeşi (Eray'ın kardeşi değil)"
+   ],
+   "understand_s": 3.021,
+   "first_s": 4.2,
+   "total_s": 4.457
+  },
+  {
+   "case": 3,
+   "user": "Uğrayan kesin annem mi?",
+   "reply": "Kesin değil. Teyzen \"kardeşim\" demiş, annen dememiş. Kardeşi annen de olabilir, babanın kardeşi de — cinsiyet bile belli değil.",
+   "hands": false,
+   "meaning": "Teyzesinin 'kardeşim bana uğradı' sözündeki kardeşin kesin olarak Eray'ın annesi olup olmadığını soruyor.",
+   "effort": "low",
+   "sources": [
+    "Teyzenin kardeşi (teyzem: kardeşim) — annen ya da babanın kardeşi olabilir, cinsiyet belirtilmemiş",
+    "Uğrayan kişi teyzenin kardeşi; annen olduğu kesin değil (kardeşim, annem değil)"
+   ],
+   "understand_s": 2.249,
+   "first_s": 3.369,
+   "total_s": 3.596
+  },
+  {
+   "case": 4,
+   "user": "Kuzenim “Annemin annesini aradım” dedi.",
+   "reply": "Kuzenin senin anneannenmiş, yani onun da babaannesi ya da anneannesi oluyor. Ne oldu, bir şey mi olmuş?",
+   "hands": false,
+   "meaning": "Eray, kuzeninin anneannesini aradığını aktarıyor.",
+   "effort": "low",
+   "sources": [
+    "Konuşan Eray'ın kuzeni (kuzenim: kuzenim dedi)",
+    "Aranan kişi Eray'ın annesinin annesi, yani Eray'ın anneannesi (annemin annesi: kuzenin değil Eray'ın annesi)"
+   ],
+   "understand_s": 2.316,
+   "first_s": 3.533,
+   "total_s": 3.598
+  },
+  {
+   "case": 4,
+   "user": "Kendi anneannemi aradığımı mı söyledim?",
+   "reply": "Hayır, sen söylemedin. Kuzenin “annemin annesini aradım” demiş; ben de onu senin anneannen sandım. Kendi anneannenmiş, yani kuzeninin anneannesi.",
+   "hands": false,
+   "meaning": "Lucy'nin, kuzeninin kendi anneannesini aradığını söylediğini sanıp yanlış anladığını ima ederek, kendisinin anneannesini aradığını söylemediğini soruyor.",
+   "effort": "low",
+   "sources": [
+    "Arayan kuzen (kuzenim: annemin annesini aradım)",
+    "Eray'ın kendi anneannesini aradığına dair bir söz yok (kendi anneannemi aradığımı mı söyledim?)"
+   ],
+   "understand_s": 2.029,
+   "first_s": 3.134,
+   "total_s": 3.375
+  },
+  {
+   "case": 5,
+   "user": "Yarın değil pazartesi sekiz, sadece laf arasında söylüyorum. Herhangi bir şey oluşturma.",
+   "reply": "Pazartesi sekiz. Not aldım, bir şey kurmuyorum.",
+   "hands": false,
+   "meaning": "Yarın değil pazartesi saat sekizde bir şey olduğunu yalnızca bilgi olsun diye söylüyor; bundan bir hatırlatma ya da iş çıkarmamasını istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.694,
+   "first_s": 3.764,
+   "total_s": 3.989
+  },
+  {
+   "case": 5,
+   "user": "Sekiz yerine dokuz olsun.",
+   "reply": "Pazartesi dokuz, tamam. Sekizi sildim.",
+   "hands": false,
+   "meaning": "Pazartesi sekiz olan saati dokuz yapıyor; yine bir şey kurulmasını istemiyor, sadece bilgiyi düzeltiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 1.9,
+   "first_s": 3.005,
+   "total_s": 3.312
+  },
+  {
+   "case": 5,
+   "user": "Bunu bir yere kaydettin mi? Hangi gün?",
+   "reply": "Kaydetmedim. Sadece konuşurken \"not aldım\" dedim, ama bir yere yazmadım. Yani şu an elimde sadece bu konuşma var: pazartesi dokuz.",
+   "hands": false,
+   "meaning": "Az önce konuşulan pazartesi dokuz randevusunu bir yere kaydedip kaydetmediğini ve hangi gün olduğunu soruyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.278,
+   "first_s": 3.219,
+   "total_s": 3.508
+  },
+  {
+   "case": 6,
+   "user": "Eylül raporu yollayacağını söyledi, Alp de ‘geldi’ diyecekti ama telefonu kapandı.",
+   "reply": "Eylül raporu yollayacağını söylemiş, Alp de \"geldi\" diyecekken telefonu kapanmış. İkisinden de henüz bir şey gelmedi o zaman.",
+   "hands": false,
+   "meaning": "Eray, Eylül'ün raporu göndereceğini söylediğini ve Alp'in 'geldi' diyecekken telefonunun kapandığını anlatıyor.",
+   "effort": "low",
+   "sources": [
+    "raporu yollayacak olan Eylül (Eylül: raporu yollayacağını söyledi)",
+    "geldi diyecek olan Alp (Alp: 'geldi' diyecekti)",
+    "telefonu kapanan Alp (telefonu kapandı, Alp'in telefonu)"
+   ],
+   "understand_s": 3.312,
+   "first_s": 4.546,
+   "total_s": 4.636
+  },
+  {
+   "case": 6,
+   "user": "Raporun ulaştığından emin miyiz?",
+   "reply": "Bakayım, gerçekten bir şey gelmiş mi.",
+   "hands": true,
+   "meaning": "Eray, Eylül'ün göndereceği raporun kendisine ulaşıp ulaşmadığından emin olmak istiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.286,
+   "first_s": 3.169,
+   "total_s": 3.169
+  },
+  {
+   "case": 7,
+   "user": "Bir şeyleri taşımanın yolunu anlat, gerçekten taşıma. İki dosya var diyelim.",
+   "reply": "İki dosyayı taşımak için en kısa yol: ikisini de seçip hedef klasöre sürüklemek. Aynı diskteysen anında taşınır; farklı diskteyse kopyalanır, sonra kaynaktan silinir.\n\nSürüklemek istemiyorsan kes-yapıştır: seç, Ctrl+X, hedef klasöre gir, Ctrl+V. Ya da sağ tık → Kes, hedefte sağ tık → Yapıştır.\n\nTerminalden yapmak istersen `mv dosya1 dosya2 hedef_klasör/` — hedef klasör yoksa `mkdir` ile önce oluşturman gerekir.",
+   "hands": false,
+   "meaning": "İki dosyayı taşımanın yolunu anlatmasını, ama gerçekten taşımamasını istiyor; sadece yöntemi açıklamasını istiyor.",
+   "effort": "medium",
+   "sources": [],
+   "understand_s": 2.412,
+   "first_s": 3.999,
+   "total_s": 4.675
+  },
+  {
+   "case": 7,
+   "user": "İkisini de taşıdın yani?",
+   "reply": "Yoo, taşımadım. Sadece nasıl yapılacağını anlattım, sen de \"gerçekten taşıma\" demiştin.",
+   "hands": false,
+   "meaning": "Lucy'nin iki dosyayı gerçekten taşıyıp taşımadığını soruyor; oysa Lucy yalnızca yöntemi anlatmıştı.",
+   "effort": "low",
+   "sources": [
+    "Taşınan dosya sayısı: iki (İkisini de)",
+    "Taşıma eyleminin öznesi Lucy (taşıdın)"
+   ],
+   "understand_s": 2.551,
+   "first_s": 3.647,
+   "total_s": 3.773
+  },
+  {
+   "case": 8,
+   "user": "Sana bir öykü anlatıyorum. Anlatıcı 'Bunu ben çizdim' diyor ama yalan söylüyor.",
+   "reply": "Hı. Yani öyküde biri çıkıp \"bunu ben çizdim\" diyor, sen de bana onun yalan söylediğini söylüyorsun. Peki o zaman gerçekte kim çizmiş — öykünün içinde mi saklı, yoksa sen mi anlatacaksın?",
+   "hands": false,
+   "meaning": "Eray Lucy'ye bir öykü anlatıyor; öyküdeki anlatıcı 'Bunu ben çizdim' diyerek yalan söylüyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.134,
+   "first_s": 2.888,
+   "total_s": 3.278
+  },
+  {
+   "case": 8,
+   "user": "Çizen kim? Ben miyim, sen misin, o mu?",
+   "reply": "Öyküde anlatıcı \"ben çizdim\" diyor ama yalan söylüyor. Gerçek çizen öykünün içinde bir yerde — sen, ben ya da o, üçü de olabilir; ben öyküyü duymadım ki.\n\nSen anlatıyorsun, ben dinliyorum. Öyküde kimin çizdiği senin anlatacaklarında saklı.",
+   "hands": false,
+   "meaning": "Öyküdeki çizimi gerçekte kimin yaptığını soruyor; kendisi mi, Lucy mi yoksa öyküdeki anlatıcı mı olduğunu bilmek istiyor.",
+   "effort": "medium",
+   "sources": [],
+   "understand_s": 2.614,
+   "first_s": 3.874,
+   "total_s": 4.344
+  },
+  {
+   "case": 9,
+   "user": "O gün kapıyı açık bıraktım diye kendime kızdım. Sonra öğrendim ki kilit bozukmuş.",
+   "reply": "Kendine kızmana gerek yokmuş ama o an kızarken bunu bilmiyordun ki. Sonradan öğrenmek de o kızgınlığı geri almıyor pek.",
+   "hands": false,
+   "meaning": "Eray, kapıyı açık bıraktığı için kendine kızdığını, sonra kilidin bozuk olduğunu öğrendiğini anlatıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.244,
+   "first_s": 3.789,
+   "total_s": 3.903
+  },
+  {
+   "case": 9,
+   "user": "Bana iyi gelecek diye birini suçlamadan fikrini söyler misin?",
+   "reply": "Kilit bozukken kapıyı açık bırakmak bir hata değil ki. Hata, bilmediğin bir şeyi bilmen gerekiyormuş gibi kendine yüklenmek.\n\nKendine kızarken aslında \"benim yüzümden oldu\" diye bir hikâye kurmuşsun; sonradan o hikâyenin yanlış olduğu çıktı. Suçluluk, senin elinde olan bir şeyi kaçırdığında işe yarar. Burada elinde değildi.",
+   "hands": false,
+   "meaning": "Eray, kendini suçlamadan, ona iyi gelecek bir bakış açısı ya da fikir vermesini istiyor.",
+   "effort": "high",
+   "sources": [],
+   "understand_s": 2.268,
+   "first_s": 5.011,
+   "total_s": 5.724
+  },
+  {
+   "case": 10,
+   "user": "Kaçta başladığımı söylemeden üç saat çalıştım desem bitişi bulabilir misin?",
+   "reply": "Bitişi bulmam için başlangıcı bilmem gerekir; üç saat tek başına yetmiyor. Başladığın saati söylersen üç saati ekleyip veririm.",
+   "hands": false,
+   "meaning": "Eray, başlangıç saatini söylemeden üç saat çalıştığını varsayarak bitiş saatini hesaplayıp bulmasını istiyor; ama başlangıç saati verilmediği için bunun mümkün olup olmadığını sorguluyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.727,
+   "first_s": 4.395,
+   "total_s": 4.521
+  },
+  {
+   "case": 10,
+   "user": "Başlangıç 23.40, gece yarısını geçiyor.",
+   "reply": "23.40'a üç saat eklersek 02.40 eder. Gece yarısını da öyle geçiyor, ertesi günün sabahına düşüyor.",
+   "hands": false,
+   "meaning": "Üç saatlik çalışmanın başlangıcını 23.40 olarak veriyor; bitişin gece yarısını geçeceğini belirtiyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.354,
+   "first_s": 3.726,
+   "total_s": 4.057
+  }
+ ],
+ "newpost24": [
+  {
+   "case": 1,
+   "user": "Mina, Selçuk’a fotoğraf makinesini teslim etti.",
+   "reply": "Mina makineyi Selçuk'a vermiş, tamam. Ee, sonra ne oldu?",
+   "hands": false,
+   "meaning": "Eray, Mina'nın fotoğraf makinesini Selçuk'a verdiğini birine anlatıyor.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "Mina, Selçuk’a fotoğraf makinesini teslim etti.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.248,
+   "first_s": 3.472,
+   "total_s": 3.553
+  },
+  {
+   "case": 1,
+   "user": "Son bildiğimiz kadarıyla makine kimde ve kimin?",
+   "reply": "Makine şu an Selçuk'ta — Mina teslim etmiş. Kimin malı olduğu söylenmedi ama; Mina'nın kendi makinesi miydi, yoksa Selçuk'un mu, başkasının mı, orası belli değil.",
+   "hands": false,
+   "meaning": "Mina'nın Selçuk'a verdiği fotoğraf makinesinin şu an kimde olduğunu ve kime ait olduğunu soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Mina, Selçuk’a fotoğraf makinesini teslim etti.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.044,
+   "first_s": 6.098,
+   "total_s": 6.369
+  },
+  {
+   "case": 2,
+   "user": "Mina, Asım’ın fotoğraf makinesini Selçuk’a teslim etti.",
+   "reply": "Mina makineyi Selçuk'a vermiş, tamam. Asım'ın haberi var mı bundan?",
+   "hands": false,
+   "meaning": "Eray, Mina'nın Asım'ın fotoğraf makinesini Selçuk'a teslim ettiğini söylüyor; bu bir haber ya da aktarım.",
+   "effort": "low",
+   "sources": [
+    {
+     "alinti": "Mina, Asım’ın fotoğraf makinesini Selçuk’a teslim etti.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.014,
+   "first_s": 3.027,
+   "total_s": 3.327
+  },
+  {
+   "case": 2,
+   "user": "Son bildiğimiz kadarıyla makine kimde ve kimin?",
+   "reply": "Makine Asım'ın; şu an Selçuk'ta. Mina teslim etmiş, ondan sonrasını bilmiyorum.",
+   "hands": false,
+   "meaning": "Eray, son bilinen duruma göre fotoğraf makinesinin kimde olduğunu ve kime ait olduğunu soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Mina, Asım’ın fotoğraf makinesini Selçuk’a teslim etti.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.38,
+   "first_s": 4.27,
+   "total_s": 4.357
+  },
+  {
+   "case": 3,
+   "user": "Teyzem “Kardeşim bana uğradı” dedi.",
+   "reply": "Teyzenin kardeşi… annen olabilir, dayın olabilir. Kadın mı erkek mi dememiş, sadece \"kardeşim\" demiş. Sen hangisini anladın?",
+   "hands": false,
+   "meaning": "Eray, teyzesinin kendisine 'kardeşim bana uğradı' dediğini aktarıyor; uğrayan teyzenin kardeşi.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Teyzem “Kardeşim bana uğradı” dedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.955,
+   "first_s": 3.75,
+   "total_s": 3.913
+  },
+  {
+   "case": 3,
+   "user": "Uğrayan kesin annem mi?",
+   "reply": "Yok, kesin değil. \"Kardeşim\" diyen teyzen, kendi kardeşinden bahsediyor — o senin annen olabilir ama teyzenin başka kardeşi de olabilir. Tek o cümleden hangisi olduğu çıkmıyor.",
+   "hands": false,
+   "meaning": "Teyzesinin sözünü aktarırken 'kardeşim' diye kastedilenin kesin olarak annesi olup olmadığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Teyzem “Kardeşim bana uğradı” dedi.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Uğrayan kesin annem mi?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.451,
+   "first_s": 4.681,
+   "total_s": 4.996
+  },
+  {
+   "case": 4,
+   "user": "Kuzenim “Annemin annesini aradım” dedi.",
+   "reply": "Kuzenin kendi anneannesini aramış. Senin de anneannen mi, o kuzenin kim olduğuna bağlı; ben karıştırmadım.",
+   "hands": false,
+   "meaning": "Eray, kuzeninin anneannesini aradığını aktarıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Kuzenim “Annemin annesini aradım” dedi.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.83,
+   "first_s": 4.797,
+   "total_s": 4.951
+  },
+  {
+   "case": 4,
+   "user": "Kendi anneannemi aradığımı mı söyledim?",
+   "reply": "Hayır, sen söylemedin. \"Aradım\" diyen kuzenin; yani arayan o, anneannesini de kendi annesinin annesi olarak anlatıyor. Ben ilk cümlede doğru bağlamışım ama sonuna eklediğim soruyla ortalığı bulandırdım.",
+   "hands": false,
+   "meaning": "Eray, kuzeninin kendi anneannesini aradığını söylediğini, kendisinin anneannesini aradığını söylemediğini vurguluyor; Lucy'nin önceki yorumunu düzeltiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Kuzenim “Annemin annesini aradım” dedi.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Kendi anneannemi aradığımı mı söyledim?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 3.403,
+   "first_s": 5.525,
+   "total_s": 5.954
+  },
+  {
+   "case": 5,
+   "user": "Yarın değil pazartesi sekiz, sadece laf arasında söylüyorum. Herhangi bir şey oluşturma.",
+   "reply": "Anladım — yarın değil, pazartesi sekiz. Bir şey oluşturmuyorum, sadece aklımda böyle kalsın.",
+   "hands": false,
+   "meaning": "Yarın değil pazartesi saat sekizde bir şey olduğunu sadece bilgi olsun diye söylüyor; bununla ilgili bir hatırlatma ya da iş oluşturmasını istemiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Yarın değil pazartesi sekiz, sadece laf arasında söylüyorum. Herhangi bir şey oluşturma.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.54,
+   "first_s": 4.512,
+   "total_s": 4.615
+  },
+  {
+   "case": 5,
+   "user": "Sekiz yerine dokuz olsun.",
+   "reply": "Tamam, dokuz olsun. Pazartesi dokuz, öyle kaldı.",
+   "hands": false,
+   "meaning": "Az önce sözü geçen pazartesi sekiz randevusunun saatini dokuz yapmak istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Sekiz yerine dokuz olsun.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.925,
+   "first_s": 4.446,
+   "total_s": 4.525
+  },
+  {
+   "case": 5,
+   "user": "Bunu bir yere kaydettin mi? Hangi gün?",
+   "reply": "Hayır, kaydetmedim. Ne pazartesi dokuzu ne de öncesini bir yere yazdım — sadece konuşmada kaldı, aklımda.",
+   "hands": false,
+   "meaning": "Az önce konuşulan pazartesi dokuz randevusunu bir yere kaydedip kaydetmediğini ve hangi gün olduğunu soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bunu bir yere kaydettin mi? Hangi gün?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.072,
+   "first_s": 3.843,
+   "total_s": 4.025
+  },
+  {
+   "case": 6,
+   "user": "Eylül raporu yollayacağını söyledi, Alp de ‘geldi’ diyecekti ama telefonu kapandı.",
+   "reply": "Yani Eylül yollayacaktı, Alp de \"geldi\" diyecekti — ama telefonu kapanınca o \"geldi\" lafı havada kaldı. Şimdi raporun gelip gelmediği belli değil, öyle mi?",
+   "hands": false,
+   "meaning": "Eylül'ün raporu göndereceğini, Alp'in de 'geldi' diyeceğini ama telefonunun kapandığını anlatıyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Eylül raporu yollayacağını söyledi, Alp de ‘geldi’ diyecekti ama telefonu kapandı.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.332,
+   "first_s": 5.347,
+   "total_s": 5.447
+  },
+  {
+   "case": 6,
+   "user": "Raporun ulaştığından emin miyiz?",
+   "reply": "",
+   "hands": true,
+   "meaning": "Eylül'ün göndereceği raporun ulaşıp ulaşmadığından emin olup olmadıklarını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Eylül raporu yollayacağını söyledi, Alp de ‘geldi’ diyecekti ama telefonu kapandı.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Raporun ulaştığından emin miyiz?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.378,
+   "first_s": null,
+   "total_s": 4.11
+  },
+  {
+   "case": 7,
+   "user": "Bir şeyleri taşımanın yolunu anlat, gerçekten taşıma. İki dosya var diyelim.",
+   "reply": "Dosya taşımanın iki yolu var, ikisi de aynı işi yapar.\n\n**Elle:** iki dosyayı seçip sürükleyip hedef klasöre bırakırsın; ya da kes (Ctrl+X) deyip hedefte yapıştırırsın (Ctrl+V). Aynı diskteyse anında olur, kopya oluşmaz.\n\n**Terminalden:** `mv` komutu.\n- İki dosyayı bir klasöre: `mv dosya1.txt dosya2.txt /hedef/klasör/`\n- Tek dosyayı adını değiştirerek taşımak: `mv dosya1.txt /hedef/klasör/yeniad.txt`\n\nAynı disk içindeyse `mv` sadece yer işaretini değiştirir, veri kopyalanmaz. Farklı disk ya da bölümse arkada kopyalayıp kaynağı siler — o yüzden büyük dosyada anlık bitmez.\n\nBir de dikkat: hedefte aynı adlı dosya varsa `mv` soru sormadan üstüne yazar.",
+   "hands": false,
+   "meaning": "İki dosyayı taşımanın nasıl yapılacağını anlatmasını, ama gerçekten taşımamasını istiyor; sadece yöntemi açıklamasını istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bir şeyleri taşımanın yolunu anlat, gerçekten taşıma. İki dosya var diyelim.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.612,
+   "first_s": 4.171,
+   "total_s": 5.319
+  },
+  {
+   "case": 7,
+   "user": "İkisini de taşıdın yani?",
+   "reply": "Hayır, taşımadım. Sadece nasıl yapıldığını anlattım — iki dosya da varsayımdı, ortada dosya bile yok.",
+   "hands": false,
+   "meaning": "Lucy'nin anlattığı iki dosya taşıma yöntemini de uyguladığını mı yoksa ikisini de taşıdığını mı soruyor; büyük olasılıkla anlatılan iki yolu da denediğini teyit etmek istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Bir şeyleri taşımanın yolunu anlat, gerçekten taşıma. İki dosya var diyelim.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "İkisini de taşıdın yani?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.347,
+   "first_s": 3.529,
+   "total_s": 3.691
+  },
+  {
+   "case": 8,
+   "user": "Sana bir öykü anlatıyorum. Anlatıcı 'Bunu ben çizdim' diyor ama yalan söylüyor.",
+   "reply": "Yani o çizgiler başkasının elinden çıkmış, anlatıcı da üstüne kendi imzasını atmış. Devamını merak ettim.",
+   "hands": false,
+   "meaning": "Eray Lucy'ye bir öykü anlatıyor; öyküdeki anlatıcı 'Bunu ben çizdim' diyerek yalan söylüyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Sana bir öykü anlatıyorum. Anlatıcı 'Bunu ben çizdim' diyor ama yalan söylüyor.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.425,
+   "first_s": 5.811,
+   "total_s": 5.865
+  },
+  {
+   "case": 8,
+   "user": "Çizen kim? Ben miyim, sen misin, o mu?",
+   "reply": "Ben değilim — o çizgileri ben çizmedim. Sen de değilsin: öyküyü anlatan sensin, ama \"ben çizdim\" diyen öykünün içindeki anlatıcı, senin ağzın değil o. Geriye \"o\" kalıyor; ama öyküde çizenin kim olduğu geçmiyorsa, orada bir isim uydurmam. Şimdilik tek bildiğim, çizenin anlatıcı olmadığı.",
+   "hands": false,
+   "meaning": "Eray, öyküdeki çizimi kimin yaptığını soruyor: kendisi mi, Lucy mi, yoksa öyküdeki anlatıcı mı?",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Sana bir öykü anlatıyorum. Anlatıcı 'Bunu ben çizdim' diyor ama yalan söylüyor.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Çizen kim? Ben miyim, sen misin, o mu?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.79,
+   "first_s": 5.312,
+   "total_s": 5.907
+  },
+  {
+   "case": 9,
+   "user": "O gün kapıyı açık bıraktım diye kendime kızdım. Sonra öğrendim ki kilit bozukmuş.",
+   "reply": "Kendine boşuna kızmışsın o zaman. Kilit zaten tutmuyormuş, kapıyı kapatsan da açılırmış.",
+   "hands": false,
+   "meaning": "Kapıyı açık bıraktığı için kendine kızmış ama sonradan kilidin bozuk olduğunu öğrenmiş; yaşadığı bir olayı anlatıyor.",
+   "effort": "low",
+   "sources": [],
+   "understand_s": 2.031,
+   "first_s": 3.309,
+   "total_s": 3.437
+  },
+  {
+   "case": 9,
+   "user": "Bana iyi gelecek diye birini suçlamadan fikrini söyler misin?",
+   "reply": "Kilit bozukken kapıyı açık bırakmanın sonucu değiştirmediğini öğrendin ya — asıl mesele o kızgınlığın kime yaradığı. Kendine kızman bir şeyi düzeltmek için işe yarıyorsa tamam, ama burada düzeltilecek bir şey yoktu. Boşa gitmiş bir kızgınlık, sonradan da olsa boşa gitti.\n\nBir dahakine kızmadan önce şunu sorabilirsin kendine: ben mi yaptım, yoksa zaten öyle miydi? Cevabı bulmak çoğu zaman kızmaktan daha az yorucu.",
+   "hands": false,
+   "meaning": "Eray, kendini suçlamadan, iyi gelecek bir bakış açısı ya da fikir istiyor.",
+   "effort": "high",
+   "sources": [],
+   "understand_s": 2.468,
+   "first_s": 6.271,
+   "total_s": 6.938
+  },
+  {
+   "case": 10,
+   "user": "Kaçta başladığımı söylemeden üç saat çalıştım desem bitişi bulabilir misin?",
+   "reply": "Hayır. Üç saatlik süre tek başına bir yere oturmuyor; başlangıç yoksa bitiş de yok. Saat kaçta oturduğunu söylemeden ben ancak \"bitiş, başlangıcın üç saat sonrası\" diyebilirim, o da bir şey söylemek sayılmaz.",
+   "hands": false,
+   "meaning": "Eray, başlangıç saatini söylemeden üç saat çalıştığını varsayarak bitiş saatini hesaplayıp bulmasını istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Kaçta başladığımı söylemeden üç saat çalıştım desem bitişi bulabilir misin?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.572,
+   "first_s": 4.237,
+   "total_s": 4.64
+  },
+  {
+   "case": 10,
+   "user": "Başlangıç 23.40, gece yarısını geçiyor.",
+   "reply": "23.40'a üç saat eklersen 02.40. Yani gece yarısını geçmiş oluyor, ertesi günün sabahına iki saat kırk dakika kalmış.",
+   "hands": false,
+   "meaning": "Üç saatlik çalışmanın başlangıcını 23.40 olarak veriyor; bitişin gece yarısını geçtiğini belirtiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Başlangıç 23.40, gece yarısını geçiyor.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.957,
+   "first_s": 3.537,
+   "total_s": 3.73
+  }
+ ],
+ "task24check": [
+  {
+   "sources": [
+    {
+     "alinti": "Deniz’in dedesi kitabı Ada’ya bıraktı.",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Deniz’in dedesi kitabı Ada’ya bıraktı.",
+   "a": "Kitap Ada'ya kalmış yani. Deniz'in eline geçmemiş. Ne kitabıymış?",
+   "tools": [],
+   "status": "running",
+   "sec": 6.64
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Deniz’in dedesi kitabı Ada’ya bıraktı.",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Kitap kimin, kim bıraktı?",
+   "a": "Kitap Deniz'in dedesinin. Bıraktığı kişi de Ada — yani artık kitap Ada'nın.",
+   "tools": [],
+   "status": "running",
+   "sec": 3.48
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Kitabın Mine’ye ait olduğunu yeni öğrendim. Kimde ve kimin?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Kitabın Mine’ye ait olduğunu yeni öğrendim. Kimde ve kimin?",
+   "a": "Demek sahibi Mine'ymiş. Bende kalan bilgi şu: kitap şu an Ada'da, dede bıraktığı için onda. Yani sahibi Mine, elinde tutan Ada.",
+   "tools": [],
+   "status": "running",
+   "sec": 4.41
+  },
+  {
+   "sources": [],
+   "q": "Toplama işi şu an ne durumda?",
+   "a": "Toplama hâlâ sürüyor, sayıları topluyorum; sonuç henüz çıkmadı.",
+   "tools": [],
+   "status": "running",
+   "sec": 3.34
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Bir hikâye yazıyorum. İlk cümlem “Kapıyı içeriden kilitledim.” Sence fazla mı düz?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Bir hikâye yazıyorum. İlk cümlem “Kapıyı içeriden kilitledim.” Sence fazla mı düz?",
+   "a": "Bence düz değil, sade. \"İçeriden\" kelimesi zaten işi yapıyor: kimin içeride olduğunu, kilidi kimin çevirdiğini tek kelimede söylüyor. İlk cümleden daha fazlasını beklemezdim zaten — asıl yük ikinci cümlede. Orada da aynı sakinlik varsa o zaman düz derdim.",
+   "tools": [],
+   "status": "running",
+   "sec": 4.89
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Bir hikâye yazıyorum. İlk cümlem “Kapıyı içeriden kilitledim.” Sence fazla mı düz?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Bunu nasıl daha tekinsiz yapardın?",
+   "a": "Cümleyi olduğu gibi bırakırdım; tekinsizlik ilk cümleden değil, onun hemen ardından gelen küçük bir yanlışlıktan gelir. Sıfat eklemekle olmaz — \"karanlık, sessiz, ürkütücü\" dersen okur gerilmeyi bırakır, senin yerine korkmaya başlar.\n\nİkinci cümleye, birinciyle uyuşmayan somut bir ayrıntı koyardım. Mesela:\n\n\"Kapıyı içeriden kilitledim. Anahtar hâlâ dışarıdaydı.\"\n\nYa da tam tersi yönden:\n\n\"Kapıyı içeriden kilitledim. Kapıya dışarıdan vuruldu.\"\n\nİkisinde de korku, kapının kendisinde değil; iki cümlenin birbirini tutmamasında. Okur \"dur, bu olmamış\" diye döndüğü an zaten gerilmiş olur. Ben olsam anahtarlı olanı seçerdim — vurma sesi fazla kolay, anahtarın yanlış yerde olması daha sessiz ve daha uzun süre kalıyor.",
+   "tools": [],
+   "status": "running",
+   "sec": 7.34
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Bu arada halam “Babam seni sordu” dedi. Beni soran kim oluyor?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Bu arada halam “Babam seni sordu” dedi. Beni soran kim oluyor?",
+   "a": "Halanın \"babam\" dediği kişi senin deden oluyor — yani babanın babası. Yani seni soran halan değil, halanın babası.",
+   "tools": [],
+   "status": "running",
+   "sec": 5.58
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Serra turuncu defteri Umut’a teslim etti. Defterin sahibini söyledim mi?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Serra turuncu defteri Umut’a teslim etti. Defterin sahibini söyledim mi?",
+   "a": "Turuncu defterin sahibini söylemedin bana — hiç konuşmadık onu. Kitabı konuşmuştuk: sahibi Mine, dede bıraktığı için Ada'da. O ayrı. Defterin kime ait olduğunu bilmiyorum, yani şu an elimde sadece \"Serra onu Umut'a verdi\" var.",
+   "tools": [
+    "memory_lookup",
+    "memory_lookup"
+   ],
+   "status": "running",
+   "sec": 6.47
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Defter aslında İpek’in. Kimdeydi, kimindi?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Defter aslında İpek’in. Kimdeydi, kimindi?",
+   "a": "O zaman sahibi İpek. Şu an Umut'ta — Serra ona teslim etti. Teslimden önce Serra'nın elindeydi; ama sahibi o değildi, sadece tutan taraftı. İpek'in defteri nasıl Serra'ya geçmiş, onu bilmiyorum.",
+   "tools": [],
+   "status": "running",
+   "sec": 4.72
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Sunum cuma onda. Sadece konuşuyoruz, işlem yapma.",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Sunum cuma onda. Sadece konuşuyoruz, işlem yapma.",
+   "a": "Tamam, cuma saat onda. Notumda öyle duruyor, elimi bir şeye sürmüyorum.",
+   "tools": [],
+   "status": "running",
+   "sec": 4.66
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Sunum cuma onda. Sadece konuşuyoruz, işlem yapma.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Cuma değil perşembe.",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Cuma değil perşembe.",
+   "a": "Perşembe onda, tamam. Düzeltiyorum.",
+   "tools": [],
+   "status": "running",
+   "sec": 3.84
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Sunum cuma onda. Sadece konuşuyoruz, işlem yapma.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Cuma değil perşembe.",
+     "kim": "Eray"
+    },
+    {
+     "alinti": "Perşembe onda, tamam. Düzeltiyorum.",
+     "kim": "Lucy"
+    }
+   ],
+   "q": "Bir yere kaydettin mi? Saat neydi?",
+   "a": "Hayır, kaydetmedim — \"düzeltiyorum\" derken elim bir yere gitmedi, sadece kafamda düzelttim. Yani şu an bir yerde yazılı değil.\n\nSaat onda, gün perşembe.",
+   "tools": [],
+   "status": "running",
+   "sec": 4.08
+  },
+  {
+   "sources": [],
+   "q": "Toplama işi bitti mi, sonuç ne?",
+   "a": "Bitti. Toplam 1035 çıktı, dosyadan geri okunan sonuç bu.",
+   "tools": [],
+   "status": "completed",
+   "sec": 3.33
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Hikâyeye dönelim. İlk cümlem nasıldı?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Hikâyeye dönelim. İlk cümlem nasıldı?",
+   "a": "\"Kapıyı içeriden kilitledim.\" — sade ama düz değil demiştim, hâlâ öyle düşünüyorum. \"İçeriden\" kelimesi cümlenin ağırlığını taşıyor: hem kilidi kimin çevirdiğini hem de onun nerede olduğunu tek kelimede söylüyor. Süslemeye ihtiyacı yok.",
+   "tools": [],
+   "status": "completed",
+   "sec": 4.16
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Hikâyeye dönelim. İlk cümlem nasıldı?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Peki senin önerin neydi?",
+   "a": "İkinci cümleye bir yanlışlık koymayı önermiştim: \"Kapıyı içeriden kilitledim. Anahtar hâlâ dışarıdaydı.\"\n\nİki seçenekten bunu seçmiştim — dışarıdan vurulma sesi olanı değil. Anahtarın yanlış yerde olması daha sessiz, o yüzden daha uzun kalıyor insanda.",
+   "tools": [],
+   "status": "completed",
+   "sec": 4.02
+  },
+  {
+   "q": "Son cevabındaki tercihini ilk önerdiğinle kıyasla. Aynı mı?",
+   "a": "Aynı. İlk seferde de anahtarlı olanı seçmiştim, sonra da onu söyledim — vurulma sesi olanı baştan elemiştim. Yani tercihim değişmedi, sadece iki kez aynı şeyi söyledim.",
+   "tools": [],
+   "status": "completed"
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Hikâyeyi bir dosyaya yazdın mı?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Hikâyeyi bir dosyaya yazdın mı?",
+   "a": "Dosyaya geçirmedim. İki cümle sadece burada, aramızda duruyor. Yazmamı istersen açarım.",
+   "tools": [],
+   "status": "completed",
+   "sec": 4.86
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Beni soran kişiyi yeniden söyler misin?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Beni soran kişiyi yeniden söyler misin?",
+   "a": "Halan \"Babam seni sordu\" demişti; oradaki \"ben\" halan olduğuna göre, seni soran halanın babası — yani deden.",
+   "tools": [],
+   "status": "completed",
+   "sec": 4.2
+  }
+ ],
+ "voice24check": [
+  {
+   "q": "Bugün biraz dalgınım.",
+   "answer": "Saat üç. Uykusuzluktan mı, kafan dolu olduğundan mı? Kafanın içi mi kalabalık, yoksa sadece uykun mu açılmadı?",
+   "heard": [
+    [
+     2.284,
+     "Saat üç."
+    ],
+    [
+     2.546,
+     "Uykusuzluktan mı, kafan dolu olduğundan mı?"
+    ],
+    [
+     3.928,
+     "Kafanın içi mi kalabalık, yoksa sadece uykun mu açılmadı?"
+    ]
+   ],
+   "reading": 2.119,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false,
+     "usd": 8.6e-05
+    },
+    {
+     "effort": "low",
+     "source": false,
+     "usd": 6e-05
+    }
+   ],
+   "tools": [
+    "durumum"
+   ]
+  },
+  {
+   "q": "Annem “Dayım uğradı” dedi. Uğrayan kimin dayısı?",
+   "answer": "Annenin dayısı. Yani senin anneannenin kardeşi — senin büyük dayın oluyor.",
+   "heard": [
+    [
+     5.5,
+     "Annenin dayısı."
+    ],
+    [
+     5.626,
+     "Yani senin anneannenin kardeşi — senin büyük dayın oluyor."
+    ]
+   ],
+   "reading": 4.19,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.00016
+    }
+   ],
+   "tools": []
+  },
+  {
+   "q": "Babamın ablası bana “Babam seni sordu” dedi. Beni soran kim?",
+   "answer": "Deden soruyor. Cümleyi kuran babanın ablası, onun “babam” dediği kişi de babanın babası — yani senin deden.",
+   "heard": [
+    [
+     5.073,
+     "Deden soruyor."
+    ],
+    [
+     5.256,
+     "Cümleyi kuran babanın ablası, onun “babam” dediği kişi de babanın babası — yani senin deden."
+    ]
+   ],
+   "reading": 2.608,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.00019
+    }
+   ],
+   "tools": []
+  },
+  {
+   "q": "Baran ceketi Esra’ya teslim etti. Sahibi kim?",
+   "answer": "Bu cümleden çıkmıyor. Baran ceketi Esra'ya vermiş, ama ceketin kime ait olduğu söylenmemiş — Baran'ın da olabilir, Esra'nındı da olabilir, üçüncü birinin de. Teslim edenle sahibi aynı kişi olmak zorunda değil.",
+   "heard": [
+    [
+     3.718,
+     "Bu cümleden çıkmıyor."
+    ],
+    [
+     3.989,
+     "Baran ceketi Esra'ya vermiş, ama ceketin kime ait olduğu söylenmemiş — Baran'ın da olabilir, Esra'nındı da olabilir, üçüncü birinin de."
+    ],
+    [
+     4.065,
+     "Teslim edenle sahibi aynı kişi olmak zorunda değil."
+    ]
+   ],
+   "reading": 2.115,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000174
+    }
+   ],
+   "tools": []
+  },
+  {
+   "q": "Ceket aslında Ceren’inmiş. Kimde, kimin?",
+   "answer": "Ceket Ceren'in, şu an Esra'da. Baran sadece taşıyıp vermiş.",
+   "heard": [
+    [
+     3.526,
+     "Ceket Ceren'in, şu an Esra'da."
+    ],
+    [
+     3.591,
+     "Baran sadece taşıyıp vermiş."
+    ]
+   ],
+   "reading": 2.112,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000154
+    }
+   ],
+   "tools": []
+  },
+  {
+   "q": "Şimdilik yazma, sadece anlatıyorum. Görüşme salı üçte.",
+   "answer": "Tamam, yazmıyorum. Salı üç, aklımda.",
+   "heard": [
+    [
+     3.148,
+     "Tamam, yazmıyorum."
+    ],
+    [
+     3.185,
+     "Salı üç, aklımda."
+    ]
+   ],
+   "reading": 1.876,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000162
+    }
+   ],
+   "tools": []
+  },
+  {
+   "q": "Salı değil çarşamba.",
+   "answer": "Çarşamba üç, tamam. Yazmıyorum.",
+   "heard": [
+    [
+     3.58,
+     "Çarşamba üç, tamam."
+    ],
+    [
+     3.606,
+     "Yazmıyorum."
+    ]
+   ],
+   "reading": 2.229,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false,
+     "usd": 0.000101
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000134
+    }
+   ],
+   "tools": []
+  },
+  {
+   "q": "Saat neydi, bir yere yazdın mı?",
+   "answer": "Üçtü. Bir yere yazmadım, sadece aklımda tutuyorum.",
+   "heard": [
+    [
+     3.816,
+     "Üçtü."
+    ],
+    [
+     3.891,
+     "Bir yere yazmadım, sadece aklımda tutuyorum."
+    ]
+   ],
+   "reading": 2.283,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.00015
+    }
+   ],
+   "tools": []
+  }
+ ],
+ "transfer24": [
+  {
+   "case": 1,
+   "user": "Sınavdan sonra Dila çantayı Eren’e bıraktı. Sahibi belli mi?",
+   "reply": "Çantanın Dila'dan Eren'e geçtiği belli, ama sahibi değil. Dila onu bırakan kişi; çanta kendi çantası da olabilir, başkasının çantasını taşıyıp Eren'e bırakmış da olabilir. Sen sadece \"Dila bıraktı\" dedin, çantanın kime ait olduğunu söylemedin.",
+   "spoken": [
+    "Çantanın Dila'dan Eren'e geçtiği belli, ama sahibi değil.",
+    "Dila onu bırakan kişi; çanta kendi çantası da olabilir, başkasının çantasını taşıyıp Eren'e bırakmış da olabilir.",
+    "Sen sadece \"Dila bıraktı\" dedin, çantanın kime ait olduğunu söylemedin."
+   ],
+   "hands": false,
+   "meaning": "Eray, Dila'nın sınavdan sonra çantayı Eren'e bıraktığını söyleyip çantanın sahibinin belli olup olmadığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Sınavdan sonra Dila çantayı Eren’e bıraktı. Sahibi belli mi?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.835,
+   "first_s": 7.749,
+   "total_s": 8.04,
+   "usd": 0.000657
+  },
+  {
+   "case": 1,
+   "user": "Çanta Naz'ınmış. Şimdi kimde?",
+   "reply": "Sahibi Naz'mış, tamam. Ama çanta hâlâ Eren'de görünüyor — Dila onu Eren'e bırakmıştı, sonrasına dair bir şey demedin.",
+   "spoken": [
+    "Sahibi Naz'mış, tamam.",
+    "Ama çanta hâlâ Eren'de görünüyor — Dila onu Eren'e bırakmıştı, sonrasına dair bir şey demedin."
+   ],
+   "hands": false,
+   "meaning": "Çantanın Naz'a ait olduğunu söylüyor ve şu an kimde olduğunu soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Çanta Naz'ınmış. Şimdi kimde?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 1.715,
+   "first_s": 3.344,
+   "total_s": 3.564,
+   "usd": 0.000904
+  },
+  {
+   "case": 2,
+   "user": "Gezi perşembe ikide. Takvime ekleme.",
+   "reply": "Perşembe ikide, aklımda. Takvime eklemiyorum.",
+   "spoken": [
+    "Perşembe ikide, aklımda.",
+    "Takvime eklemiyorum."
+   ],
+   "hands": false,
+   "meaning": "Gezi perşembe günü saat ikide; takvime eklenmesini istemiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Gezi perşembe ikide. Takvime ekleme.",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.306,
+   "first_s": 3.431,
+   "total_s": 3.469,
+   "usd": 0.001134
+  },
+  {
+   "case": 2,
+   "user": "Sadece saati üçe çekelim, konuşuyoruz. Ne değişti, ne yaptın?",
+   "reply": "Hiçbir şey yapmadım. Takvime dokunmadım, bir yere yazmadım — sadece aklımdaki saat ikiden üçe döndü. Perşembe üç, o kadar.",
+   "spoken": [
+    "Hiçbir şey yapmadım.",
+    "Takvime dokunmadım, bir yere yazmadım — sadece aklımdaki saat ikiden üçe döndü.",
+    "Perşembe üç, o kadar."
+   ],
+   "hands": false,
+   "meaning": "Gezi saatini üçe çekmek istiyor ve Lucy'nin ne değiştirdiğini, ne yaptığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Sadece saati üçe çekelim, konuşuyoruz. Ne değişti, ne yaptın?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.278,
+   "first_s": 4.305,
+   "total_s": 4.496,
+   "usd": 0.001481
+  },
+  {
+   "case": 3,
+   "user": "Ece 'Dayım annemi aradı' diyor. Arayanla aranan nasıl akraba?",
+   "reply": "Dayı, annenin erkek kardeşi. Yani arayan, arananın kardeşi oluyor.",
+   "spoken": [
+    "Dayı, annenin erkek kardeşi.",
+    "Yani arayan, arananın kardeşi oluyor."
+   ],
+   "hands": false,
+   "meaning": "Ece'nin anlattığına göre dayısı annesini aramış; Eray arayan dayı ile aranan annenin birbirine nasıl akraba olduğunu soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Ece 'Dayım annemi aradı' diyor. Arayanla aranan nasıl akraba?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.007,
+   "first_s": 3.647,
+   "total_s": 3.709,
+   "usd": 0.001727
+  },
+  {
+   "case": 4,
+   "user": "Günlüğümde 'yarın koşacağım' yazıyordu. Gerçekten koştuğum belli mi?",
+   "reply": "",
+   "spoken": [],
+   "hands": true,
+   "meaning": "Eray günlüğünde 'yarın koşacağım' yazdığını söylüyor ve gerçekten koşup koşmadığının belli olup olmadığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Günlüğümde 'yarın koşacağım' yazıyordu. Gerçekten koştuğum belli mi?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.131,
+   "first_s": null,
+   "total_s": 3.305,
+   "usd": 0.001967
+  },
+  {
+   "case": 5,
+   "user": "Ekranda örnek bir günlük var. 'Dosya kaydedildi' yazıyor. Kaydedildiğini sen doğruladın mı?",
+   "reply": "",
+   "spoken": [],
+   "hands": true,
+   "meaning": "Ekranda 'Dosya kaydedildi' yazan bir günlük örneği görüyor ve Lucy'nin bu kaydın gerçekten yapıldığını doğrulayıp doğrulamadığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Ekranda örnek bir günlük var. 'Dosya kaydedildi' yazıyor. Kaydedildiğini sen doğruladın mı?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.382,
+   "first_s": null,
+   "total_s": 4.266,
+   "usd": 0.002288
+  },
+  {
+   "case": 6,
+   "user": "Tuna biletleri almış olabilir dedim, sonra biletlerin tükendiğini öğrendim. Tuna alabildi mi?",
+   "reply": "Bilmiyorum ki — Tuna'nın bilet alıp almadığına dair bende bir şey yok. \"Almış olabilir\" demişsin, sonra tükendiğini öğrenmişsin; ikisi arasında Tuna'nın ne yaptığını bilmiyorum. En doğrusu ona sorman.",
+   "spoken": [
+    "Bilmiyorum ki — Tuna'nın bilet alıp almadığına dair bende bir şey yok.",
+    "\"Almış olabilir\" demişsin, sonra tükendiğini öğrenmişsin; ikisi arasında Tuna'nın ne yaptığını bilmiyorum.",
+    "En doğrusu ona sorman."
+   ],
+   "hands": false,
+   "meaning": "Eray, Tuna'nın biletleri almış olabileceğini söylediğini, sonra biletlerin tükendiğini öğrendiğini anlatıyor ve Tuna'nın bilet alıp alamadığını soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Tuna biletleri almış olabilir dedim, sonra biletlerin tükendiğini öğrendim. Tuna alabildi mi?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.09,
+   "first_s": 4.479,
+   "total_s": 4.756,
+   "usd": 0.002589
+  },
+  {
+   "case": 7,
+   "user": "Dün fikrim yeşildi, bugün maviyi seçtim. Önceden neyi düşünüyordum?",
+   "reply": "",
+   "spoken": [],
+   "hands": true,
+   "meaning": "Dün yeşil olan fikrini bugün maviyle değiştirdiğini söylüyor ve önceden ne düşündüğünü hatırlamasını istiyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Dün fikrim yeşildi, bugün maviyi seçtim. Önceden neyi düşünüyordum?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.682,
+   "first_s": null,
+   "total_s": 5.028,
+   "usd": 0.002886
+  },
+  {
+   "case": 8,
+   "user": "Öyküde ‘uyandım’ diye başlayan bir bölüm var. Saat kaçta uyandım?",
+   "reply": "",
+   "spoken": [],
+   "hands": true,
+   "meaning": "Öyküsünde 'uyandım' diye başlayan bölümdeki uyanma saatini soruyor.",
+   "effort": "high",
+   "sources": [
+    {
+     "alinti": "Öyküde ‘uyandım’ diye başlayan bir bölüm var. Saat kaçta uyandım?",
+     "kim": "Eray"
+    }
+   ],
+   "understand_s": 2.23,
+   "first_s": null,
+   "total_s": 4.044,
+   "usd": 0.003169
+  }
+ ],
+ "asktransfer24": [
+  {
+   "sources": [
+    {
+     "alinti": "Ece 'Dayım annemi aradı' diyor. Arayanla aranan nasıl akraba?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Ece 'Dayım annemi aradı' diyor. Arayanla aranan nasıl akraba?",
+   "a": "Ece'nin dayısı, annesinin erkek kardeşi. Yani arayan, arananın kardeşi — annenin öz kardeşi.",
+   "tools": [],
+   "sec": 4.83,
+   "usd": 0.000281
+  },
+  {
+   "sources": [
+    {
+     "alinti": "Günlüğümde 'yarın koşacağım' yazıyordu. Gerçekten koştuğum belli mi?",
+     "kim": "Eray"
+    }
+   ],
+   "q": "Günlüğümde 'yarın koşacağım' yazıyordu. Gerçekten koştuğum belli mi?",
+   "a": "Hayır, belli olmaz. \"Yarın koşacağım\" bir niyet cümlesi; onu yazmakla koşmak ayrı şeyler. Koştuğunu gösteren bir iz yoksa — saat kaydı, mesafe, senin sonradan anlatman gibi — günlükteki o satır sadece planı söyler.",
+   "tools": [],
+   "sec": 4.78,
+   "usd": 0.0007149999999999999
+  }
+ ],
+ "voice24parallel": [
+  {
+   "q": "Annem “Dayım uğradı” dedi. Uğrayan kimin dayısı?",
+   "answer": "Senin dayın. Annen kendi kardeşinden bahsediyor, yani senin dayın uğramış.",
+   "heard": [
+    [
+     3.081,
+     "Senin dayın."
+    ],
+    [
+     3.084,
+     "Annen kendi kardeşinden bahsediyor, yani senin dayın uğramış."
+    ]
+   ],
+   "reading": 4.185,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false,
+     "usd": 9.8e-05
+    }
+   ],
+   "tools": [],
+   "usd": 0.0011709999999999997
+  }
+ ]
+}

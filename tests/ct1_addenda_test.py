@@ -1539,10 +1539,10 @@ def gec_hizli_arac_seridinde_yinelenmez():
 
 
 def thin_voice_entry():
-    """Same words and registered channel. Only a fresh remote command can skip the reading."""
+    """Remote and microphone input both use the standard reading, even with thin voice enabled."""
     from mind import dialog_loop as D
 
-    for remote, enabled, direct in ((False, True, False), (True, False, False), (True, True, True)):
+    for remote, enabled in ((False, True), (True, False), (True, True)):
         _fresh()
         text = "Lucy, programı kapat."
         commands = iter([text] if remote else [])
@@ -1552,11 +1552,8 @@ def thin_voice_entry():
         def ask(words, kw):
             b = kw["anlam_box"]
             seen.append(bool(b.get("direct")))
-            if b.get("direct"):
-                b["request_control"] = True
-            else:
-                b["ev"].wait(4)
-                kw["on_lane"]("chat")
+            b["ev"].wait(4)
+            kw["on_lane"]("chat")
             return ""
 
         _, heard, _ = _voice_run(
@@ -1567,10 +1564,9 @@ def thin_voice_entry():
                    patch("core.understanding.overheard.overhearing", return_value=False),
                    patch.object(D, "pop_remote_command", side_effect=lambda: next(commands, None)),
                    patch.object(D, "speak_live_event", side_effect=lambda sp, ctx, *a, **k: lines.append(ctx))])
-        check(seen == ([True, False] if direct else [False]), f"entry remote={remote} enabled={enabled}: {seen}")
+        check(seen == [False], f"entry remote={remote} enabled={enabled}: {seen}")
         check(heard == [text], f"one reading for the original request: {heard}")
-        if direct or not remote:
-            check(sum("vedalaşıyor" in line for line in lines) == 1, f"one close decision: {lines}")
+        check(sum("vedalaşıyor" in line for line in lines) == 1, f"one close decision: {lines}")
 
 
 def main():

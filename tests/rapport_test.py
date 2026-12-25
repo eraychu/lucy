@@ -161,7 +161,7 @@ def self_control_and_schema():
     cons = (ROOT / "core" / "nervous_system" / "consciousness.py").read_text(encoding="utf-8")
     check("rapport.prompt_line(requests=False)" in cons, "izlenimler bilinç bloğunda (ricalar ayrı bölümde)")
     bc = (ROOT / "core" / "brain_context.py").read_text(encoding="utf-8")
-    check("turn_facts.turn_facts(message)" in bc and "protect=(_screen, _agreed" in bc,
+    check("turn_facts.turn_facts(message, anlam_box=anlam_box)" in bc and "protect=(_screen, _agreed" in bc,
           "ricalar her turda ayrı, korunan bölümde (sohbet ve araç şeridi aynı kurucu)")
 
 

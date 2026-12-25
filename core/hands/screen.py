@@ -261,6 +261,32 @@ class Env:
             _swallowed()
             return False
 
+    def foreground_capture_exclusion(self) -> bool | None:
+        """Is the foreground window one of her own capture-excluded windows (WDA_EXCLUDEFROMCAPTURE)?
+        True = front is hers and hidden from capture; False = front is not hers (or is hers but capture-visible);
+        None = own window list or affinity unreadable (uncertain, screen evidence cannot be trusted)."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            from body import pet_windows
+
+            with self.dpi():
+                u = ctypes.WinDLL("user32")
+                u.GetForegroundWindow.argtypes = []
+                u.GetForegroundWindow.restype = wintypes.HWND
+                fg = int(u.GetForegroundWindow() or 0)
+                own = {int(h) for h in pet_windows.get_own_hwnds()}
+                if not fg or fg not in own:
+                    return False
+                affinity = pet_windows._affinity(fg)
+            if affinity is None:
+                return None
+            return affinity == WDA_EXCLUDEFROMCAPTURE
+        except Exception:  # noqa: BLE001 — unreadable: uncertain, not "safe"
+            _swallowed()
+            return None
+
     def windows(self) -> list[Win]:
         """Visible, titled top-level windows that are not hers, z-order (top first); `active` = the foreground one.
         About 0.2 ms (one EnumWindows)."""
@@ -516,6 +542,13 @@ def grab(env: Env, mapping: Mapping) -> Shot | str:
     monitor = capture_monitor()
     if monitor is not None and mapping.display.index != monitor:
         return "EKRAN YAKALAMA HATASI: bu monitör için izin yok."
+    excluded = env.foreground_capture_exclusion()
+    if excluded is True:
+        return ("EKRAN YAKALAMA HATASI: öndeki Lucy penceresi yakalamadan gizli olduğu için arkadaki uygulama "
+                "pikselleri hedef görüntüsü sayılamaz; UIA yerel ağaçla devam edilebilir.")
+    if excluded is None:
+        return ("EKRAN YAKALAMA HATASI: öndeki pencerenin yakalama durumu doğrulanamadığı için ekran kanıtı "
+                "reddedildi.")
     img = env.grab(mapping.display)
     if isinstance(img, str):
         return img

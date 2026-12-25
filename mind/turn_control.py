@@ -128,6 +128,22 @@ def _apply_will(anlam, text, heard_at=None):
         _swallowed()
 
 
+def _redirect_mission(box, text):
+    """Transfer his own words once, after checking competing controls and the addressee."""
+    from core.task_engine import hooks
+
+    meaning = box.get("anlam")
+    target = getattr(meaning, "duzelt_is_id", "")
+    if (not target or "job_update" in box or meaning.kime != "lucy" or meaning.netlestir
+            or meaning.yonlendirme or box.get("gorev_cevabi") or meaning.hizli_eylem
+            or any(c.tur in ("vazgec", "durdur", "beklet", "devam_et", "oncele") for c in meaning.changes())
+            or _claudetest_turn(text, "mission correction")):
+        return
+    box["job_update"] = f"{target} için düzeltme iletilemedi. Hedef değişmiş sayılmaz."
+    if hooks.redirect_job(target, text):
+        box["job_update"] = f"{target} düzeltmeyi aldı. Yeni sonucun gerçekleştiği henüz doğrulanmadı."
+
+
 def _answer_missions(anlam):
     """Step 5 T9: Eray's understood answer to a background mission's open question (pending, `details.mission_id`)
     goes to that mission (`hooks.take_answers`; meaning only, ADR-043). Returns the answered mission ids."""
@@ -179,12 +195,20 @@ def _attach_verdict(box) -> None:
         _swallowed()
 
 
-def _start_understanding(text, hints=None, running=None):
+def _start_understanding(text, hints=None, running=None, *, typed=False):
     """Sözü arka planda anla; davranış değişikliklerini gelir gelmez uygula. Kutu: {"ev": Event, "anlam": Anlam|None}.
     `hints`: anlamaya giden ek sinyaller (ör. {"duyma": "düşük güven"}; A3c; araya giren sözde `lucy_su_an`).
     `running`: söz araya girdiyse süren işin defter kimliği ("" → yalnız konuşuyordu; None → boşta;
     `core/turn/interruption.apply_changes`). `applied`: gerçekten uygulananlar."""
-    box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": []}
+    from core.understanding import turn_facts
+
+    # Freeze the input before starting either worker. Playback mode and a later
+    # input arriving on another channel cannot change this utterance's source.
+    kaynak = "yazi" if typed or not turn_facts._spoken(text) else "voice"
+    box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": [],
+           "input_source": kaynak, "started_at": time.monotonic()}
+    if kaynak == "voice" and hints and isinstance(hints.get("ses_duzeyi"), str) and hints["ses_duzeyi"]:
+        box["ses_duzeyi"] = hints["ses_duzeyi"]
     _attach_verdict(box)   # lean (slice 4): the turn's ONE verdict (core/turn/verdict.py): one clock, one kind, one late flag
     from core import claudetest
     if claudetest.active(text):   # Claude test turn: understanding knows it is a developer test command
@@ -199,17 +223,15 @@ def _start_understanding(text, hints=None, running=None):
     def _run():
         try:
             from core import understanding
-            # The door the words came through (2026-12-08): typed text is no speech transcript, so the understanding
-            # must not look for misheard words in it. Unknown door → voice (the old behaviour).
-            from core.understanding import turn_facts
-            kaynak = "voice" if turn_facts._spoken(text) else "yazi"
             anlam = understanding.understand(text, source=kaynak, hints=hints)
+            box["understood_at"] = time.monotonic()
             if box.get("abandoned"):
                 return  # The interruption has no consumer. Do not apply a late command to a different job.
             box["anlam"] = anlam
             if anlam is not None:   # its reading of misheard words reaches the brain turn as a fact (turn_facts)
-                from core.understanding import turn_facts
-                turn_facts.note(text, anlam)
+                line = turn_facts.note(text, anlam, spoken=kaynak == "voice")
+                if kaynak == "voice" and isinstance(line, str) and line:
+                    box["hearing_line"] = line
                 if not claudetest.active(text):   # a developer test command is no overheard conversation
                     from core.understanding import overheard   # words not said to her stay as a fact she heard
                     overheard.remember(overheard.note(text, anlam, spoken=kaynak == "voice"), anlam)   # side table (12-13)
@@ -222,12 +244,16 @@ def _start_understanding(text, hints=None, running=None):
                 except (ImportError, AttributeError, TypeError, ValueError):
                     _swallowed()
                 box["gorev_cevabi"] = _answer_missions(anlam)
+                if getattr(anlam, "duzelt_is_id", ""):
+                    _redirect_mission(box, text)
                 _apply_feelings(anlam, text)
+                box["feelings_checked_at"] = time.monotonic()
                 _apply_will(anlam, text, heard_at)
         except Exception:  # noqa: BLE001 — anlama yoksa karar "cevap ver" (beyin anlar); kelime yedeği yok
             _swallowed()
         finally:
             _lat_mark("anlam_done")   # measurement only: the box is released (model + applying its changes)
+            box["settled_at"] = time.monotonic()
             box["ev"].set()
         _note_acquaintance(box["anlam"], text, box["applied"], heard_at)   # C6: after ev, off the reply path
         _note_company(box["anlam"], text)   # lean slice 3: who Eray says is with him, off the reply path too
@@ -242,7 +268,7 @@ def _understand_now(text, timeout=8.0):
     return box["anlam"]
 
 
-def _understand_interruption(text, user_text, status, paused, worker=None, hearing=None):
+def _understand_interruption(text, user_text, status, paused, worker=None, hearing=None, voice_level=None):
     """Görev/cevap sürerken araya giren söz — ses ve yazılı yol AYNI (tur 7; kelime kapısı yok). Süren iş görev
     defterindedir: kesilen turun (`worker` iş parçacığı) KENDİ işi (`lane.turn_task`; tur 8 N1 — arka plan işi değil).
     Anlama onu acik_isler'de "şu an çalışıyor" diye görür, vazgeç kimlikle uygulanır
@@ -258,6 +284,8 @@ def _understand_interruption(text, user_text, status, paused, worker=None, heari
     hints = _interruption.doing_now(user_text, status, running, paused=paused)
     if hearing:   # CT1 B4 N2: tetiksiz kısık söz "yankı olabilir" bilgisiyle gider; karar Anlama'nın
         hints["duyma"] = hearing
+    if voice_level:
+        hints["ses_duzeyi"] = voice_level
     box = _start_understanding(text, hints=hints, running=running)
     box["running"] = running
     box["key"] = key
@@ -527,18 +555,8 @@ def _take_understanding(carried, text, hints=None, *, typed=False):
     carried.clear()
     if box is not None:
         return box
-    if not typed:
-        return _start_understanding(text, hints=hints)
-    try:
-        from core import thin_core
-        direct = thin_core.start_direct_turn(text, hints=hints)
-    except Exception:  # noqa: BLE001 — thin-core opt-in can never break the real gate
-        _swallowed()
-        direct = None
-    if direct is not None:
-        _attach_verdict(direct)
-        return direct
-    return _start_understanding(text, hints=hints)
+    # The keyboard, HTTP and Qt all use the normal understanding + plan path.
+    return _start_understanding(text, hints=hints, typed=typed)
 
 
 def _text_turn_control(anlam, applied, mic_active):
@@ -610,6 +628,7 @@ def _reply_if_only_change(anlam, text, speaker=None, applied=None):
     if line:
         print(f"\nLUCY > {line}")
         send_chat("assistant", line)
+        _keep_in_history(text, line, anlam)
         if speaker is not None:
             try:
                 speaker.speak(line, block=False, interrupt=False)
@@ -663,8 +682,9 @@ def _keep_in_history(text, line, anlam=None, his_row=True) -> None:
                     ev = threading.Event()
                     ev.set()
                     chat_escape.save_unsure({"ev": ev, "anlam": anlam}, str(text), save_message)
-        if str(line or "").strip():
-            save_message("assistant", str(line))
+        from core.turn.display import visible
+        if words := visible(line):
+            save_message("assistant", words)
     except Exception:  # noqa: BLE001 — the history store is foreign (SQLite); the question was still asked
         _swallowed()
 

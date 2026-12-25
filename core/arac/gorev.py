@@ -23,8 +23,8 @@ ARACLAR = (
     Arac(
         ad='start_background_task',
         tarif=('Uzun sürecek bir işi görev olarak üstlenir (uygulamaların penceresinde çok adımlı iş, birkaç uygulamayı '
-               've web\'i birleştiren iş, kod yazma/test, araştırma, paket kurma): görev kesilse de kaldığı yerden sürer '
-               've kanıtla biter; ön yüzde sohbet kesintisiz devam eder.'),
+               've web\'i birleştiren iş, kod yazma/test, araştırma, paket kurma): iş arka planda yürürken '
+               'sohbet devam eder. İşin durumu ve devam imkânı görev kaydına bağlıdır.'),
         sema={'type': 'object',
               'properties': {'task_prompt': {'type': 'string',
                                              'description': 'Görevin eksiksiz talimatı: ne yapılacak ve bitince ne '

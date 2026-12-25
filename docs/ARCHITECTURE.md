@@ -609,7 +609,7 @@ görev başarısız: "bu iş için araç yok" → eksik yetenek kaydı (provides
 
 > How to read this list (2026-12-14): these are Lucy's runtime design goals and engineering invariants, not a
 > working process for developers. Read each for its purpose. When a better design serves the same purpose, change it
-> and record why in an ADR. The developer firm limits are in `CLAUDE.md`; costly lessons behind items 1-10 are in
+> and record why in an ADR. The developer firm limits are in [AGENTS.md](../AGENTS.md). Lessons behind items 1-10 are in
 > `docs/LESSONS.md`.
 
 Existing principles (since Phase 1):

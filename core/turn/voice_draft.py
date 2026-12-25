@@ -51,7 +51,86 @@ def may_dispatch():
     if pending is None:
         return True
     hold, revision, cancel, pause = pending
+    if getattr(hold, "_holds_effect", lambda: False)():
+        return (not hold.listening()
+                and not (cancel and cancel.is_set())
+                and not (pause and pause.is_set())
+                and revision == hold.revision)
     return hold.wait(cancel, pause) and revision == hold.revision
+
+
+class EffectGate:
+    """Authority for one local side effect, held under the active proposal's lock."""
+
+    def __init__(self, pending=None, allowed=True):
+        self._pending = pending
+        self._allowed = bool(allowed)
+        hold = pending[0] if pending else None
+        self._epoch = hold.epoch if hold else None
+
+    def __bool__(self):
+        return self._allowed
+
+    def recheck(self):
+        """Revalidate under the already-held effect lock without waiting."""
+        if not self._allowed:
+            return False
+        pending = self._pending
+        if pending is None:
+            return True
+        hold, revision, cancel, pause = pending
+        with hold._effect_lock:
+            return (hold.epoch == self._epoch
+                    and revision == hold.revision
+                    and not hold.listening()
+                    and not (cancel and cancel.is_set())
+                    and not (pause and pause.is_set()))
+
+
+@contextmanager
+def effect():
+    """Hold the active proposal's gate across a side effect; wait only outside its lock."""
+    pending = _proposal.get()
+    if pending is None:
+        yield EffectGate()
+        return
+    hold, revision, cancel, pause = pending
+    while True:
+        try:
+            ready = may_dispatch()
+        except (RuntimeError, OSError, AttributeError, TypeError):
+            ready = False
+        if not ready:
+            yield EffectGate(pending, allowed=False)
+            return
+        retry = False
+        hold._effect_lock.acquire()
+        try:
+            if cancel and cancel.is_set():
+                allowed = False
+            elif revision != hold.revision:
+                allowed = False
+            elif hold.listening() or (pause and pause.is_set()):
+                allowed = None
+                retry = True
+            else:
+                allowed = True
+            if allowed is True:
+                depth = getattr(hold._effect_local, "depth", 0)
+                hold._effect_local.depth = depth + 1
+                try:
+                    yield EffectGate(pending)
+                finally:
+                    if depth:
+                        hold._effect_local.depth = depth
+                    else:
+                        del hold._effect_local.depth
+                return
+        finally:
+            hold._effect_lock.release()
+        if not retry:
+            yield EffectGate(pending, allowed=False)
+            return
 
 
 class SpeechHold:
@@ -60,21 +139,29 @@ class SpeechHold:
     def __init__(self):
         self._clear = threading.Event()
         self._clear.set()
+        self._effect_lock = threading.RLock()
+        self._effect_local = threading.local()
         self.changed = False
         self.revision = 0
         self.epoch = 0
 
     def begin(self):
-        self._clear.clear()
-        self.epoch += 1
-        self.changed = True
+        with self._effect_lock:
+            self._clear.clear()
+            self.epoch += 1
+            self.changed = True
 
     def release(self):
-        self._clear.set()
+        with self._effect_lock:
+            self._clear.set()
 
     def revise(self):
-        self.changed = True
-        self.revision += 1
+        with self._effect_lock:
+            self.changed = True
+            self.revision += 1
+
+    def _holds_effect(self):
+        return getattr(self._effect_local, "depth", 0) > 0
 
     def listening(self):
         return not self._clear.is_set()
@@ -158,7 +245,7 @@ def stream(brain, messages, gate, cancel_event):
     from core.brain_prompt import _lat_mark
     from core.brain_util import _clean_dsml_leak
     from core.hands import computer_tool
-    from core.turn import answer_stream, chat_escape, speech, text_call
+    from core.turn import answer_stream, chat_escape, look_ahead, pull, speech, text_call
 
     hands = computer_tool.start_turn(brain, True)
     try:
@@ -171,25 +258,29 @@ def stream(brain, messages, gate, cancel_event):
     _lat_mark("llm_call")
     # A provider can append a call *after* a sentence. Never voice that preamble
     # as an answer before the tool and its verification have even run.
-    from core.turn import look_ahead
+    def stopped():
+        tripped = gate.tripped   # resolve any verdict that arrived during the draft
+        return ((cancel_event is not None and cancel_event.is_set()) or getattr(gate, "cancelled", False)
+                or (tripped and getattr(gate, "escalate", False)
+                    and look_ahead.enabled() and look_ahead.wanted(getattr(gate, "plan", None))))
 
-    def obsolete():
-        # A settled screen lane needs the captured frame. Its earlier draft
-        # cannot be reused, even if the provider finishes the tool call.
-        return (gate.tripped and getattr(gate, "escalate", False)
-                and look_ahead.enabled() and look_ahead.wanted(getattr(gate, "plan", None)))
-
-    response, heard = answer_stream.create(brain.client, request, lambda part: None, cancel_event,
-                                           stop=lambda: gate.cancelled or obsolete())
+    candidates = answer_stream.DraftSentences()
+    response, _ = answer_stream.create(brain.client, request, candidates, cancel_event, stop=stopped)
+    if response is None and not stopped() and not gate.tripped:
+        # The interrupted draft has no usable proposal. Retry only if its context still applies.
+        response, _ = answer_stream.create(brain.client, request)
     _lat_mark("llm_first_done")
-    if obsolete():
+    if stopped() or response is None:
         return "", None
+    if pull.refused(response):
+        return "", response
     msg = response.choices[0].message
     text = msg.content or ""
     if msg.tool_calls or text_call.written(text):
         chat_escape.mark(gate)
-    elif heard:
-        for part in heard:
+        return "", response
+    if candidates.parts:
+        for part in candidates.parts:
             if gate.tripped or (cancel_event and cancel_event.is_set()):
                 break
             gate(part)

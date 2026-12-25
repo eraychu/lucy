@@ -6,18 +6,36 @@ legacy implementation (single implementation until R3 moves the bodies here).
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 from core.arac.kayit import Arac, Olgular
 
 _BEYIN = frozenset({"beyin"})
 # MM4: read-only tools a sub-agent may use ("alt"; default excluded, kayit.py)
 _BEYIN_ALT = frozenset({"beyin", "alt"})
+# Shared with the legacy write_file literal in core/brain_tools.py (same pattern as _OPEN_TARIF).
+_YAZ_TARIF = ("append dosyanın sonuna yalnız yeni metni ekler. content içine eski metni tekrar koyma, gerekli "
+              "satır sonunu ekle. overwrite (varsayılan) dosyanın tamamını content ile değiştirir. Dosya yoksa "
+              "ikisi de oluşturur.")
+_YAZ_TEKRAR = {'type': 'boolean',
+               'description': ("Yalnız append modunda: mevcut dosyanın tüm metnini bilerek tekrar eklemek için true "
+                               "yap; normalde verme (varsayılan false).")}
 
 
 def _eski(ad: str):
     """R2: the legacy branch of `ToolExecutorMixin._dispatch_legacy` (same body; reached only via the
     gated `_dispatch_tool`)."""
     def yurut(args: dict, b) -> str:
-        return b.beyin._dispatch_legacy(ad, args, b.question)
+        boundary = nullcontext()
+        if ad in {"write_file", "edit_file"}:
+            try:
+                import server
+
+                boundary = server.remote_command_effect_lock
+            except (ImportError, AttributeError):
+                pass
+        with boundary:
+            return b.beyin._dispatch_legacy(ad, args, b.question, cancel_event=b.cancel_event)
     return yurut
 
 
@@ -115,11 +133,12 @@ ARACLAR = (
     ),
     Arac(
         ad='write_file',
-        tarif='Yeni bir dosya oluşturur, üzerine yazar veya sonuna ekleme yapar.',
+        tarif=_YAZ_TARIF,
         sema={'type': 'object',
               'properties': {'path': {'type': 'string', 'description': "Dosya yolu (ör: 'Desktop/durum.txt')."},
                              'content': {'type': 'string', 'description': 'Yazılacak içerik.'},
-                             'mode': {'type': 'string', 'enum': ['overwrite', 'append']}},
+                             'mode': {'type': 'string', 'enum': ['overwrite', 'append']},
+                             'repeat_existing': _YAZ_TEKRAR},
               'required': ['path', 'content']},
         yurut=_eski('write_file'),
         etki='yerel_yazma',

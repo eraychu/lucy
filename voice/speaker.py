@@ -72,27 +72,7 @@ def split_sentences(text) -> list:
 # yorumlanır (Fish dokümanı: S2 ailesi doğal dil kontrolü; drama-3 aynı istek şemasını
 # kullanır). Yalnız whitelist etiketleri TTS'e geçer; [anim: ...], [ifade: ...], [SESSIZ]
 # ve atıf/ID parantezleri her durumda silinir.
-_FISH_TAG_ALIASES = {
-    "fısıltı": "whisper", "fısılda": "whisper", "fısıldıyor": "whisper", "fısıldar": "whisper",
-    "gülüyor": "laugh", "gülüş": "laugh", "kahkaha": "laugh",
-    "iç çekiyor": "sigh", "iç çekme": "sigh", "of çek": "sigh",
-    "kızgın": "angry", "öfkeli": "angry", "sinirli": "angry",
-    "heyecanlı": "excited", "sevinçli": "excited",
-    "üzgün": "sad", "hüzünlü": "sad", "mahzun": "sad",
-    "şaşkın": "surprised", "şaşırdı": "surprised",
-    "meraklı": "curious", "mutlu": "happy", "neşeli": "happy",
-    "gergin": "nervous", "endişeli": "nervous",
-    "bağırıyor": "shout", "bağır": "shout", "ağlıyor": "crying", "ağla": "crying",
-    "vurgu": "emphasis", "ciddi": "serious", "alaycı": "sarcastic",
-    "muzip": "playful", "şakacı": "playful", "sakin": "calm", "yumuşak": "gentle",
-    "sıcak": "warm", "kırgın": "disappointed", "gıcık": "annoyed",
-}
-_FISH_TAGS_KEEP = {
-    "whisper", "soft tone", "laugh", "laughing", "chuckle", "giggle", "sigh", "gasp",
-    "pause", "inhale", "exhale", "emphasis", "angry", "excited", "sad", "surprised",
-    "curious", "happy", "nervous", "shout", "screaming", "crying", "sob", "serious",
-    "sarcastic", "playful", "calm", "gentle", "warm", "disappointed", "annoyed",
-}
+from core.turn.display import TONE_ALIASES as _FISH_TAG_ALIASES, TONES as _FISH_TAGS_KEEP  # noqa: E402
 _FISH_TAG_RE = re.compile(r"\[\s*([^\]\n]{1,40})\s*\]")
 # Korunan etiketler temizlik sırasında kaybolmasın: önce yer tutucuya çevrilir, en sonda geri konur.
 _FISH_TAG_HOLD_RE = re.compile(r"\x00([^\x00\n]{1,40})\x00")
@@ -239,6 +219,26 @@ def clean_text_for_speech(text, fish_tags=False):
     cleaned = cleaned.replace("—", ", ").replace("–", ", ")
     cleaned = re.sub(r"^\s*[-*#]+\s*", "", cleaned, flags=re.MULTILINE)
     # Fish/Cartesia'ya SSML <break> gönderme: düz metin olarak okunabiliyordu.
+    # Bağımsız `(Etiket: metin)` sahne notu: yalnız dış parantez tek dengeli grup,
+    # kısa Unicode harf/boşluk etiketi ve boş olmayan içerik. Anahtar kelime yok.
+    _aside = re.sub(r"\s+", " ", cleaned).strip()
+    while _aside.startswith("["):
+        _tag_end = _aside.find("]")
+        if _tag_end <= 0 or _aside[1:_tag_end].strip().lower() not in _FISH_TAGS_KEEP:
+            break
+        _aside = _aside[_tag_end + 1:].lstrip()
+    while _aside and _aside[-1] in ".!?…,;:":
+        _aside = _aside[:-1].rstrip()
+    if _aside.startswith("(") and _aside.endswith(")"):
+        _inner = _aside[1:-1]
+        if "(" not in _inner and ")" not in _inner:
+            _colon = _inner.find(":")
+            if _colon > 0:
+                _label = _inner[:_colon].strip()
+                _content = _inner[_colon + 1:].strip()
+                if (_content and 1 <= len(_label) <= 24
+                        and all(_c.isalpha() or _c == " " for _c in _label)):
+                    return ""
     # Üç noktayı kısa doğal duraklama için virgüle çevir.
     cleaned = re.sub(r"(?:\.{3,}|…+)", ", ", cleaned); cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if not re.search(r"[0-9a-zA-ZçğıöşüÇĞİÖŞÜ]", cleaned):
@@ -690,7 +690,7 @@ class JarvisSpeaker:
             return None, not stop_event.is_set()
 
     def _play_wav_bytes(self, wav_bytes, stop_event, text="", sub_text=""):
-        if not wav_bytes or stop_event.is_set():
+        if not wav_bytes or (stop_event is not None and stop_event.is_set()):
             return
         _t_enter = time.perf_counter()   # perf slice: play_prep = decode + envelope + emotion + state, up to first audio
         _sent = getattr(wav_bytes, "sent", "")
@@ -745,7 +745,7 @@ class JarvisSpeaker:
         _gain = 1.0
         started_now = False
         with self._play_lock:
-            if stop_event.is_set():
+            if stop_event is not None and stop_event.is_set():
                 jarvis_bridge.send_amplitude(0.0)
                 jarvis_bridge.set_state("idle")
                 return
@@ -776,7 +776,7 @@ class JarvisSpeaker:
         self._now_playing = text or ""   # CT1 B4: yankı süzgeci yalnız ÇALAN cümleyle karşılaştırır
         _show_subtitle(text or sub_text, total_dur)
         try:
-            while not stop_event.is_set():
+            while stop_event is None or not stop_event.is_set():
                 if routed_phone:
                     busy = (time.monotonic() - start_t) < total_dur
                 else:
@@ -791,13 +791,17 @@ class JarvisSpeaker:
                 if envelope:
                     idx = min(len(envelope) - 1, int((time.monotonic() - start_t) * 40))
                     jarvis_bridge.send_amplitude(envelope[idx], tone[idx] if idx < len(tone) else None)
-                time.sleep(0.025)
+                wait = getattr(stop_event, "wait", None)
+                if callable(wait):
+                    wait(0.025)
+                else:
+                    time.sleep(0.025)
         finally:
             self._now_playing = ""
             jarvis_bridge.send_amplitude(0.0)
             jarvis_bridge.set_state("idle")
 
-        if stop_event.is_set():
+        if stop_event is not None and stop_event.is_set():
             _clear_subtitle()
             with self._play_lock:
                 if self._channel is not None:

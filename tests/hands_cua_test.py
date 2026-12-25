@@ -116,6 +116,18 @@ def fresh_driver(fake=None):
     return d, fake, old
 
 
+def _pin_titles():
+    """Fake-desktop tests need readable non-sensitive titles: the shield fails closed on an empty/unknown title."""
+    saved = (cua_run.window_title, cua_run.front_title)
+    cua_run.window_title = lambda h: "a.txt - Not Defteri"
+    cua_run.front_title = lambda: "a.txt - Not Defteri"
+    return saved
+
+
+def _unpin_titles(saved):
+    cua_run.window_title, cua_run.front_title = saved
+
+
 # ---------------------------------------------------------------- adapter
 def test_adapter_thread_and_schemas():
     d, fake, old = fresh_driver()
@@ -174,6 +186,7 @@ def test_namebook():
 def test_cua_run_results():
     d, fake, old = fresh_driver()
     cua.BOOK.clear()
+    titles = _pin_titles()
     try:
         cua_run.reset_stats()
         with eyes.collecting() as pics:
@@ -193,13 +206,149 @@ def test_cua_run_results():
         check(n == 4 and sec >= 0, f"driver stats {n}")
         orig = cua_run.window_title
         cua_run.window_title = lambda h: "Banka giriş - parola"
-        CT_s = CT._sensitive
-        CT._sensitive = lambda t: True
+        n = len(fake.calls)
         try:
-            txt = cua_run.execute({"tool": "get_window_state", "args": {"pid": 1, "window_id": 3}})
+            with eyes.collecting() as pics:
+                txt = cua_run.execute({"tool": "get_window_state", "args": {"pid": 1, "window_id": 3,
+                                                                             "include_screenshot": True}})
         finally:
-            cua_run.window_title, CT._sensitive = orig, CT_s
+            cua_run.window_title = orig
         check("GİZLİLİK KALKANI" in txt, "a sensitive window's tree never goes out")
+        check("Banka" not in txt and "parola" not in txt, "the refusal does not leak the sensitive title")
+        check(len(fake.calls) == n and pics == [], "the canonical sensitive title never reaches the driver or picture channel")
+    finally:
+        _unpin_titles(titles)
+        cua.set_driver(old)
+
+
+def test_run_steps_sensitive_shield():
+    d, fake, old = fresh_driver()
+    cua.BOOK.clear()
+    orig_wt, orig_ft = cua_run.window_title, cua_run.front_title
+    try:
+        cua_run.window_title = lambda h: "Banka giriş - parola" if h == 3 else "a.txt - Not Defteri"
+        cua_run.front_title = lambda: "Banka giriş - parola"
+
+        with eyes.collecting() as pics:
+            txt = cua_run.execute({"tool": "run_steps", "args": {
+                "pid": 9, "window_id": 3, "steps": [{"tool": "click", "args": {}}]}})
+        check(txt.startswith("GİZLİLİK KALKANI") and "Banka" not in txt and "parola" not in txt,
+              f"sensitive top-level run_steps is refused without leaking the title: {txt}")
+        check(fake.calls == [] and pics == [], "no driver call or picture for a sensitive batch")
+
+        txt = cua_run.execute({"tool": "run_steps", "args": {
+            "pid": 9, "window_id": 77, "steps": [{"tool": "click", "args": {"window_id": 3}}]}})
+        check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [],
+              "a sensitive target only inside step args.window_id refuses the batch")
+
+        txt = cua_run.execute({"tool": "run_steps", "args": {
+            "pid": 9, "steps": [{"tool": "click", "window_id": 3}]}})
+        check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [],
+              "a sensitive step-level window_id refuses the batch")
+
+        txt = cua_run.execute({"tool": "run_steps", "args": {
+            "pid": 9, "steps": [{"tool": "click", "window_id": 3, "args": {}}]}})
+        check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [],
+              "a sensitive step-level window_id is read even when step args exist")
+
+        txt = cua_run.execute({"tool": "run_steps", "args": {"target": {"window_id": 3}, "steps": []}})
+        check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [],
+              "a sensitive target.window_id refuses the batch")
+
+        txt = cua_run.execute({"tool": "run_steps", "args": {
+            "pid": 9, "window_id": 77,
+            "steps": [{"tool": "click", "args": {"window_id": 77, "target": {"window_id": 3}}}]}})
+        check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [],
+              "a sensitive step args.target.window_id refuses the batch")
+
+        txt = cua_run.execute({"tool": "run_steps", "args": {
+            "pid": 9, "window_id": 77,
+            "steps": [{"tool": "click", "target": {"window_id": 3}}]}})
+        check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [],
+              "a sensitive step target.window_id refuses the batch")
+
+        with eyes.collecting() as pics:
+            txt = cua_run.execute({"tool": "run_steps", "args": {
+                "pid": 9, "steps": [{"tool": "click", "args": {}}]}})
+        check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [] and pics == [],
+              "a sensitive foreground refuses a window-less batch")
+
+        cua_run.front_title = lambda: "a.txt - Not Defteri"
+        cua_run.execute({"tool": "run_steps", "args": {"pid": 9, "steps": [{"tool": "click", "args": {}}]}})
+        check(fake.calls[-1][0] == "run_steps" and fake.calls[-1][1].get("observe") == {},
+              "a non-sensitive foreground batch still observes")
+        n = len(fake.calls)
+        cua_run.execute({"tool": "run_steps", "args": {
+            "pid": 9, "window_id": 77, "steps": [{"tool": "click", "args": {}}]}})
+        check(len(fake.calls) == n + 1 and fake.calls[-1][1].get("observe") == {},
+              "a non-sensitive target batch still observes")
+    finally:
+        cua_run.window_title, cua_run.front_title = orig_wt, orig_ft
+        cua.set_driver(old)
+
+
+def test_sensitive_tristate_and_guard_fails_closed():
+    from unittest.mock import patch
+
+    check(cua_run._sensitive("") is None and cua_run._sensitive("   ") is None
+          and cua_run._sensitive(None) is None, "an empty/blank/missing title is unknown (None), not safe")
+    check(cua_run._sensitive("a.txt - Not Defteri") is False, "a known ordinary title is False")
+    check(cua_run._sensitive("Banka giriş - parola") is True, "canonical sensitive keywords classify True")
+    with patch.dict(sys.modules, {"core.brain_policy": None}):
+        check(cua_run._sensitive("a.txt - Not Defteri") is None, "an import error is unknown (None), not safe")
+
+    d, fake, old = fresh_driver()
+    cua.BOOK.clear()
+    try:
+        guarded = (
+            {"tool": "get_window_state", "args": {"pid": 9, "window_id": 77, "include_screenshot": True}},
+            {"tool": "get_desktop_state", "args": {"pid": 9, "window_id": 77, "include_screenshot": True}},
+            {"tool": "zoom", "args": {"pid": 9, "window_id": 77, "include_screenshot": True}},
+            {"tool": "run_steps", "args": {"pid": 9, "window_id": 77,
+                                           "steps": [{"tool": "click", "args": {}}]}},
+        )
+        windowless = (
+            {"tool": "get_window_state", "args": {"pid": 9, "include_screenshot": True}},
+            {"tool": "get_desktop_state", "args": {"pid": 9, "include_screenshot": True}},
+            {"tool": "zoom", "args": {"pid": 9, "include_screenshot": True}},
+            {"tool": "run_steps", "args": {"pid": 9, "steps": [{"tool": "click", "args": {}}]}},
+        )
+        with patch.object(cua_run, "window_title", return_value=""), \
+                patch.object(cua_run, "front_title", return_value="a.txt - Not Defteri"):
+            for call in guarded:
+                with eyes.collecting() as pics:
+                    txt = cua_run.execute(call)
+                check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [] and pics == [],
+                      f"empty window title fails closed for {call['tool']}: {txt[:60]}")
+        with patch.object(cua_run, "window_title", return_value="a.txt - Not Defteri"), \
+                patch.object(cua_run, "front_title", return_value=""):
+            for call in windowless:
+                with eyes.collecting() as pics:
+                    txt = cua_run.execute(call)
+                check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [] and pics == [],
+                      f"empty foreground title fails closed for {call['tool']}: {txt[:60]}")
+        with patch.object(cua_run, "window_title", return_value="a.txt - Not Defteri"), \
+                patch.object(cua_run, "front_title", return_value="a.txt - Not Defteri"), \
+                patch.object(cua_run, "_sensitive", return_value=None):
+            for call in guarded + windowless:
+                with eyes.collecting() as pics:
+                    txt = cua_run.execute(call)
+                check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [] and pics == [],
+                      f"unknown classifier result fails closed for {call['tool']}: {txt[:60]}")
+        with patch.object(cua_run, "window_title", side_effect=RuntimeError("boom")), \
+                patch.object(cua_run, "front_title", side_effect=RuntimeError("boom")):
+            for call in guarded + windowless:
+                with eyes.collecting() as pics:
+                    txt = cua_run.execute(call)
+                check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [] and pics == [],
+                      f"title read error fails closed for {call['tool']}: {txt[:60]}")
+        with patch.object(cua_run, "window_title", return_value="a.txt - Not Defteri"), \
+                patch.object(cua_run, "front_title", return_value="a.txt - Not Defteri"), \
+                patch.object(cua_run, "_sensitive", side_effect=RuntimeError("boom")):
+            with eyes.collecting() as pics:
+                txt = cua_run.execute(guarded[-1])
+            check(txt.startswith("GİZLİLİK KALKANI") and fake.calls == [] and pics == [],
+                  f"classifier error fails closed: {txt[:60]}")
     finally:
         cua.set_driver(old)
 
@@ -331,6 +480,7 @@ def test_job_one_call_writes_it_all():
     from core.hands import cua_input as CI
 
     d, fake, old = fresh_driver()
+    titles = _pin_titles()
     cua.BOOK.clear()
     idle0, cur0, set0 = CI.eray_idle_for, CI.cursor_pos, CI.set_cursor
     CI.eray_idle_for, CI.cursor_pos, CI.set_cursor = (lambda span: True), (lambda: (1, 1)), (lambda p: None)
@@ -367,11 +517,13 @@ def test_job_one_call_writes_it_all():
         check("sürücü" in res, "the report carries the driver's own seconds")
     finally:
         CI.eray_idle_for, CI.cursor_pos, CI.set_cursor = idle0, cur0, set0
+        _unpin_titles(titles)
         cua.set_driver(old)
 
 
 def test_job_failure_escalates_and_stops():
     d, fake, old = fresh_driver()
+    titles = _pin_titles()
     fake.fail["run_steps"] = FakeResult("refused", {"ok": False, "failed_step": 0, "executed": 0, "total": 1})
     try:
         t, brain, env = _setup()
@@ -385,6 +537,7 @@ def test_job_failure_escalates_and_stops():
         check(model.requests[1]["purpose"] == EX.PURPOSE_DEEP, "a failed call escalates to the deeper effort")
         check(len(model.requests) <= EX.STALL_MAX + 1, f"stalls stop the job ({len(model.requests)} calls)")
     finally:
+        _unpin_titles(titles)
         cua.set_driver(old)
 
 
@@ -560,6 +713,7 @@ def test_hands_tell_her_what_they_do():
     from core.mind import commitments
 
     d, fake, old = fresh_driver()
+    titles = _pin_titles()
     try:
         t, brain, env = _setup()
         brain._agent_task_id = "task-live-1"
@@ -583,6 +737,7 @@ def test_hands_tell_her_what_they_do():
         finally:
             commitments.running_id, commitments.job_item = orig
     finally:
+        _unpin_titles(titles)
         cua.set_driver(old)
 
 
@@ -691,6 +846,212 @@ def test_a_fresh_sense_does_not_vouch_for_time_it_did_not_hear():
         check(cua_input.eray_idle_for(10.0), "the OS clock says quiet for 30 s: idle")
     finally:
         hand_sense.ensure, hand_sense.SENSE.up_for, resources.eray_input_idle = saved
+
+
+def test_cancel_stops_before_delayed_real_input():
+    """A stop while the input gate waits for Eray's hands, or before the call, never starts the driver."""
+    import threading
+
+    from core.arac import kayit
+
+    CI, saved = _gate_fakes()
+    _, fake, old = fresh_driver()
+    titles = _pin_titles()
+    cancel = threading.Event()
+    try:
+        CI.eray_idle_for = lambda span: False
+        CI.cursor_pos = lambda: (1, 1)
+        CI.set_cursor = lambda p: None
+        CI.front_window = lambda: 5
+        CI.refront = lambda h: None
+        CI.MAX_WAIT_SEC = 2.0
+        CI._sleep = lambda sec: cancel.set()
+        arac = kayit.get("cua")
+        check(arac is not None, "registered cua adapter")
+        out = arac.yurut({"tool": "run_steps", "args": {
+            "pid": 9, "window_id": 77,
+            "steps": [{"tool": "hotkey", "args": {"keys": ["ctrl", "s"], "delivery_mode": "foreground"}}]}},
+            kayit.Baglam(cancel_event=cancel))
+        check(out.startswith("YAPILMADI") and "iptal" in out, f"cancelled while waiting: {out[:100]}")
+        check(fake.calls == [], f"cancelled call never reached the driver: {fake.calls}")
+        preset = threading.Event()
+        preset.set()
+        out = arac.yurut({"tool": "get_window_state", "args": {"pid": 9, "window_id": 77}},
+                         kayit.Baglam(cancel_event=preset))
+        check(out.startswith("YAPILMADI") and "iptal" in out, f"preset cancel on a read: {out[:100]}")
+        check(fake.calls == [], f"preset cancel never reached the driver: {fake.calls}")
+    finally:
+        _gate_restore(CI, saved)
+        _unpin_titles(titles)
+        cua.set_driver(old)
+
+
+def test_inflight_stop_drains_before_next_call():
+    """Cancel/timeout mid-call returns promptly as uncertain, cancels the real coroutine task, refuses a second call
+    while cleanup is still running, and recovers once the coroutine actually ends."""
+    import asyncio
+    import threading
+    import time
+
+    class HangingDrv(FakeDrv):
+        def __init__(self):
+            super().__init__()
+            self.entered = threading.Event()
+            self.cancel_seen = threading.Event()
+            self.cleanup_finished = threading.Event()
+            self.release_cleanup = threading.Event()
+            self.hang = True
+
+        async def call_tool(self, name, args_json):
+            self.loop_thread = threading.current_thread().name
+            args = json.loads(args_json)
+            self.calls.append((name, args))
+            if not self.hang:
+                return FakeResult(f"{name} ok")
+            self.hang = False
+            self.entered.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                self.cancel_seen.set()
+                while not self.release_cleanup.is_set():
+                    await asyncio.sleep(0.01)
+                self.cleanup_finished.set()
+                raise
+
+    def wait_recovered(d):
+        deadline = time.monotonic() + 2.0
+        r = None
+        while time.monotonic() < deadline:
+            r = d.call("list_windows", {})
+            if not r.is_error:
+                return r
+            time.sleep(0.01)
+        return r
+
+    fake = HangingDrv()
+    d, _, old = fresh_driver(fake)
+    try:
+        cancel = threading.Event()
+        out = {}
+        t = threading.Thread(target=lambda: out.setdefault(
+            "r", d.call("list_windows", {}, timeout=5.0, cancel_event=cancel)))
+        t.start()
+        try:
+            check(fake.entered.wait(2.0), "driver coroutine started")
+            cancel.set()
+            t.join(1.0)
+            check(not t.is_alive(), "cancelled call returns promptly")
+            r = out.get("r")
+            check(r is not None and r.is_error and "durdurulması istendi" in r.text and "belirsiz" in r.text
+                  and "kontrol et" in r.text and "hiçbir şey gönderilmedi" not in r.text,
+                  f"post-start cancel is uncertain, not nothing-sent: {r.text if r else r}")
+            check(fake.cancel_seen.wait(2.0), "cancel request reaches the real coroutine task")
+            check(len(fake.calls) == 1, "only the first call reached the driver")
+            r2 = d.call("list_windows", {})
+            check(r2.is_error and "boşaltıyor" in r2.text and "gönderilmedi" in r2.text,
+                  f"a call while cleanup is pending is refused fast: {r2.text}")
+            check(len(fake.calls) == 1, "the refused call never reached the driver")
+            fake.release_cleanup.set()
+            check(fake.cleanup_finished.wait(2.0), "cleanup finished")
+            r3 = wait_recovered(d)
+            check(r3 is not None and not r3.is_error, f"driver accepts calls after cleanup: {getattr(r3, 'text', r3)}")
+            check(len(fake.calls) == 2 and fake.calls[-1][0] == "list_windows", "the recovered call reached the driver")
+        finally:
+            cancel.set()
+            t.join(1.0)
+    finally:
+        fake.release_cleanup.set()
+        cua.set_driver(old)
+
+    fake2 = HangingDrv()
+    d2, _, old2 = fresh_driver(fake2)
+    try:
+        t0 = time.monotonic()
+        r = d2.call("list_windows", {}, timeout=0.1)
+        elapsed = time.monotonic() - t0
+        check(elapsed < 1.0, f"timeout response is prompt: {elapsed:.2f}s")
+        check(r.is_error and "zaman aşımına uğradı" in r.text and "durdurulması istendi" in r.text
+              and "belirsiz" in r.text and "kontrol et" in r.text and "hiçbir şey gönderilmedi" not in r.text,
+              f"post-start timeout is uncertain: {r.text}")
+        check(fake2.cancel_seen.wait(2.0), "timeout cancel request reaches the real coroutine task")
+        r2 = d2.call("list_windows", {})
+        check(r2.is_error and "boşaltıyor" in r2.text and len(fake2.calls) == 1,
+              f"timeout leftovers also drain before a new call: {r2.text}")
+        fake2.release_cleanup.set()
+        check(fake2.cleanup_finished.wait(2.0), "timeout cleanup finished")
+        r3 = wait_recovered(d2)
+        check(r3 is not None and not r3.is_error and len(fake2.calls) == 2,
+              f"driver accepts calls after timeout cleanup: {getattr(r3, 'text', r3)}")
+    finally:
+        fake2.release_cleanup.set()
+        cua.set_driver(old2)
+
+
+def test_completed_call_result_wins_over_late_cancel():
+    import threading
+
+    class SelfCancelDrv(FakeDrv):
+        def __init__(self):
+            super().__init__()
+            self.cancel = None
+
+        async def call_tool(self, name, args_json):
+            self.loop_thread = threading.current_thread().name
+            self.calls.append((name, json.loads(args_json)))
+            self.cancel.set()
+            return FakeResult("gerçek sonuç")
+
+    cancel = threading.Event()
+    fake = SelfCancelDrv()
+    fake.cancel = cancel
+    d, _, old = fresh_driver(fake)
+    try:
+        r = d.call("list_windows", {}, timeout=2.0, cancel_event=cancel)
+        check(not r.is_error and r.text == "gerçek sonuç",
+              f"a completed result is not masked as uncertain by a late cancel: {r.text}")
+    finally:
+        cua.set_driver(old)
+
+
+def test_call_lock_wait_stops_on_cancel_and_nonblocking_still_skips():
+    import threading
+    import time
+
+    d, fake, old = fresh_driver()
+    try:
+        d._call_lock.acquire()
+        try:
+            t0 = time.monotonic()
+            nb = d.call("get_window_state", {"pid": 9, "window_id": 77}, nonblocking_lock=True)
+            check(nb.is_error and "sürücü meşgul, çağrı atlandı" in nb.text and time.monotonic() - t0 < 0.5,
+                  f"nonblocking lock still skips a busy driver: {nb.text}")
+            cancel = threading.Event()
+            out = {}
+
+            def worker():
+                out["r"] = d.call("get_window_state", {"pid": 9, "window_id": 77}, cancel_event=cancel)
+
+            t = threading.Thread(target=worker)
+            t.daemon = True
+            t.start()
+            try:
+                time.sleep(0.12)
+                check(t.is_alive(), "a call without cancel waits for the busy driver lock")
+                cancel.set()
+                t.join(1.0)
+                check(not t.is_alive(), "a cancelled lock wait returns promptly")
+                r = out.get("r")
+                check(r is not None and r.is_error and "iptal" in r.text,
+                      f"cancelled lock wait returns the pre-call cancellation: {r.text if r else r}")
+                check(fake.calls == [], "the cancelled waiter never reached the driver")
+            finally:
+                cancel.set()
+                t.join(1.0)
+        finally:
+            d._call_lock.release()
+    finally:
+        cua.set_driver(old)
 
 
 if __name__ == "__main__":

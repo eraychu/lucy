@@ -108,7 +108,8 @@ ARACLAR = (
         ad='browser_workspace_tabs',
         tarif=('Tarayıcıdaki açık sekmeleri listeler, seçer veya kapatır. Listede her sekme [numara], başlık, '
                'etkin işareti ve adres kökeniyle döner. Seçerken benzersiz tam başlığı expected_title olarak ver. '
-               'Kapatırken tab_id zorunlu. Başlık ve numara uyuşmazsa işlem yapılmaz.'),
+               'Kapatırken tab_id zorunlu. Başlık ve numara uyuşmazsa işlem yapılmaz. '
+               "Yalnızca Lucy'nin yönettiği sekmeler görünür; harici pencere sekmeleri kapsam dışıdır."),
         sema={'type': 'object',
               'properties': {
                   'operation': {'type': 'string',

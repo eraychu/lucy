@@ -421,7 +421,8 @@ def persona_irade():
 def brain_satiri():
     """brain: dinamik ret satırı (anlam kutusu hazırsa) + araç bayrağı (ön arama Lucy'nin işi değildir)."""
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
-    check("veto_gate.prompt_line(" in src, "dinamik blokta ret satırı")
+    view = (ROOT / "core" / "turn" / "reply_context.py").read_text(encoding="utf-8")
+    check("view.assemble()" in src and "veto_gate.prompt_line(" in view, "dinamik blokta ret satırı")
     check(src.count("acted=") >= 2, "remember_reply çağrılarına araç bayrağı")
     check(len(src.splitlines()) < 1600, "brain 1600 satır korkuluğu")
 

@@ -215,6 +215,70 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   const behavior = new Behavior({ rootGroup, nodes });
   behavior.setClipMode(false);   // paket klipleri yüklenince true olur
   let ws = null, retry = 1000, pingT = null;
+  // Gönderilen ama sunucudan `command_ack` alınmamış komutlar: aynı kimlikle yeniden bağlanınca bir kez daha yollanır,
+  // sunucu aynı kimliği ikinci kez uygulamaz. Aynı sokette ikinci kez yollanmaz.
+  // Otomatik yeniden deneme yalnızca teslim güvenliği penceresidir (asistan/kişilik süre sınırı değil):
+  // sunucudaki _COMMAND_DEDUP_TTL = 300000 ms (300 sn); 240 sn bu pencerenin 60 sn altında kalır.
+  const COMMAND_RETRY_WINDOW_MS = 240000;
+  const MAX_PENDING_COMMANDS = 64;
+  const pendingCommands = new Map();
+  let commandSeq = 0;
+
+  function newCommandId() {
+    try {
+      if (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    } catch { /* yoksay */ }
+    commandSeq += 1;
+    return 'cmd-' + Date.now().toString(36) + '-' + commandSeq.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function clearPendingCommandTimer(item) {
+    if (item && item.expiryTimer != null) {
+      clearTimeout(item.expiryTimer);
+      item.expiryTimer = null;
+    }
+  }
+
+  function expirePendingCommand(id) {
+    const item = pendingCommands.get(id);
+    if (!item) return;
+    clearPendingCommandTimer(item);
+    pendingCommands.delete(id);
+    if (onMessage) onMessage({ type: 'command_delivery_uncertain', id });
+  }
+
+  function expireDuePendingCommands() {
+    const now = Date.now();
+    for (const [id, item] of Array.from(pendingCommands)) {
+      if (now - item.createdAt >= COMMAND_RETRY_WINDOW_MS) expirePendingCommand(id);
+    }
+  }
+
+  function schedulePendingExpiry(item) {
+    clearPendingCommandTimer(item);
+    const delay = Math.max(0, item.createdAt + COMMAND_RETRY_WINDOW_MS - Date.now());
+    item.expiryTimer = setTimeout(() => {
+      item.expiryTimer = null;
+      expireDuePendingCommands();
+      if (pendingCommands.has(item.id)) schedulePendingExpiry(item);
+    }, delay);
+  }
+
+  function sendPendingCommands() {
+    if (!ws || ws.readyState !== 1) return;
+    expireDuePendingCommands();   // tarayıcı zamanlayıcıları askıya alınabilir: yeniden bağlanınca göndermeden önce süresi dolanı at
+    const socket = ws;
+    for (const item of pendingCommands.values()) {
+      if (item.sentOn === socket) continue;
+      try {
+        socket.send(JSON.stringify(item.payload));
+        item.sentOn = socket;
+      } catch (err) {
+        clientLog('warning', 'ws', 'komut gönderilemedi: ' + (err?.message || err));
+        break;
+      }
+    }
+  }
   let bodyReady = false;   // body messages are drawn only once the VRM + clips are loaded
   // One Lucy, several views (core/body_views): only the LEAD view picks her small moves (idle fidgets, mood
   // gestures) and sends them; the other views mirror them (`body_fx`). The desktop page leads until told.
@@ -462,26 +526,39 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   }
 
   function connect() {
-    ws = new WebSocket(withToken(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
-    ws.onopen = () => {
+    const socket = new WebSocket(withToken(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
+    ws = socket;
+    socket.onopen = () => {
+      if (ws !== socket) { try { socket.close(); } catch { /* yoksay */ } return; }
       retry = 1000;
       clearInterval(pingT);
-      pingT = setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 20000);
+      pingT = setInterval(() => ws === socket && socket.readyState === 1 && socket.send('{"type":"ping"}'), 20000);
       clientLog('info', 'ws', 'bağlandı');
       if (onMessage) onMessage({ type: '_open' });
       hydrateEmotion();
       reportView();
       sendOutfitReport();
+      sendPendingCommands();
     };
-    ws.onmessage = (ev) => { let d; try { d = JSON.parse(ev.data); } catch { return; } handle(d); };
-    ws.onclose = () => {
+    socket.onmessage = (ev) => {
+      if (ws !== socket) return;
+      let d; try { d = JSON.parse(ev.data); } catch { return; }
+      handle(d);
+    };
+    socket.onclose = () => {
+      if (ws !== socket) return;
       clearInterval(pingT);
+      pingT = null;
+      for (const item of pendingCommands.values()) if (item.sentOn === socket) item.sentOn = null;
       clientLog('warning', 'ws', 'kapandı, yeniden bağlanma ' + retry + 'ms');
       if (onMessage) onMessage({ type: '_close' });
-      setTimeout(connect, retry);
+      setTimeout(() => { if (ws === socket) connect(); }, retry);
       retry = Math.min(retry * 1.6, 8000);
     };
-    ws.onerror = () => { clientLog('warning', 'ws', 'bağlantı hatası'); try { ws.close(); } catch { /* yoksay */ } };
+    socket.onerror = () => {
+      clientLog('warning', 'ws', 'bağlantı hatası');
+      if (ws === socket) { try { socket.close(); } catch { /* yoksay */ } }
+    };
   }
 
   // Cümle araları 'speaking -> idle -> speaking' titremesin: idle geçişi geciktir.
@@ -754,6 +831,15 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         clientLog('info', 'avatar', 'kıyafet değişti: ' + outfitId + ' -> ' + d.id + ' (sayfa yenileniyor)');
         location.reload();
       }
+      return;
+    }
+    if (d.type === 'command_ack') {
+      const id = typeof d.id === 'string' ? d.id : '';
+      if (id && pendingCommands.has(id)) {
+        clearPendingCommandTimer(pendingCommands.get(id));
+        pendingCommands.delete(id);
+      }
+      if (onMessage) onMessage(d);
       return;
     }
     if (!bodyReady) { if (onMessage) onMessage(d); return; }   // chat/state UI works before the body loads
@@ -1432,7 +1518,18 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     // 6m: inside Lucy's own Qt window the shell injected a per-process secret (`core/local_session`); sending it makes this
   // typed text "typed in her own window" — the only typed channel a red-line approval at the PC accepts. Everywhere else
   // (the browser /pc page, the phone) there is no secret, the text is ordinary chat.
-  sendCommand(text) { const s = qtSecret(); api.send(s ? { type: 'command', text, qt: s } : { type: 'command', text }); },
+  sendCommand(text) {
+    expireDuePendingCommands();
+    if (pendingCommands.size >= MAX_PENDING_COMMANDS) return null;
+    const id = newCommandId();
+    const s = qtSecret();
+    const payload = s ? { type: 'command', id, text, qt: s } : { type: 'command', id, text };
+    const item = { id, text, payload, sentOn: null, createdAt: Date.now(), expiryTimer: null };
+    pendingCommands.set(id, item);
+    schedulePendingExpiry(item);
+    sendPendingCommands();
+    return id;
+  },
     inject(d) { handle(d); },
     // Telefon sesi kendi hoparlöründe çalarken dudak hareketi yerel ses seviyesinden gelir.
     localAmp: false,

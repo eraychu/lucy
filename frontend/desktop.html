@@ -28,6 +28,8 @@
     #text { flex: 1; background: #141b33; border: 1px solid #2a3560; color: #e8ecff; border-radius: 18px; padding: 10px 14px; outline: none; font-size: 13px; }
     #text:focus { border-color: #39e6ff; }
     form button { border: 0; border-radius: 18px; padding: 0 16px; background: linear-gradient(135deg,#39e6ff,#4a7cff); color: #fff; cursor: pointer; font-weight: 600; }
+    #send-state { padding: 0 14px; font-size: 11px; color: #8b95b8; }
+    #send-state:empty { display: none; }
     #state { padding: 6px 14px 12px; font-size: 11px; color: #6f7aa0; white-space: pre-wrap; }
   </style>
   <script type="importmap">
@@ -56,9 +58,14 @@
         <input id="text" placeholder="Lucy'ye yaz…" enterkeyhint="send" />
         <button type="submit">Gönder</button>
       </form>
+      <div id="send-state"></div>
       <div id="state"></div>
     </div>
   </div>
+  <script>
+    // Modül yüklenemese bile yazı formu sayfayı yenilemesin; yalnızca varsayılan gönderimi durdurur.
+    document.getElementById('composer').addEventListener('submit', function (e) { e.preventDefault(); });
+  </script>
   <script type="module">
     import { createAvatar } from '/static/js/avatar.js';
     import { installGlobalLogging } from '/static/js/systemLog.js';
@@ -68,6 +75,11 @@
     const log = document.getElementById('log');
     const statusEl = document.getElementById('status');
     const stateEl = document.getElementById('state');
+    const sendStateEl = document.getElementById('send-state');
+    const inputEl = document.getElementById('text');
+    const pendingSends = new Map();
+    let inputRevision = 0;
+    inputEl.addEventListener('input', () => { inputRevision += 1; });
     const LABEL = { idle: 'bekliyor', listening: 'dinliyor', thinking: 'düşünüyor', speaking: 'konuşuyor', talking: 'konuşuyor', watching: 'izliyor', acting: 'hareket' };
 
     function bubble(role, text) {
@@ -79,10 +91,45 @@
       while (log.children.length > 200) log.removeChild(log.firstChild);
     }
 
+    function handleCommandAck(d) {
+      const id = typeof d.id === 'string' ? d.id : '';
+      const item = id ? pendingSends.get(id) : null;
+      if (!item) return;   // bilinmeyen/tekrar gelen ack: yeni balon ya da girdi değişikliği yok
+      pendingSends.delete(id);
+      const inp = document.getElementById('text');
+      if (d.accepted === true) {
+        bubble('user', item.text);
+        if (inputRevision === item.inputRevision && (inp.value || '').trim() === item.text) {
+          inp.value = '';
+          inputRevision += 1;
+        }
+        sendStateEl.textContent = pendingSends.size ? 'Gönderiliyor…' : '';
+      } else {
+        const editedWhilePending = inputRevision !== item.inputRevision;
+        if (!editedWhilePending && !(inp.value || '').trim()) {
+          inp.value = item.text;
+          inputRevision += 1;
+        }
+        sendStateEl.textContent = 'Gönderilemedi: ' + (d.reason || 'reddedildi')
+          + (editedWhilePending ? ' · Önceki metin korunuyor: ' + item.text : '');
+      }
+    }
+
+    function handleCommandUncertain(d) {
+      const id = typeof d.id === 'string' ? d.id : '';
+      const item = id ? pendingSends.get(id) : null;
+      if (!item) return;   // bilinmeyen/tekrar gelen belirsizlik bildirimi: yeni balon ya da girdi değişikliği yok
+      pendingSends.delete(id);
+      sendStateEl.textContent = pendingSends.size ? 'Gönderiliyor…' : '';
+      bubble('system', 'Önceki metin Lucy\'ye ulaşmış olabilir; yeniden göndermeden önce sohbette kontrol et: ' + item.text);
+    }
+
     const av = createAvatar({
       container: document.getElementById('stage'),
       mode: 'full',
       onMessage(d) {
+        if (d.type === 'command_ack') { handleCommandAck(d); return; }
+        if (d.type === 'command_delivery_uncertain') { handleCommandUncertain(d); return; }
         if (d.type === 'chat') { bubble(d.role, d.text); return; }
         if (d.type === 'approval_note') { bubble('system', d.text); return; }
         if (d.type === 'state') { statusEl.textContent = LABEL[d.value] || d.value; return; }
@@ -116,9 +163,21 @@
         bubble('system', 'Bu sayfada anahtar yok, yazdığın gitmez. Lucy\'nin kendi penceresini kullan ya da PC için "Lucy PC.bat" ile aç.');
         return;
       }
-      bubble('user', v);
-      av.sendCommand(v);
-      inp.value = '';
+      for (const item of pendingSends.values()) {
+        if (item.text === v) {
+          sendStateEl.textContent = 'Bu mesaj zaten gönderiliyor…';
+          return;
+        }
+      }
+      const id = av.sendCommand(v);
+      if (!id) {
+        const warning = 'Bekleyen mesaj sınırı dolu: yeni mesaj gönderilmedi, yazdığın metin korunuyor.';
+        sendStateEl.textContent = warning;
+        bubble('system', warning);
+        return;
+      }
+      pendingSends.set(id, { text: v, inputRevision });
+      sendStateEl.textContent = 'Gönderiliyor…';
     });
 
     document.getElementById('petbtn').addEventListener('click', () => { location.href = '/'; });

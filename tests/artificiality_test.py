@@ -316,9 +316,11 @@ def dogal_duraksama():
         m = _FILLER_LIT_RE.search(code)
         check(not m, f"{rel}: kodla üretilmiş dolgu dizesi yok ({m.group(0) if m else ''})")
     pers = _src("config/persona.yaml")
-    check(pers.count("dolgu için eklemezsin") == 1, "tek ses kaynağı: duraksama kuralı yalnız modes.voice'ta")
     modes = pers.split("\nmodes:", 1)[1].split("\nmood:", 1)[0]
-    check("dolgu için eklemezsin" in modes, "modes.voice duraksama kuralı")
+    rhythm = "sırf ritimden gelen ufak laflar oluyo ya. Bunları zorlama."
+    check(pers.count(rhythm) == 1, "ses ritmi için tek yönerge")
+    check(any("voice_turn:" in line and rhythm in line for line in modes.splitlines()),
+          "sesli turda yapay dolgu zorlanmaz")
 
 
 def main():

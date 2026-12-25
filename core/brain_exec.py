@@ -747,6 +747,13 @@ class ToolExecutorMixin:
                 before = None
         result = self._execute_tool_inner(name, arguments, question=question, on_approval=on_approval,
                                           oyun_penceresi=oyun_penceresi)
+        if name in ("see_screen", "inspect_ui_tree"):
+            try:
+                from core.turn import telemetry as _telemetry
+
+                _telemetry.record_evidence_probe("tool_result", result, source=name)
+            except Exception:
+                _swallowed()
         try:   # the observer's deterministic findings ride on the next tool result (no extra LLM call)
             from core.agents import observer
             _note = observer.take_notes(getattr(self, "_agent_task_id", ""))
@@ -1366,16 +1373,26 @@ class ToolExecutorMixin:
                 after, oncelik = self._anlasilan_sira()
                 return hooks.start(tp, None, title=tt, jarvis=self, after=after, oncelik=oncelik)
             rec = self.tasks.submit(tp, title=tt, provenance=_provenance.handoff())   # yetki + iz devri (R13-1)
+            from core import brain_context as _task_ctx
+            row = next(
+                (t for t in _task_ctx.task_records(self)
+                 if getattr(t, "status", None) and getattr(t, "id", None) == getattr(rec, "id", None)),
+                rec,
+            )
+            line = _task_ctx.task_line(row)
             return (
                 f"Arka plan görevi başlatıldı -> ID: {rec.id} | Başlık: {rec.title}\n"
-                "[NOT: Görev az önce kuyruğa alındı; henüz hiçbir adım yapılmadı. Eray'a yalnızca başlattığını söyle; "
-                "açılan sayfa, ilerleme veya sonuç uydurma. Gerçek durum için [CANLI ARKA PLAN GÖREVLERİ] bölümüne bak. "
+                f"{line}\n"
+                "[NOT: Güncel kayıt yukarıda. İlerleme veya sonuç uydurma. Bu geçici görev uygulama/Jarvis kapanırsa "
+                "kendiliğinden devam etmez. Bunu yalnız ilgiliyse belirt. "
                 f"{_BEKLEME_NOTU}]"
             )
         if name == "list_background_tasks":
-            items = self.tasks.list_tasks()
+            from core import brain_context as _task_ctx
             from core.task_engine import hooks
-            lines = [f"- {t.id} [{t.status}] {t.title} :: {t.progress}" for t in items[-10:]] + hooks.list_lines()
+            records = _task_ctx.task_records(self)
+            lines = [_task_ctx.task_line(t) for t in _task_ctx.picked_task_records(records, 10)]
+            lines += hooks.list_lines()
             if not lines:
                 return "Şu an arka planda kayıtlı görev yok."
             return "\n".join(lines)
@@ -1459,10 +1476,12 @@ class ToolExecutorMixin:
         if name == "read_file":
             return read_file(str(arguments.get("path", "")))
         if name == "write_file":
+            extra = {"repeat_existing": True} if arguments.get("repeat_existing") is True else {}
             return write_file(
                 str(arguments.get("path", "")),
                 str(arguments.get("content", "")),
                 mode=str(arguments.get("mode", "overwrite")),
+                **extra,
             )
         if name == "edit_file":
             return edit_file(

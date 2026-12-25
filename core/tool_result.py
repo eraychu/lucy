@@ -30,7 +30,7 @@ _RULES: list[tuple[str, re.Pattern]] = [
     ("unverified", re.compile(r"^\s*DOĞRULANAMADI|^\s*[A-ZÇĞİÖŞÜ]+\s\([^)\n]*okunamaz\)")),
     ("timeout", re.compile(r"^\s*[A-ZÇĞİÖŞÜ ]*ZAMAN AŞIMI")),
     ("empty", re.compile(r"^\s*(?:SONUÇ YOK|BULUNAMADI|\[Pano boş\]|BİLGİ: Doğrudan açılacak)")),
-    ("error", re.compile(r"^\s*(?:[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ ]*\s)?HATA(?:SI)?\b|^\s*Araç (?:çağrısı işlenemedi|hatası)"
+    ("error", re.compile(r"^\s*Hata:|^\s*(?:[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ ]*\s)?HATA(?:SI)?\b|^\s*Araç (?:çağrısı işlenemedi|hatası)"
                          r"|^\s*Traceback|^\s*BAŞARISIZ|^\s*\[Hata\]")),
 ]
 

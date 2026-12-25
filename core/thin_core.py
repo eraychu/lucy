@@ -52,7 +52,12 @@ def prepare_voice(box, text, hints=None):
     from core.understanding.turn import company
 
     try:
-        if config.get("thin_core.voice") and _eligible(text, hints, ("ses",)) and not company():
+        # Relative loudness is passive context, not a hearing warning. Keep it
+        # in the reading and draft, without relaxing any other eligibility gate.
+        checks = hints
+        if isinstance(hints, dict) and isinstance(hints.get("ses_duzeyi"), str) and hints["ses_duzeyi"].strip():
+            checks = {key: value for key, value in hints.items() if key != "ses_duzeyi"}
+        if config.get("thin_core.voice") and _eligible(text, checks, ("ses",)) and not company():
             box["voice_hold"] = SpeechHold()
     except Exception:  # noqa: BLE001 — an unavailable signal keeps the regular voice path
         _swallowed()

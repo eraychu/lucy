@@ -250,6 +250,36 @@ def policy_wiring():
           "2026-11-19 cümlesinde sekme aracı sunulur (eskiden yalnız close_app/PowerShell vardı)")
 
 
+def tabs_scope_note():
+    import types
+    from core.arac.tarayici import ARACLAR
+    from tools import browser as B
+
+    tarif = next(t.tarif for t in ARACLAR if t.ad == "browser_workspace_tabs")
+    check("Lucy" in tarif and "harici" in tarif and "kapsam dışıdır" in tarif,
+          f"sekme aracı tarifi kapsamı açıkça söyler: {tarif}")
+
+    bos = B._BrowserActor._handle_tabs(types.SimpleNamespace(), {"operation": "list"})
+    check("Açık sekme yok." in bos and "Lucy" in bos and "harici" in bos and "kapsam dışıdır" in bos,
+          f"boş sekme listesi kapsam notunu taşır: {bos}")
+
+    kapali = types.SimpleNamespace(is_closed=lambda: True)
+    actor2 = types.SimpleNamespace(_managed_tabs=lambda: {1: kapali})
+    bos2 = B._BrowserActor._handle_tabs(actor2, {"operation": "list"})
+    check(bos2 == bos, f"iki boş liste yolu aynı kapsam notunu verir: {bos2}")
+
+    acik = types.SimpleNamespace(is_closed=lambda: False)
+    actor3 = types.SimpleNamespace(
+        _managed_tabs=lambda: {1: acik},
+        _tab_summary=lambda page: ("Örnek", "https://example.test"),
+        _page=acik,
+    )
+    dolu = B._BrowserActor._handle_tabs(actor3, {"operation": "list"})
+    check("Açık sekmeler" in dolu and "Lucy" in dolu and "harici" in dolu and "kapsam dışıdır" in dolu,
+          f"dolu sekme listesi başlığı kapsamı açıkça söyler: {dolu}")
+    check("[1] Örnek (etkin) — https://example.test" in dolu, f"sekme satırı biçimi korunur: {dolu}")
+
+
 def main():
     open_and_track()
     replace_in_same_tab()
@@ -260,6 +290,7 @@ def main():
     same_tab_write_blocked()
     same_tab_unknown_title_not_verified()
     policy_wiring()
+    tabs_scope_note()
     print(f"SEKME TESTI GECTI ({PASS} kontrol)")
 
 

@@ -292,8 +292,21 @@ def schema_v2():
     check(store.load("M99") is None and (root / "M99.json").exists(), "daha yeni şema dokunulmadan kalır")
 
 
+def long_goal_roundtrip():
+    from core.task_engine.mission import MissionStore
+
+    store = MissionStore(tempfile.mkdtemp(prefix="missions_long_"))
+    body = "Uzun hedef: " + " ".join(f"adım{i:03d}" for i in range(90)) + " SON"
+    m = store.create(f"  {body}  ")
+    check(len(body) > 500, f"test hedefi 500 karakterden uzun: {len(body)}")
+    check(m.goal == body, f"uzun hedef kırpılmadan saklanır: {len(m.goal)}")
+    back = store.load(m.id)
+    check(back is not None and back.goal == body, "uzun hedef diskten birebir geri okunur")
+
+
 def main():
     mission_state()
+    long_goal_roundtrip()
     schema_v2()
     workspace_rules()
     processes()

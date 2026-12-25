@@ -22,6 +22,7 @@ MAX_CHARS = 700         # engineering: whole trail (about 200 tokens)
 # "O cevabımın" (not "Bu turun", until 2026-12-13): in history this sits under an EARLIER reply; "bu tur" clashed with the
 # chat lane's "nothing done in this reply" fact and read as "nothing was done" (core/brain_context.PAST_WORK_FACT).
 HEAD = "(O cevabımın iş kaydı: o turda araçlarımın döndürdüğü olgular, yeni bir istek değil. "
+NO_ACTION = "(O cevabımda araçla değişiklik yapmadım. Bir işi konuşmak o işi bitirmez. Arka plan işleri ayrı.)"
 
 _LOCAL = threading.local()
 
@@ -99,9 +100,11 @@ def build(calls) -> str:
     covered = size = 0
     for entry, n in reversed(packed[-MAX_CALLS:]):
         part = entry if n == 1 else f"{entry} ×{n}"
-        if kept and size + len(part) + 2 > MAX_CHARS:
+        omitted = len(items) - covered - n
+        prefix = f"(daha önceki {omitted} çağrı kayıtta yok); " if omitted else ""
+        if kept and size + len(part) + len(prefix) > MAX_CHARS:
             break
-        kept.append(part)
+        kept.append(part[:MAX_CHARS - len(prefix)])
         covered += n
         size += len(part) + 2
     kept.reverse()
@@ -109,11 +112,40 @@ def build(calls) -> str:
     return (f"(daha önceki {older} çağrı kayıtta yok); " if older > 0 else "") + "; ".join(kept)
 
 
-def record(message_id, calls) -> str:
+def is_no_action(trail: str) -> bool:
+    return " ".join(str(trail or "").split()) == NO_ACTION
+
+
+def lookup_line(lookups) -> str:
+    """The tool returned a response, not necessarily evidence. Do not persist queries or private contents."""
+    from core.tool_result import STATUSES
+    from core.turn.pull import PULL
+
+    entries = []
+    for name, status in lookups or ():
+        if name in PULL and status in STATUSES:
+            outcome = {"ok": "yanıt döndü", "empty": "sonuç yok"}.get(status, status)
+            entries.append(f"{name}: {outcome}")
+    if not entries:
+        return ""
+    return "Yalnız okuma (içeriği doğrulamaz): " + ", ".join(entries[-MAX_CALLS:])
+
+
+def record(message_id, calls, *, no_action=True, consume_inner=True, lookups=()) -> str:
     """After the reply row is saved: store the turn's trail (own calls + the recovery turn's). Returns the trail."""
-    own = list(calls or ()) + take_inner()
+    own = list(calls or ()) + (take_inner() if consume_inner else [])
     try:
         trail = build(own)
+        # Keep complete effect evidence first, then as many recent read receipts as fit.
+        reads = list(lookups or ())[-MAX_CALLS:]
+        while reads:
+            combined = "; ".join(filter(None, (lookup_line(reads), trail)))
+            if len(combined) <= MAX_CHARS:
+                trail = combined
+                break
+            reads.pop(0)
+        if not trail and not own and no_action:
+            trail = NO_ACTION
         if trail and isinstance(message_id, int) and not isinstance(message_id, bool):
             from memory.database import save_trail
 
@@ -126,4 +158,8 @@ def record(message_id, calls) -> str:
 def for_context(content: str, trail: str) -> str:
     """Her reply as the model sees it in history, with her own record after it."""
     t = " ".join(str(trail or "").split())
-    return f"{content}\n{HEAD}{t})" if t else content
+    if not t:
+        return content
+    if t == NO_ACTION:
+        return f"{content}\n{NO_ACTION}"
+    return f"{content}\n{HEAD}{t})"

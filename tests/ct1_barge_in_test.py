@@ -595,6 +595,33 @@ def pause_revision():
             check(li._settled is None, "no carry to next utterance")
 
 
+def baslayan_soz_yoklama_siniri():
+    """Yoklama bitmeden başlayan söz tetiklenir; tek sivri ve kesintili ses sınırlı kalır."""
+    r_sessiz = _capture(_frames(TH * 4, 5) + _frames(0, 55), speaking=False, timeout=0.085)
+    check(len(r_sessiz.starts) == 1 and _is_audio(r_sessiz.seg),
+          f"sessizken başlayan söz tetiklenmeli: {r_sessiz.starts}")
+    check(np.count_nonzero(r_sessiz.seg) == 5 * L.FRAME_SAMPLES,
+          f"sessizken ilk beş kare kaydedilmeli: {np.count_nonzero(r_sessiz.seg)}")
+
+    r_konusan = _capture(_frames(TH * 4, 5) + _frames(0, 55), speaking=True, mult=2.2, timeout=0.085)
+    check(len(r_konusan.starts) == 1 and _is_audio(r_konusan.seg),
+          f"konuşurken başlayan söz tetiklenmeli: {r_konusan.starts}")
+    check(np.count_nonzero(r_konusan.seg) == 5 * L.FRAME_SAMPLES,
+          f"konuşurken ilk beş kare kaydedilmeli: {np.count_nonzero(r_konusan.seg)}")
+
+    sivri = _capture(_frames(0, 2) + _frames(TH * 4, 1) + _frames(0, 55), speaking=False, timeout=0.085)
+    check(len(sivri.starts) == 0 and sivri.seg is None,
+          f"tek sivri ses tetiklememeli: {sivri.starts}")
+    elapsed_sivri = sivri.li._frame_q.clock.monotonic() - 1000.0
+    check(elapsed_sivri < 0.25, f"tek sivri ses yoklamayı erken bitirmeli: {elapsed_sivri}")
+
+    kesintili = _capture((_frames(TH * 4, 1) + _frames(0, 1)) * 30, speaking=False, timeout=0.085)
+    check(len(kesintili.starts) == 0 and kesintili.seg is None,
+          f"kesintili ses tetiklememeli: {kesintili.starts}")
+    elapsed_kesintili = kesintili.li._frame_q.clock.monotonic() - 1000.0
+    check(elapsed_kesintili < 0.25, f"kesintili ses yoklamayı erken bitirmeli: {elapsed_kesintili}")
+
+
 def main():
     pause_revision()
     olcum_kok_neden()
@@ -610,6 +637,7 @@ def main():
     konusmaci_kismasi()
     dinleme_cagrilari_bagli()
     kelime_kapisi_yok()
+    baslayan_soz_yoklama_siniri()
     print(f"CT1 BARGE-IN TESTI GECTI ({PASS} kontrol)")
 
 

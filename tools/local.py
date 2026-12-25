@@ -499,7 +499,36 @@ def read_file(path: str, max_chars: int = 14000) -> str:
         return f"DOSYA OKUMA HATASI: {exc}"
 
 
-def write_file(path: str, content: str, mode: str = "overwrite") -> str:
+def _append_repeats_existing(target: Path, before: dict, content: str, payload: bytes) -> bool:
+    """Ekleme içeriği mevcut UTF-8 dosyanın tamamını satır sınırında baştan içeriyor ve üstüne yeni metin
+    ekliyorsa True. Sınırlı okur; büyük, boş, ikili/geçersiz UTF-8 dosyayı atlar; CRLF/LF yalnız karşılaştırmada
+    eşitlenir."""
+    limit = len(payload) * 2
+    try:
+        if before.get("kind") != "file" or int(before.get("size", 0)) > limit:
+            return False
+        with open(target, "rb") as fh:
+            raw = fh.read(limit + 1)
+    except OSError:
+        return False
+    if len(raw) > limit:
+        return False
+    try:
+        existing = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    if not existing.strip():
+        return False
+    old = existing.replace("\r\n", "\n")
+    new = content.replace("\r\n", "\n")
+    if len(new) <= len(old) or not new.startswith(old):
+        return False
+    if not old.endswith("\n") and new[len(old)] != "\n":
+        return False
+    return True
+
+
+def write_file(path: str, content: str, mode: str = "overwrite", repeat_existing: bool = False) -> str:
     try:
         target = _resolve_path(path)
         if _is_protected_path(target, write_mode=True):
@@ -510,6 +539,8 @@ def write_file(path: str, content: str, mode: str = "overwrite") -> str:
             return "DOSYA YAZMA HATASI: içerik metin (str) olmalı; dosyaya dokunulmadı."
 
         args = {"path": path, "mode": mode}
+        from core.turn import voice_draft
+
         stale = _dispatch_refusal("write_file", args)
         if stale:
             return stale
@@ -520,32 +551,36 @@ def write_file(path: str, content: str, mode: str = "overwrite") -> str:
         before = _target_state(target)
 
         parent = target.parent
-        if not parent.exists():
-            refusal = _guard_before_effect(path, target, before, "write_file", args)
-            if refusal:
-                return refusal
-            parent.mkdir(parents=True, exist_ok=True)
-
         if before["kind"] not in ("missing", "file"):
             return _target_changed_message(target)
         if mode == "append" and before["kind"] == "file":
-            refusal = _guard_before_effect(path, target, before, "write_file", args)
-            if refusal:
-                return refusal
-            with open(target, "ab") as f:
-                try:
-                    current = os.fstat(f.fileno())
-                    same_object = (
-                        int(getattr(current, "st_dev", 0)) == before.get("dev")
-                        and int(getattr(current, "st_ino", 0)) == before.get("ino")
-                        and int(getattr(current, "st_size", -1)) == before.get("size")
-                        and int(getattr(current, "st_mtime_ns", -1)) == before.get("mtime_ns")
-                    )
-                except OSError:
-                    same_object = False
-                if not same_object:
-                    return _target_changed_message(target)
-                f.write(payload)
+            if repeat_existing is not True and _append_repeats_existing(target, before, content, payload):
+                return ("YAPILMADI — Hiçbir şey yazılmadı. append içeriği mevcut dosyanın tamamını yeniden içeriyor. "
+                        "Yalnız yeni kısmı gönder. Eski metni bilerek çoğaltacaksan repeat_existing=true kullan.")
+            with voice_draft.effect() as gate:
+                if not gate:
+                    return _stale_effect("write_file", args)
+                refusal = _guard_before_effect(path, target, before, "write_file", args)
+                if refusal:
+                    return refusal
+                if not gate.recheck():
+                    return _stale_effect("write_file", args)
+                with open(target, "ab") as f:
+                    try:
+                        current = os.fstat(f.fileno())
+                        same_object = (
+                            int(getattr(current, "st_dev", 0)) == before.get("dev")
+                            and int(getattr(current, "st_ino", 0)) == before.get("ino")
+                            and int(getattr(current, "st_size", -1)) == before.get("size")
+                            and int(getattr(current, "st_mtime_ns", -1)) == before.get("mtime_ns")
+                        )
+                    except OSError:
+                        same_object = False
+                    if not same_object:
+                        return _target_changed_message(target)
+                    if not gate.recheck():
+                        return _stale_effect("write_file", args)
+                    f.write(payload)
             try:
                 post_size = target.stat().st_size
             except OSError:
@@ -562,13 +597,20 @@ def write_file(path: str, content: str, mode: str = "overwrite") -> str:
                 same_content = target.read_bytes() == payload
             except OSError:
                 same_content = False
-        refusal = _guard_before_effect(path, target, before, "write_file", args)
-        if refusal:
-            return refusal
-        if same_content:
-            return f"Değişiklik yok: '{target}' zaten aynı içerikte; yazma atlandı, dosya yazılmadı."
+        with voice_draft.effect() as gate:
+            if not gate:
+                return _stale_effect("write_file", args)
+            refusal = _guard_before_effect(path, target, before, "write_file", args)
+            if refusal:
+                return refusal
+            if not gate.recheck():
+                return _stale_effect("write_file", args)
+            if same_content:
+                return f"Değişiklik yok: '{target}' zaten aynı içerikte; yazma atlandı, dosya yazılmadı."
 
-        target.write_text(_local_text(content), encoding="utf-8", newline="")
+            if not parent.exists():
+                parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(_local_text(content), encoding="utf-8", newline="")
         if not _written(target, content):
             return f"DOĞRULANAMADI: '{target}' yazıldı ama geri okunan içerik eşleşmiyor. 'Yazdım' deme."
         _mark_verified_effect("write_file")
@@ -602,6 +644,14 @@ def _dispatch_refusal(tool: str, args=None) -> str:
             return ""
     except (RuntimeError, OSError, AttributeError, TypeError):
         pass
+    effect_verify.note_skipped(tool, args or {}, "stale")
+    return voice_draft.STALE
+
+
+def _stale_effect(tool: str, args=None) -> str:
+    """Record one refused physical effect without repeating the dispatch wait."""
+    from core.turn import effect_verify, voice_draft
+
     effect_verify.note_skipped(tool, args or {}, "stale")
     return voice_draft.STALE
 
@@ -717,6 +767,8 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
             return "DOSYA DÜZENLEME HATASI: eski ve yeni metin (str) olmalı; dosyaya dokunulmadı."
 
         args = {"path": path}
+        from core.turn import voice_draft
+
         stale = _dispatch_refusal("edit_file", args)
         if stale:
             return stale
@@ -778,10 +830,15 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
                 return _target_changed_message(target)
         except OSError:
             return _target_changed_message(target)
-        refusal = _guard_before_effect(path, target, before, "edit_file", args)
-        if refusal:
-            return refusal
-        target.write_text(updated, encoding="utf-8", newline="")
+        with voice_draft.effect() as gate:
+            if not gate:
+                return _stale_effect("edit_file", args)
+            refusal = _guard_before_effect(path, target, before, "edit_file", args)
+            if refusal:
+                return refusal
+            if not gate.recheck():
+                return _stale_effect("edit_file", args)
+            target.write_text(updated, encoding="utf-8", newline="")
         try:
             back_bytes = target.read_bytes()
         except OSError:

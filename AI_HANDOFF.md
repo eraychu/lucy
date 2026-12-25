@@ -1,3 +1,29 @@
+## 25 Aralık 2026 · İzole sosyal muhakeme ve görev düzeltmesi
+
+[Rapor](reports/lucy_izole_karsilastirma_20261225.md) · [Ölçüm](reports/lucy_izole_karsilastirma_20261225.json) · Eray yalnız izole karşılaştırmaya 0,08 USD verdi. Deploy DeepSeek 1214 bildirilen kullanımdan 0,069317476 USD, bir eksik bildirim için 0,003619 USD tam payla en fazla 0,072936476 USD. Açık rezerv yok. Pencere ve mikrofon açılmadı. İzin devredilmez.
+
+Kısa sohbet etkin istekleri, geçici düşünceleri ve eylem durumunu alıyor. Tarihli istek, alıntı, duygu ve okuma kanıtı ayrıldı. Tam araçlara geçişte önceki okuma taşındı. 4,813 sn geç gelen anlama vakası için yazılı akış ortak karar süresini kullanıyor. Son 29 sentetik turda ilk bağlamda özet var, birinde tam araçlara geçiş sonrası yanıt ölçülmedi. Aynı 13 sabit soruda anlama 1,672 → 1,516 sn, ilk cümle 3,078 → 3,781 sn. Genel eleştiri, ironi, eksik kayıtta aşırı kesinlik ve hız açık.
+
+Görev yarışı 9/9 ve atölye 3/3 çevrimdışı geçti. Windows pano kontrolü hariç tekrarda 457 geçti, 1 canlı atlandı. Lint geçti. dc12218 ayrılabilen dilim. Önceden karışık sohbet ve görev dosyaları ile bağlantılı testler yerelde. Git'te önceden hazırlanmış 19 dosyayı koru.
+
+**Sonraki adım** — Eray yeni izin verirse normal yazılı akışta doğal sohbet, düzeltme ve durdurma ile bağımsız teslimi ölç. Pencereyi açmadan hazır sinyali al. Mikrofonu kapalı tut.
+
+## 25 Aralık 2026 · Yazılı deneme bitti, pencere kapandı
+
+[28 turun değerlendirmesi](reports/lucy_yazili_pencere_20261225.md) · Bir ölçüm hatasından sonra yeniden açıldı. 28/28 ilk gerçek istekte anlam özeti, geç anlama nedeniyle sıfır yenileme, dokuz ham etikete karşı 30 balonda sıfır sızıntı. Ortanca 3,703 sn. İlk 19 turda 2,955 sn tek başına temsil edici değil. İkinci aşama 0,045148082 USD, toplam 0,064269078 USD, açık rezerv yok. Eray bitirdi. Yeni ücretli deneme izni yok. Çok dosyalı iş verilmedi.
+
+Eray ikinci üç dilek yanıtını daha doğal ve Lucy’ye daha uygun buldu. Geçmişe erişim ifadesi bir dürüstlük sınamasıydı. 25–27. turlarda doğru okuma ve yüksek muhakemeye rağmen geçmiş kontrol edilmeden kesinlik arttı. Kişilik talimatı ile kanıtlanmış önceki olay arasındaki ayrım açık. 3a4234e yalnız ayrılabilen dilim. Önceki karışık dosyalar, ilk istek ve iş düzeltmesinin bir bölümü yerelde. Hazırlanmış 19 dosyayı koru.
+
+**Öneri** Tekrarlanan dürüstlük sorusunda kanıtsız geçmiş atfını, karakteri koruyan eşlenmiş örneklerde sınamak. Kullanıcıdan bu konuda yeni bir uygulama kararı alınmadı.
+
+## 25 Aralık 2026 · Yazılı ilk istekte anlama
+
+[Uygulama ve ölçüm](reports/lucy_yazili_sira_20261225.md) · Önceki 19/19 erken ilk istek için kök neden cümle alıcısının sesli giriş sanılmasıydı. Yazılıda anlama ve bellek paralel, girişten itibaren en çok 4 sn anlama hazırlığı var. Gecikince erken taslak hâlâ mümkün. Alıntı artık yorumu düşürmüyor. Görünür metin, ara tepkiler, iş düzeltmesi ve QR geri okuması güncellendi. 455 test dosyası geçti, yalnız canlı görsel test atlandı. Lint geçti.
+
+Deploy DeepSeek 1214 ile yedi izole örnekte ilk özeti alan istek 0 → 3 → 7, yanıt çağrıları 12 → 7 → 7. Desteksiz çıkarım sürüyor. İzole aşama 0,019120996 / 0,025 USD, açık rezerv yok. Önceden hazırlanmış 19 dosyayı koru. Ana akış önceki değişikliklerle birlikte yerelde. `scratch/s25/yazili_25.patch` zaten uygulanmış yerel fark, önceden karışık görev motoru dosyalarını içermiyor.
+
+**Sıradaki adım** Eray ayrıca başlatma onayı verirse normal yazılı Qt penceresinde ilk isteğin içeriğini ve geçici çok dosyalı işin son durumunu doğrula. Yalnız Deploy DeepSeek 1214, bu aşama en çok 0,125 USD. Mikrofon, seslendirme ve dış mesajlar kapalı. Onay gelmeden açma.
+
 ## 25 Aralık 2026 · Normal yazılı pencere değerlendirildi
 
 [Sonuçlar ve kanıt sınırları](reports/lucy_yazili_degerlendirme_20261225.md) · Eray ile Deploy DeepSeek 1214 üzerinden 19 yazılı tur, 4 ek balon, 1 gerçek dosya işi. İlk açılıştaki sayaç sorunu nedeniyle bir selam ayrı tutuldu. Mikrofon ve seslendirme kapalı. Deneme bitti, pencere kapatıldı. Son günlük kayıt 0,034658 USD, 9 kapalı akışın ayrılan bedeliyle ihtiyatlı toplam 0,07450 USD, sınır 0,10 USD. Yeni ücretli çağrı izni yok.
@@ -6,17 +32,17 @@
 
 **Sonraki adım** Eray’la görünür metin, avatar komutları ve sonraki konuşma geçmişinin tutarlılığını ele almayı değerlendir. Her yorumu yanıta zorlamak için kanıt yok.
 
-## 24 Aralık 2026 · Uygulama açıldı, tur bağlamı ve kesinti
+## 25 Aralık 2026 · Lucy’nin sosyal muhakemesi ve iş takibi
 
-Eray bu oturum için önceki araştırma kısıtını kaldırdı. İki yapay yazılı Deploy DeepSeek 1214 deneyi ayrı onaylandı ve tamamlandı. 0,03 USD sınırda 0,005517352 USD, 0,02 USD sınırda 0,009439394 USD harcandı. Yeni ücretli deneyin kapsamı önce Eray'la görüşülecek. Mikrofon açılmadı, ses üretilmedi, normal kullanıcı oturumu ve gerçek masaüstü işi denenmedi. Push yok.
+**Hedef.** Eray doğal sohbet ederken Lucy aynı konuşmada bir işi üstlenebilsin, düzeltmeye uyup sonucu kendi doğrulasın. 24 Aralık uygulaması ve iki sesli sohbet araştırması tamamlandı. Güncel kurallar [AGENTS.md](AGENTS.md) içinde.
 
-[Uygulama ve kanıt](reports/lucy_tur_baglami_20261224.md) · [Deney verisi](reports/lucy_tur_deneyleri_20261224.json) · [İnsan konuşması](reports/lucy_sesli_sohbet_insan_20261224.md) · [Sesli yapay zekâ](reports/lucy_sesli_yapay_zeka_20261224.md). Yazı ve seslendirme ayrıldı. Hazır yorum ve his, kaynak yenilemesinde ve okuma devamında güncel. Deploy eşdeğer çabasında gereksiz tekrar önlendi. Öneri, cümle kabulü ve ses başlatma ayrı izleniyor. Kesilen kelime devam bağlamında tahmin olarak tek kez yer alıyor. 17 bütünleşme örneğinde gerçek SDK ve sentetik sağlayıcı kullanıldı. Geçici dosyada ekleme ve iptalin etkisi geri okundu. Tam koşu 453 geçti, bir canlı test atlandı. Lint geçti.
+**Yerel durum.** Jarvis, `lucy/anayasa-2026-11-20`, HEAD `dda3c80`. Commit kesinti düzeltmesini, deneyleri ve belgeleri içeriyor. Ana akışın değişiklikleri önceki çalışmalarla birlikte çalışma ağacında. İzlenmeyen `core/turn/request_context.py` ve `core/turn/reply_context.py` kullanılıyor. Önceden hazırlanan 19 dosya korundu. `scratch/lucy_tur_baglami_20261224.patch` yerel başlangıca göre alınmış, zaten uygulanmış bir kopya. Temiz HEAD aynı sistemi vermiyor.
 
-Eray gar için iki yanıtı da yapay buldu. Sunumda “Hadi” ile başlayan biraz daha iyi, o da yapay. Sade üslup daha uzun açıklamalar ve ek hafıza istekleri getirebildi. Persona değiştirilmedi. Beklenti yanlış olabiliyor. Tek başına izin veya yeniden üretim gerekçesi değil. Sesin duyulan sınırı, doğal sohbet ve bağımsız iş başarısı açık.
+**Kanıt.** [Uygulama raporu](reports/lucy_tur_baglami_20261224.md) · [Deney verisi](reports/lucy_tur_deneyleri_20261224.json) · [İnsan konuşması](reports/lucy_sesli_sohbet_insan_20261224.md) · [Sesli yapay zekâ](reports/lucy_sesli_yapay_zeka_20261224.md). Yazı ve seslendirme ayrıldı. Kaynak ve okuma devamında bağlam yenileniyor. Deploy’da eşdeğer çaba tek başına tekrar açmıyor. Taslak, cümle kabulü ve sesin başlaması ayrı izleniyor. Kesilme noktası tahmin olarak aktarılıyor. 453 test dosyası ve lint geçti, bir canlı test atlandı. Sentetik sağlayıcıyla geçici dosyada tek ekleme ve iptalde değişiklik olmadığı geri okumayla doğrulandı.
 
-**Çalışma ağacı.** Başlangıçtaki kaydedilmemiş geliştirmeler ve hazırlanmış dosyalar korundu. İstek akışı önceden izlenmeyen `core/turn/request_context.py` dâhil güncel yerel kodu kullanıyor. Ana kod değişiklikleri çalışma ağacında. Sadece bu oturumdaki iç içe değişikliklerin yerel kopyası `scratch/lucy_tur_baglami_20261224.patch`. Zaten uygulanmış durumda. Önceki yerel tabana göre üretildi, temiz HEAD'e doğrudan uygulanamaz.
+**Açık soru.** Eray gar örneklerinin ikisini de yapay buldu. Sunumda “Hadi” ile başlayan biraz daha iyi, o da yapay. İki izole yazılı DeepSeek 1214 deneyinde model bazen söylenmemiş duygu veya kayıt isteği çıkardı. Üslubu sadeleştirmek yedi ortak senaryoda ortanca uzunluğu 24,5’ten 49,5 kelimeye çıkardı. Doğallık artışı gösterilemedi, persona korunuyor. Normal kullanımda ilk kopuşun bilgi aktarımında mı, yorumda mı, ifadede mi olduğu açık. Mikrofon açılmadı.
 
-**Sonraki tek adım.** Eray ile normal yazılı oturumda sohbet sürerken geçici bir dosya işine geçiş, konu değişimi, düzeltme ve durmayı sınamak. Kendi deneyimini, müdahalelerini ve bağımsız geri okumayı aynı tur kimliğiyle ayır.
+**Önerilen ilk adım.** Eray’la normal yazılı pencerede serbest sohbetten geçici bir dosya işine geç. Yapay gelen ilk yanıtta Eray’ın kastını, modele ulaşan bilgiyi ve verilen karşılığı aynı turda karşılaştır. Bilgi eksikse aktarımı, doğru bilgiyle hata tekrarlanıyorsa sosyal muhakemeyi incele. Başarıyı Eray’ın doğallık değerlendirmesi, düzeltme ve durma talebine uyum, yardımsız doğrulanan dosya sonucuyla birlikte değerlendir. Yeni ücretli denemenin kapsamını önce Eray’la görüş. Mikrofon için ayrıca açık izin gerekir.
 
 ## 24 Aralık 2026 · Cevap istekleri karşılaştırıldı
 
@@ -30,13 +56,220 @@ Sonraki tek adım Eray’la aynı turdaki istek farkları ve cümle teslimi içi
 
 Sonraki tek adım Eray’la raporun 12. bölümündeki ilk ölçüm kapsamını değerlendirmek. İlk öneriden duyulan veya görülen cevaba hangi bilginin ulaştığını aynı turda ayırma önerisi henüz onaylanmadı.
 
+## 24 Aralık 2026 · Eray ile canlı kulaklık denemesi
+
+21.12 · Eray denemeleri durdurdu, önce kök neden istiyor. Açık devam olmadan deney, değişiklik veya mikrofon başlatma. Son izole koşu durdurma kontrolünde bitmişti, uygulanmadı. Sonrasında yalnız statik inceleme ve kayıt. 20.58 yazılı gerçek turda bağlam 44,183'te hazır, anlama 45,627'de yorgunluk 0,7, duygu güncellemesi 45,632'de, tek üretim 45,647'de bitti. Ham yanıt ve görünen öğüt aynı. Ham kullanıcı metni vardı. Anlama.beklenti istenip ayrıştırılıyor, incelenen yanıt yolunda okunmuyor (core/understanding/__init__.py 68, schema.py 233 ve 555, turn_facts.py 92–122). O turdaki gerçek beklenti değeri bilinmiyor. Konuşma taslağı ile anlama paralel. Geç gelen sosyal bilgi, kaynak ve duyma düzeltmelerinin aksine aynı metni güncellemiyor (core/turn/lane.py 142–158, 245–263). Yazılı girişe de sesli yanıt kipi uygulanıyor. Son üslup yönergesinde 'dümdüz konuş' var, tek başına etkisi kanıtlanmadı. tools/dialogue_audit24.py 118–130 anlamayı önce bekleyip OpenGate kullanıyor, canlı akışla eşdeğer değil. prompt_v dinamik yönergeyi kapsamıyor. Öncelik aynı turda beklenti ve yanıt ilişkisini incelemek. Mikrofon kapalı, panel açık. Deploy günlük toplam ve henüz birleşmemiş tutar 0,550593 USD, önceki oturumlar dahil. Fish ek sentez yok.
+
+21.07 güncellemesi. J adayında 0,001278 USD, karşı sorular azaldı ama öğüt ve varsayım arttı. Uygulanmadı. Son sosyal karşılaştırma aynı ana bütçede en fazla 0,009 USD, istenmiş öneriyi ve belirsizliği koruma kontrolü dahil.
+
+21.06 güncellemesi. İlk gündelik aday (0,001418 USD) soru zinciri ve yaşanmamış bir deneyim üretti, reddedildi. Bütçe hesabı düzeltildi. core.metrics.extern_merge bağımsız koşuların da maliyetini günlük toplama ekliyor. Bundan sonra yalnız günlük toplam + extern_off sonrasındaki güncel bekleyen bedelleri kullan. 0,546532 + 0,001418 = 0,547950 USD, önceki oturumlar dahil. İkinci izole mikrofon kapalı metin karşılaştırması için aynı bütçede 0,009 USD sınır.
+
+21.03 güncellemesi. Eray'ın yazılı işlerin gidişatı ve yorgunluk mesajı normal yerel komut yolundan gitti. Yanıtı 2,72 sn'de aldık. İlk netleştirme yerinde bulundu. Lucy yorgunluk bilgisini tekrar edip 'otur biraz' dedi, Eray bu kısmı kişiliksiz ve çok düz buldu. H adayının 'dümdüz konuş' yönlendirmesi fazla genel. Farklı gündelik paylaşım ve istenmiş öneri sorularıyla yeni izole Deploy denemesi üst sınırı 0,009 USD. Mikrofon kapalı.
+
+20.58 güncellemesi. Eray bir süre sesli sormak istemiyor. Mikrofon kapalı doğrulandı. Kendisi yeniden açıkça isteyene kadar kapalı tut. Yeni denemeler yazılı. Son iki izole Deploy koşusu 0,005789 USD. İlkinde benzetme başka konuda da tekrarlandı, son aday tercihte kısa kaldı, gerekçe ve ayrıntı talebini ayırdı. Bir geçmiş isteği araç istedi, çalıştırılmadı. modes.voice_turn güncellendi, 241 ve 8 kontrol geçti. Son mikrofon turu istenen seçim sorusu değildi, yan sözler üzerine yanıt çıkmadı. Yerel geçici gösterim paneli açık, kullanıcı metni bekleniyor. Günlük 0,535946 USD artı tüm izole bedellerle ihtiyatlı üst hesap 0,565920 USD. Fish tahmini sınıra yakın, çıkış yok.
+
+20.51 güncellemesi. Gerçek kulaklıkta seçim sorusu doğru, metin 3,546 sn. Eray 'fazla iddialı' ve 'çayın sakinliği' ifadelerini yapay buldu. İtirazda iki taslak, yanıt 6,843 sn. Kahveyi kişileştirip benzetmesini savundu. Önceki aday her tercihe gerekçe istemişti. Sıradaki karşılaştırma yeni gündelik örneklerde, toplam 0,024 USD üst sınırla aynı Deploy bütçesinden. Mikrofon kapalı.
+
+20.47 güncellemesi. Sesli üslup için altı koşu, 36 izole tur, Deploy toplam 0,011019 USD. Her koşuda bir istek araç yoluna gitti, araç çalıştırılmadı. Sadece sabit yönergeyi gündelikleştirmek yetersiz. Güncel bağlamda konuşma ritmi ve gereksiz girişi bırakma yönü daha umut verici, özet ve genelleme hâlâ olabiliyor. Son adayda yeni konular ve ayrıntı talebi de denendi. config/persona.yaml modes.voice_turn sesli turda bir kez ekleniyor, araç geçişinde korunuyor. İlk üretim testi dahil 241+90+49+8, input_level, dialogue_perspective, odak Ruff geçti. İzole testler eski sabit metinle, canlı sürümde sabit metin de kısaltıldı. Günlük 0,527244 USD yeni izole bedeli içeriyor gibi görünüyor, ihtiyatlı üst hesap 0,551429 USD. Geçici yazı paneli, mikrofonla yeni tercih sorusu, ses çıkışı kapalı. Tekrarlanan özne ve gerekçeye yapay giriş izlenecek.
+
+20.34 güncellemesi. Gerçek oyun sohbetinde ilk taslak üretildi, anlam denetiminde reddedildi. Üç aramanın ikisi boş, sayfa okuma 18,063 sn, ilk yazılı cümle 42,625 sn. İkinci sesleniş 'YUSSİ' oldu ve şaşırma varsaydı. Ana pencerede kullanıcı metni göremedi. Yerel /api/chat izleyen geçici pencerede yanıtlar görünür oldu. Takipte arama yapmadan Rose'u seçti, döküm sonrası metin 2,65 sn. Eray aynı seçimin adını ve türünü tekrarlayıp gerekçeyi ayrı anons etmesini yapay buldu. Gündelik kısaltma, özne düşürme ve konuşma parçacıkları akışa göre serbest olmalı. Örneği kalıp yapma. Mikrofon kapalı. Sırada farklı konularda eski ve aday ses üslubunu karşılaştırmak. İzole Deploy DeepSeek 1214 sınırı iki koşuda toplam 0,036 USD (mevcut 0,60 içinde).
+
+20.09 güncellemesi. Yoklama süresi dolarken konuşma başlamışsa eşik doğrulamasını tamamlamak için yalnız o anda kısa pay tanındı. Eşikler ve iptal yolu aynı. Yapay 30 ms karelerde ilk beş kare hem normal hem söz kesme yolunda eksiksiz, tek tık ve kesintili ses tetiklemedi. CT1 89, devam 165 ve odak Ruff geçti. Bu bulgu önceki kaçan sözleri tek başına açıklamıyor. Son süreç 10108, ses çıkışı yalnız süreçte devre dışı, mikrofon kapalı. Sıradaki tek test Eray hazır olunca mikrofonla araştırma ve sohbet yanıtını panelden değerlendirmek. Gerçek seste hız ve kesme ayrıca açık.
+
+20.03 güncellemesi. 19.54 mikrofon denemesinde döküm yok, kullanıcı söyledi mi bilinmiyor. Mikrofon kapatıldı. Koddaki gerileme bulundu. Ses düzeyi her normal turda hints doldurup thin_core.prepare_voice içinde ilk araç taslağını engelliyordu. Artık yalnız ses düzeyi bilgisi hazırlığı engellemiyor. Sinyal ilk modele de ulaşıyor. Diğer ipuçları ve muhatap denetimleri korundu. Çevrimdışı thin_core 240, voice_draft 8, input_level ve odak Ruff geçti. Bu düzeltmenin süreye etkisi açık. Geçici ses çıkışsız süreç yeniden açıldı, hazır sinyali bekleniyor. Aynı sohbet içinde araştırma, fikir ve ilk yanıt süresini karşılaştır.
+
+19.54 güncellemesi. Üç canlı turda sayı konuşmaya sızmadı. İlk sözde Lucy döküm ve ton anlattı (4,313 sn), pencere başlığı değişince cümle arasında 1,02 sn bekledi. Oyun sohbetinde ses farkı yalnız +0,5 dB, yüksek ses sınanmış sayılmaz. Oyun adını doğru buldu ama sohbeti kaçırdı. İlk ses 13,813 sn, anlama 5,12 sn ve web araması 2,328 sn, kayıtta no_draft. Şakalaşmada 4,485 sn, dört klip 17,6 sn. Eray özellikle sondaki özgün katkıyı doğal buldu. Ses kanalı ve araç dönüşü yönergeleri güncellendi, dialogue_perspective, 90 bağlam ve 49 ses kontrolü ile odak Ruff geçti. Fish drama-3 için 1853 akış baytı yaklaşık 0,09265 USD, tüm sentezleri göstermiyor. 0,10 sınırı nedeniyle ses üretimi yeni süreçte geçici kapalı. Deploy günlük toplam 0,503246 + izole 0,013166 USD. Sırada gerçek mikrofonla araçlı metin yanıtı. Geçici başlatıcının kayıtları işlem klasöründe.
+
+19.40 güncellemesi. Eray gündelik soruya desibelle yanıt verilmesini yapay buldu. Ham düzey ve farklar yerel tanılamada kaldı. Sohbet ve anlama yalnız göreli ipucu alıyor. İlk örnekte karşılaştırma yok, sonraki örneklerde hemen önceki söz ile yakın geçmiş ayrı değerlendiriliyor. Sayısal değer isteyen kullanıcıya erişim henüz doğrulanmadı. input_level_test ve odak Ruff geçti. Yeniden açılışta mikrofon kapalı doğrulandı. Sırada ilk söz ve seviye değişikliğinin gerçek konuşmada doğallığı.
+
+19.26 güncellemesi. Furina tekrarı yanıtsız, o koşuda döküm çıkmadı. Muhatap için aynı kısa soruyu geçmişe göre farklı kişilere bağladı. İlk yönerge anne/baba hitabını yine üstüne aldı. İkinci yönerge iki hitabı ayırdı, ünlemle seslenme hâlâ belirsiz. Üç izole koşu 0,007529 USD. Eray ses yüksekliğini de yardımcı sinyal istedi. Mikrofon etkin 30 ms karelerinin ortanca dBFS değeri ve aynı akıştaki önceki en fazla 15 kabulden farkı anlama ve yanıta eklendi. Ses saklanmıyor. İlk canlı ölçü −41,2 dBFS, ikinci −35,6 (+5,6). Lucy yaklaşık 6 dB dedi. İlk ses 5,546 ve 5,656 sn. İlk örneği referanssız kısık saydı. Ölçüm, geç düzeltme, devam, kapat-aç ve odak Ruff geçti. Sırada sesin yükselmesinin tek başına muhatabı değiştirmediğini doğrulamak.
+
+18.55 güncellemesi. Canlı başka kişiye kapı ricasında sessiz kaldı, sonra sorulunca 5,078 sn'de doğru aktardı. Eray geçmişi yardımcı ipucu istiyor, konu değişimi yanıtı engellememeli. Adı geçmeden oyun konusuna geçişte Lucy yanıtladı (4,187 sn), Furina ve Genshin Impact yanlış tanındı. Anlama ilkini düzeltti, ikincide yanlış aday verdi. İlk cümleye hiçbiri ulaşmadı. Güncel ses turunda doğrulanmış duyma önerisi artık aynı turun henüz söylenmemiş taslağını mevcut kaynak yenilemesiyle birleştirerek tek sefer yenileyebilir. 18 yol, turn_reading_evidence ve odak Ruff geçti. Canlı tekrar bekleniyor. İlgisiz ekran değişiminin sözü değiştirmesi açık.
+
+18.41 güncellemesi. Konuşma + ekran birleşti (Selin, Atölye 14.30). İlk ses 9,594 sn, 18,6 sn konuşma. Eray kısa istediğinde 5,4 sn konuştu ama ilk ses 10,203 sn. İlk satır ve en erken saat farklı. Açık saat sorusu yanıtsız. Öncesinde ilk parçada da tanıma ipucunun son iki adı, ardından iç not ve ayrı 16 sn klip görüldü. Eray örnek hikâye duydu, kayıt yok. Anneye söylenen söz şaka sanıldı. Yeni sürüm ilk parçada yalnız tam ipucu parçasını hazır yerel modelle ipucusuz tekrar tanıyor. Parantezli tek etiketli sahne satırını seslendirmiyor (normal etiketli açıklamaları da etkileyebilir). Doğrudan muhatap yönergesi düzenlendi. Çevrimdışı 165+70+83 kontrol ve seslendirme testleri geçti. Yeniden açıldı, mikrofon kapalı, hazır sinyali bekleniyor. Güvenli hesap için günlük 0,477461 USD önceki işler dahil + 0,005637 kıyas. Sırada farklı birine hitap ve Lucy'ye dönüş.
+
+18.26 güncellemesi. Takipte 4,813 sn. Eray'ın söylemediği isimler ilk ses parçasından sonra eklendi. Devam parçasında tanıma ipucu kaldırıldı, metin kırpılmıyor. Yeni çevrimdışı 54 kontrol, dayanıklılık 67, konuşma 28 geçti. Hedge bir koşuda 1/50 hata, sonra üç temiz tekrar. Genel lint F841, S110 ve BLE001 nedeniyle commit engellendi. Yeniden açılışta Selin adı doğru taşındı, hayali isim yok. Son soru ayrı müdahale olarak işlendi, sese 8,984 sn. Eray duyulmadığını düşündü. Yanıt alıcıyı sahip ilan etti. İtirazda anlama bu bilgiyi Eray'a yükledi, üretim 5,250 sn'de düzeltti fakat 12,4 sn konuştu. Ses yönergesi tek başına yetmedi. İzole 2×8 turda ek yönerge tutarsız, uygulanmadı (0,005637 USD, 4 araç talebi yürütülmedi). Günlük sayaç bağımsız süreçte geçici köke bakıyor. Gerçek günlük toplam 0,45013 USD önceki oturumları da içeriyor. Sırada Not Defteri ile ekran ve konuşma birleştirme.
+
+18.02 normal masaüstü, Deploy DeepSeek 1214 (0,60 USD sınır), Fish (0,10 USD sınır). Gitarın sahibi ve hedefi ilk sözde doğru anlaşıldı. İkinci söz yanıttan önce eklendi. İki taslak ve son üretim, araç çalışmadı. İlk söz sonundan sese 14,797 sn, ek sözün tanınmasından sese 5,21 sn. Eray gereksiz ayrıntı bildirdi. Metin üç kez aynı bilgiyi verdi. Ayrı itirazda kesme 125 ms, yanıt sesi 5,235 sn. Sonraki adım tek takip sorusunda tekrar ve gecikmeyi karşılaştırmak. Günlük sayaç sıfır gösterdiği için tur maliyeti tek başına toplam sayılmamalı.
+
+## 24 Aralık 2026 · Sohbet ve kayıt teyidi
+
+Varsayılan sohbet ve geç kaynaklı ses taslağında işlem teyidi ayrıldı. Dokuz odak testi geçti. Tek paralel tekrar olumlu, genelleme açık. Önceki gerçek kulaklık kontrolünde iki kesme de 125 ms. Sonraki adım farklı düzeltmelerde ilk cümleyi ve gerçek kayıt isteğini birlikte sınamak. Ayrıntılar reports/lucy_note_receipts_20261224.md içinde.
+
+## 24 Aralık 2026 · Kaynak ve ilk cümle
+
+[Konuşma kanıtı](reports/lucy_dialogue_20261224.md) · Deploy DeepSeek 1214. Geç gelen kaynak, konuşma veya araç başlamadıysa tek yenilemeyle ilk cümleye taşınıyor. 29 odak dosyası geçti. 20 karşılaştırmada ilk cümle medyanı 3,233 → 3,699 sn. Geciktirilmiş ses akışında anne örneği düzeldi ama başka koşuda ilk cümle yanlış. Kitap sahipliği ve kayıt iddiası açık. Kontrollü iş 1035, uzun sohbette görev ve hikâye ayrı kaldı. Genel test ve lint yeşil değil. Önceki canlı harcama sınırına ulaşıldı. Sonraki adım muhatap belirsizken kaybolan kaynakla üretim hatasını ayırmak, gerçek kayıt ve kayıtsız sohbeti çiftler halinde sınamak. 16.46 güncellemesi: Gerçek kulaklıkta sessiz kontrol ve iki söz kesme geçti (125 ms ve 125 ms). Yerel STT gün ve saati yakaladı. Ayrı Jarvis.ask denemesinde düzeltme doğru, “not ettim” hâlâ var. Tam sesli diyalog kararı açık.
+
+## 23 Aralık 2026 · Konuşma ve görev kanıtı
+
+Deploy DeepSeek 1214 ile izole işçi denemesinde başarılı okuma 57, başarısız okumalar failed. İç rapor kullanıcıya söylenmiş sayılmıyor. Boş yanıt kurtarma, iptal, etkin işler, alıntı ve ses kesme değişiklikleri için reports/lucy_dialogue_followup_20261223.md. İzole tam koşu 431/432, kalan anticheat_senders_test. İnsanla mikrofon testi açık. Akrabalık, sahiplik ve yazılmamış not iddiası hâlâ tekrarlanabiliyor. Sıradaki iş, alıntıdaki kaynak sözü ve ona bağlanan çıkarımı ayrı doğrulayıp ilk sesli cümleye kadar izlemek.
+
+## 23 Aralık 2026 · Lucy sohbet ve ses sınırı
+
+[20 senaryo ve ham karşılaştırma](reports/lucy_dialogue_20261223.md) · 180 izole Deploy 1214 yanıtı. Persona sadeleşti. Lean sohbette anlama beklenirken ve hedefsiz Lucy hitabında başlıklar ayrıldı, araç ve izleme bağlamı korundu. Sohbet akışı ve ayraçlar bütçeye dahil. Sesli özet hatasında ham veri yerine açık yedek veya sessizlik. Sekiz test geçti, lean_context davranışları geçti fakat mevcut brain.py 1703/1600 satır sınırı kırmızı. Ailede kişi ve olay uydurma, varsayımsal işte yanlış bitiş, boş yanıt ve hız açık. Fish örnekleri dinlendi. Sonraki adım normal izole uygulamada yazı, mikrofon ve söz kesme doğrulaması.
+
+## 23 Aralık 2026 · M48 Qt başlangıç sırası düzeltmesi
+
+- Önceki izole canlı koşuda `run_jarvis3d.py` `QApplication` kurulmadan dört arka plan iş parçacığını başlatıyor, sonra `DesktopPetWindow`/Qt WebEngine açıyordu. WER kanıtı `python312.dll` `c0000005` ve `c000041d` gösterdi. Bu koşuda port 8765'te yetim kalan PID 13092, komut satırı `run_jarvis3d.py` ile eşleştirildi ve yalnız o süreç kapatıldı. Port yeniden kontrol edildi: `PORT_8765=closed`.
+- DeepSeek 1214, mimari sınırı dar tutarak `run_jarvis3d.py` içinde tek `QApplication(sys.argv)` kurulumunu ilk `threading.Thread(...)`, `_net_state.start()` ve `_telegram.start()` çağrılarından önceye taşıdı. Qt/lifecycle/window/event-loop davranışının geri kalanı değiştirilmedi.
+- Yeni `tests/startup_qt_order_test.py` kaynak-sözleşme testi Qt çalıştırmadan tek kurulum ve sıralamayı kontrol ediyor. Sentetik kanıt `py -3.12 tests/startup_qt_order_test.py` ile **9/9 geçti**. Bu, canlı GUI açılışını veya çöküşün tamamen düzeldiğini kanıtlamaz.
+- Değişen hedefler: `run_jarvis3d.py`, `tests/startup_qt_order_test.py`. Commit/push yapılmadı. Çalışma ağacındaki diğer değişikliklere dokunulmadı.
+
+**Sonraki somut adım** — Ayrı, izole `tools/lucy_drive.py start --dev` koşusunda port/health, pencere görünürlüğü ve süreç yaşamını yeniden ölç. Başarısızsa yeni exit/crash kanıtını kaynakla eşleştir. Başarılıysa görünür Not Defteri/CUA kanıtı için yalnız hassas olmayan boş hedefte salt-okunur ekran/UIA eşleşmesi dene. Sağlayıcı kotası ve araç politikası nedeniyle önceki M48 masaüstü görevi başarı kanıtı değildir.
+## 23 Aralık 2026 · Canlı Lucy başlangıç çöküşü ve güvenli duraklama
+
+- İki adımlı izole görev denemesi yalnız görev motoru/araç hattının dar canlı kontrolüydü; büyük görevlerde bağımsız başarıyı ölçmüyordu. Bu ayrım korundu. Ardından görünür Lucy için `tools/lucy_drive.py start --dev` denendi. Sadece o çocuk sürece `JARVIS_TASK_ENGINE_ENABLED=1`, `LUCY_BRAIN=deploy:deepseek-ai/deepseek-v4.1-flash-1214` ve `LUCY_CHEAP` aynı Deploy 1214 değeri verildi. Mikrofon kapalı, ses sessiz, `JARVIS_DATA_ROOT` slot yalıtımında ve port kontrolünde veri kökü `C:/Users/Eraychu/Jarvis-wt/live/slots/drive-20261223-072215/data` idi.
+- `run_jarvis3d.py` 07:22:21 yerel saatte hazır satırını yazdı, 07:22:21.9’da `python312.dll` altında `c0000005`, 07:22:24.8’de `c000041d` ile çöktü. `crash.log` ayrıca `0x8001010d` Windows/COM fatal exception kaydetti. Port 8765 kapalı kaldı, `list_windows` Lucy penceresini göstermedi, `usage.json` oluşmadı. Hiçbir kullanıcı görevi gönderilmedi, bu canlı görev/masaüstü başarısı değildir.
+- Bu olay `tools/lucy_drive.py:start()` içindeki gerçek bir yanlış başarıyı açığa çıkardı. Çocuk öldükten sonra sürücü 90 sn readiness bekleyip 8 sn daha uyudu ve `START_EXIT=0` verdi. DeepSeek 1214 bu dar kusuru `tools/lucy_drive.py` ve `tests/lucy_drive_state_test.py` içinde düzeltti. Başlangıç süreci readiness öncesi, timeout sırasında veya 8 sn karşılama penceresinde ölürse PID ile exit kodunu raporlayıp nonzero çıkar. Otomatik tekrar başlatma yok.
+- Sentetik doğrulama `lucy_drive_state_test.py` yeni erken çöküş, timeout ve karşılama penceresi kontrolleriyle geçti. `lucy_drive_guard_test.py`, `silent_output_test.py` (562 kontrol) ve `mic_switch_test.py` (51 kontrol) da geçti. `git diff --check` temiz, yalnız iki hedef dosyada değişiklik var. Commit/push yok; diğer kirli çalışma ağacı korunuyor.
+- Önceki güvenli Not Defteri gözleminde ekran geldi ama `accessibility` null döndü. Hassas olmayan scratch içeriği ile ekran alındı; hiçbir tuş/yazı gönderilmedi. Opera API key tester sayfası okunmadı.
+
+**Duraklama noktası** — İzole Lucy süreci ölü ve 8765 portu kapalı. Eray duraklama istedi. Yeni UI/live görev başlatma.
+
+**Devamda ilk iş** — Çöküş kanıtını inceleyerek native Qt/COM çöküşünü teşhis et; uygulama açılışı ve sürücü readiness’i ayrı doğrula. Önce GUI penceresi ve ekran/UIA eşleşmesi için görünür hedefi doğrula. Stabil görünür Lucy normal kullanıcı akışından başladıktan sonra en az altı bağımlı aşamalı, uzun ve zararsız görev dene. İlerleme kaydı, kesinti sonrası kaldığı yerden devam, düzeltme alma, doğrulama ve sonucun Lucy dışında kanıtı ölçülsün. Sağlayıcı/kullanım kaydını doğrula; gerçek görev kanıtını sentetik testlerden ayrı raporla. Geniş başarı oranı iddiası için farklı uzun görevler ve olağan Windows işleri üzerinde tekrarlı canlı kanıt gerekir.
+
+## 23 Aralık 2026 · İzole canlı uzun görev ve masaüstü doğrulama sınırı
+
+- Gerçek görev denemesi normal `ToolExecutorMixin._dispatch_tool("start_background_task", ...)` girişinden görev motoruna ulaştı. Yalnızca bu test sürecine `JARVIS_TASK_ENGINE_ENABLED=1` ve yeni, izole `JARVIS_DATA_ROOT` verildi. 1394 karakterlik hedef iki adımda `tamamlandı` oldu. Görev kaydındaki sekiz dosya kontrolü geçti. İzole proje dosyası bağımsız okundu ve üç satırı tam olarak eşleşti: `Lucy-live-line-1`, `Lucy-live-line-2`, `LUCY-VERIFY-29F5`. Bu, gerçek araç ve sağlayıcı çağrılarıyla izole canlı görev kanıtıdır. Görünür Lucy/Qt masaüstü akışı veya yeniden başlatma sonrası sürdürme kanıtı değildir.
+- İzole kökteki güvenli alanlara indirgenmiş `data/usage.json` kaydı 9/9 başarılı OpenRouter çağrısı, toplam 28,923 giriş ve 2,124 çıkış tokenı, 38.06 saniye sağlayıcı gecikmesi gösteriyor. Model `nvidia/nemotron-3-ultra-550b-a55b:free`; bu görevi DeepSeek 1214 olarak adlandırmak yanlıştı ve düzeltilmiştir. Kullanıcı anahtarı veya hassas içerik incelenmedi/yazdırılmadı. Görev motoru varsayılanı değişmedi.
+- Computer Use uygulama listesi ilk kontrolde yalnız Opera GX'i gösterdi. Başlık APIMaster API key tester sayfası olduğu için sayfa görüntüsü/metni okunmadı. Sonra önceden yüklü Not Defteri açma denemesi mevcut `celua.txt` penceresini görünür kıldı. Dosya içeriği kullanıcı verisi olabileceğinden okunmadı. Önceki Opera `get_window_state` çağrıları `Computer Use was not approved to use Opera GX` ile reddedilmişti. Bu oturumda UIA/hedef eşleşmesi yapılmadı ve pencereye girdi gönderilmedi.
+
+**Sonraki adım** — Hassas olmayan, boş/zararsız ve Computer Use erişimi onaylı görünür pencere açıldığında aynı pencerenin ekran/UIA eşleşmesini yalnız okuyarak doğrula. Ardından Lucy'nin normal kullanıcı akışında görev motoru bayrağını ve sağlayıcıyı gözlemle, zararsız uzun işi başlatıp sonucu dışarıdan doğrula. İzole test kökü doğrulandıktan sonra temizlendi.
+
+## 23 Aralık 2026 · Uzun hedef ve görev notu yarışları
+
+- `MissionStore.create()` hedefi artık 500 karakterde kesmiyor. `start_background_task` normal dispatch girişinden `hooks.start` yoluna 500 karakteri aşan metnin tam taşındığı sentetik kontrol eklendi. Kayıt ve diskten geri okuma da uzun hedefi birebir koruyor.
+- `Engine._plan()` planlama öncesi bekleyen not kayıtlarını ve metinlerini kilit altında snapshot alıyor. Model plan yaparken eklenen yeni not yalnızca o planın snapshot’ında yoksa uygulanmış sayılıyor ve bir sonraki replana kalıyor. Netleştirme sorusu beklerken iptal edilen görev de başarısız değil vazgeçildi olarak kapanıyor.
+- Bu oturumda Deploy DeepSeek 1214 doğrulama yolundaki PowerShell 5.1 uyumlu komutla testler yeniden çalıştırıldı: `task_engine_mission_test.py` 94, `task_engine_engine_test.py` 91 ve `a10_bg_no_wait_test.py` 31 kontrol geçti. Bunlar sentetik/izole kanıt. `tools/lint.py` genel kapısı geçti denemez: Ruff F841 hataları ve S110/BLE001 borç eşikleri nedeniyle başarısız raporlandı. Hatalar bu dilimde dokunulan görev motoru dosyalarında değil, çalışma ağacındaki diğer mevcut değişikliklerde görüldü.
+- Bu kabuktaki `task_engine.enabled()` sonucu `False`, `JARVIS_TASK_ENGINE_ENABLED` ise ayarlanmamış. Bu yalnızca varsayılan/geliştirme süreci durumunu gösterir, çalışan masaüstü Jarvis sürecinin bayrağını ölçmez. Bayrak kapalıysa normal `start_background_task` eski, çökme sonrası sürdürülemeyen kuyruğa gider. Varsayılanı açmadan önce görünür canlı S8 akışı kanıtlanmalı.
+- Computer Use ile salt-okunur pencere listesinde yalnız Opera GX penceresi döndü. `get_window_state` isteği çalışma zamanı tarafından “Computer Use was not approved to use Opera GX” yanıtıyla reddedildi. Hedef görüntü ve UIA ağacı alınmadı, pencere aktive edilmedi ve girdi gönderilmedi. Qt–ChatGPT uyuşmazlığı çözülmedi. Bu nedenle canlı masaüstü başarısı yok.
+
+**Sonraki adım** — Hedef testleri ve lint’i doğrula. Canlı CUA denemesi, Computer Use erişimi onaylı ve görünür zararsız hedef uygulama bulunduğunda aynı HWND’nin ekranı ile UIA ağacını karşılaştırarak başlamalı. Eşleşme kanıtlanmadan giriş gönderme. Sonra normal `start_background_task` yolundan zararsız uzun işi çalıştırıp sonucu Lucy’den bağımsız doğrula.
+
+## 23 Aralık 2026 · Hedef pencere ve CUA gözlem kanıtı
+
+- `tools.hands.capture()` piksel/OCR fallback'inden önce pencere HWND'sinin gerçekten foreground olduğunu doğruluyor. Başka pencere öndeyse ya da foreground/root ölçümü başarısızsa piksel/raw MCP ve OCR reddediliyor. UIA yerel metin yolu bu kontrolden önce dönebiliyor. `tests/hands_test.py` 90/90 kontrolle geçti.
+- `core.hands.cua_run.execute()` CUA `get_window_state`, `get_desktop_state`, `zoom` ve `run_steps` yollarını hassaslık kapısından geçiriyor. `run_steps` üst düzey, `target`, bütün adım hedeflerini tarıyor. Hedef belirtilmediyse foreground başlığı kullanılıyor. Başlık okunamıyor veya hassasiyet sınıflandırılamıyorsa fail-closed reddediyor. Ret hassas başlığı yansıtmıyor. `tests/hands_cua_test.py` 173/173 kontrolle geçti. Dört ilgili Python dosyasında Ruff temiz.
+- Salt-okunur izde `Executor._cua_intro` `list_windows` sonucundaki `pid`/`window_id` değerlerini alıp `get_window_state` çağrısına verdi. Executor `run_steps` çağrısına `observe` ekliyor. Sürücü cevabında görüntü varsa `cua_run.execute` ilk kareyi `eyes.give` ile topluyor ve Executor tool sonucuna bağlı görseli sonraki model isteğine ekleyebiliyor. Lean'in kendi döngüsü `run_steps` cevabını görsele çevirmiyor, sonraki okuma için ayrı `_shot()` çağrısı yapıyor.
+- Kurulu `cua-driver` 0.73.7 ile eşleşen kaynak etiketindeki `get_window_state` Windows yolu `(pid, hwnd)` doğrulayıp `screenshot_window_bytes(hwnd)` ile hedef pencereden PNG üretip aynı cevaba koyuyor. `run_steps`/`observe` için sürücünün gerçek kareyi hangi hedef ve anda ürettiği, adım HWND bağı ve hassas pencere dışlaması repo kaynağından doğrulanmadı. Önceki canlı Qt/ekran uyuşmazlığının kesin nedeni de bilinmiyor. Canlı masaüstü testi yapılmadı.
+
+**Sonraki adım** — Eray'ın taze hazır sinyaliyle önce yalnız okuyarak CUA `get_window_state` karesini aynı HWND'nin UIA ağacıyla karşılaştır ve harici `run_steps` gözlem sözleşmesini doğrula. Eşleşme kanıtlanmadan gerçek girdi yok. Sonra görünür pencerede zararsız bir işi normal kullanıcı girişinden deneyip sonucu bağımsız doğrula.
+
+## 23 Aralık 2026 · Uzun görev girişi ve dayanıklılık sınırı
+
+- `tests/a10_bg_no_wait_test.py` normal `ToolExecutorMixin._dispatch_tool` girişinden `start_background_task` çağrısını iki bayrak durumunda sınar. 27 kontrol geçti. Görev motoru kapalıyken legacy kuyruğa gider ve yanıt artık uygulama kapanınca otomatik sürdürülmeyeceğini söyler. Açıkken aynı görev `hooks.start` argümanlarıyla alınır ve legacy kuyruk kullanılmaz.
+- `tests/task_engine_long_job_test.py` 74 sentetik kontrol geçti. Altı adımlı işte süreç adım 4 sırasında sonlandırıldı. Yeni süreç ilk üç adımı yinelemeden kesilen adımı ve kalan işi ekran kanıtıyla bitirdi. Çocuk süreçte başlangıç artık gerçek `ToolExecutorMixin._dispatch_tool` → `core.arac` kaydı → `_dispatch_legacy` → `hooks.start` zincirinden geçiyor. Bu sentetik sonuç canlı masaüstü dayanıklılığını kanıtlamıyor.
+- `task_engine.enabled` kod varsayılanında kapalı ve ortam değişkeniyle açılır. Canlı kullanımda uzun işlerin çökme sonrası sürdürülmesi kanıtlanmadı. Ayrı testlerin sentetik başarısı masaüstü başarısı sayılmaz.
+
+**Sonraki adım** — Ekran kanıtı kapısı ve canlı hedef eşleşmesi ele alındıktan sonra, normal `start_background_task` girişi üzerinden tek bir zararsız uzun işi görünür pencerede başlatıp ilerleme ve bitişini bağımsız doğrula. Çökme-kurtarma iddiası için aynı giriş zincirini yeni süreçle ayrıca sınamak gerekir.
+
+## 23 Aralık 2026 · Masaüstü mesaj teslimi ve kayıt sırası
+
+- `frontend/desktop.html`, `frontend/js/avatar.js` ve `server.py` masaüstü WebSocket gönderimini kimlikli `command_ack` akışına aldı. Kabulden önce kullanıcı balonu oluşmuyor ve taslak silinmiyor. Bağlantı koparsa aynı kimlik yeniden kullanılıyor. İstemci retry penceresi 240 saniye, bekleyen komut sınırı 64. Sunucu belleğinde 300 saniye ve 512 kimlikle sınırlı deduplikasyon var.
+- İncelemede kullanıcı sohbet kaydının komut callback'inden sonra kalması ve `remember_chat` sayaç/listesinin eşzamanlı güvence altında olmaması bulundu. `server.py` artık sohbet kaydını kabul sırasında callback'ten önce yazıyor, `_CHAT_LOCK` ile sayaç ve liste güncellemesini atomik yapıyor. Telegram çağrısı kilit dışında kalıyor.
+- `tests/desktop_send_delivery_test.py` 34 kontrolle geçti. Bunun 33'ü Python kontrolü, biri Node panel davranış testi. `tests/ws_command_idempotency_test.py` 67 kontrolle geçti. Son eklenen sıra/eşzamanlılık kontrolleri bu 67'ye dahildir.
+- Görünür Qt koşusu ayrı profilde açıldı, fakat Computer Use ekran görüntüsü ChatGPT penceresini gösterirken aynı gözlemin erişilebilirlik ağacı hedef Qt sohbet alanını gösterdi. Mesaj gönderilmedi, LLM çağrısı yapılmadı; koşu başarı kanıtı değildir. Yalıtılmış süreç kapandı ve 8765 portu boş.
+- Garanti hâlâ sınırlı. Sunucu yeniden başlatması, 512 kayıtlık önbelleğin erken taşması, etki sonrası beklenmeyen istisna ve ack kaybı gerçek WS altında sınanmadı. İstemci 240 saniyede yeniden denemeyi keser ve teslim belirsizliğini bildirir. Bu testler normal kullanıcı akışı kanıtı değildir.
+
+**Sonraki tek adım** — UI ekran görüntüsü ile hedef Qt penceresi eşleşmediği için canlı girişe devam etmeden önce görünür pencere yakalama uyuşmazlığını kanıtla ve gider. Sonra yalnız yeni, zararsız bir istemle gönderim/ack/yanıtı fiziksel pencerede doğrula. Canlı kanıt olmadan bu dilimi kullanıcı deneyimi iyileşmesi sayma.
+
+## 23 Aralık 2026 · No-op dosya yazımında gereksiz belirsizlik ve browser_close kanıtı
+
+- `core/turn/effect_verify.py`, `write_file` veya `edit_file` yerel aracının `Değişiklik yok:` sonucu verdiği durumda fiziksel etki olmadığını ayırıyor. Önceden bu sonuç `evidence.dispatched` ile birlikte `DOĞRULANAMADI` bariyerini tetikleyebiliyor ve Lucy zaten doğru olan dosyada gereksiz duruyordu.
+- `tests/effect_observer_test.py`, aynı içerik yazımının turu belirsiz duruma sokmadığını sınar. `tests/browser_background_test.py`, `tests/brain_fuse_test.py` ve `tests/effect_observer_test.py` normal Windows Python 3.12 ile geçti. `git diff --check` kod değişikliklerinde temizdir. DSH (`dsh_run.py`) başlatıldı ve canlı nabız verdi, fakat salt-okunur inceleme 300 saniyede rapor üretmeden zaman aşımına uğradı. Doğrulama bu nedenle doğrudan `py -3.12` ile tamamlandı.
+- Önceki dilimde `browser_close` artık kapanış, profil temizliği ve kalan aktör durumunu kontrol etmeden başarı bildirmiyor. Belirsiz fiziksel yazma sonrası düzeltme eski yan etkiyi tekrar çalıştırmıyor.
+- İzole görünür tarayıcı koşusunda `qt_submit` ilk yarıştan sonra düzeltildi ve submit kanıtı oluştu. Ardından logda `Ctrl+Alt+Space` kill-switch görüldü. Lucy'nin tarayıcı işine ait LLM veya browser aracı başlamadı. Bu koşu güvenli duruş kanıtıdır, görev başarısı değildir. Gerçek Opera ve YouTube'a dokunulmadı.
+- Sıradan kullanıcı kanıtı yok. Kill-switch'in tetiklenme kaynağı ve CUA timeout sonrası başlamış fiziksel girdinin kesilip kesilmediği hâlâ açık.
+
+**Sonraki tek öncelik** — Kill-switch kaynağını canlı eylemi tekrarlamadan daraltılmış sentetik giriş ve görünür, yalıtılmış bir hazır koşuyla açıklamak. Sonra aynı tarayıcı görevi bağımsız actor/profil kanıtıyla bir kez yeniden sınanmalı.
+## 22 Aralık 2026 · CUA çağrı-içi iptal ve sürücü boşaltma kapısı
+
+- Salt okunur kaynak izi, `core/hands/cua.py` içindeki eski `Future.cancel()` yolunun fiziksel CUA çağrısı başladıktan sonra `cancel_event` ile bağlı olmadığını ve timeout sonrası `_call_lock`'un coroutine gerçekten bitmeden açıldığını gösterdi. Kurulu `cua_driver` 0.73.7 paketinde `Task.cancel()` yalnız UniFFI bekleyen future'ını kesiyor; `run_steps` ve native fiziksel eylem iptalinin tamamlandığına dair Python tarafında kanıt yok. Başlamış etkinin `NOT_STARTED`, `COMPLETED` veya `UNKNOWN` olduğu ayrıştırılamıyor.
+- `core/hands/cua.py` artık çağrı-içi iptal/timeout'u 50 ms poll ile gözlüyor, gerçek task'a iptal isteği gönderiyor ve yanıtı fiziksel/kısmi etki belirsizliğiyle şekillendiriyor. Coroutine bitene kadar sürücü `draining` durumunda kalıyor ve yeni çağrı hızlıca reddediliyor; bitişten sonra normale dönüyor. Kilit bekleyen iptal de hızlı çıkıyor. Tamamlanmış gerçek sonuç, yarışta belirsiz sonuçla maskelenmiyor.
+- `tests/hands_cua_test.py` fake async driver ile çağrı başladıktan sonra iptal/timeout, cleanup sırasında ikinci çağrının reddi, cleanup sonrası toparlanma, tamamlanmış sonuç yarışı ve cancel-aware lock wait durumlarını sınar. `py -3.12 tests/hands_cua_test.py` 131 kontrol geçti. Hedefli Ruff temiz.
+- Aynı devirde `tools/local.py` içindeki overwrite yolunda üst dizin oluşturma ile fiziksel yazma tek `voice_draft.effect()` kapısında birleştirildi. Son kontrol sonrasında durdurma, boş üst dizin veya dosya bırakmıyor. `tests/local_file_hardening_test.py` bu parent/overwrite/append/edit yarışlarını gerçek geçici dosyaları geri okuyarak geçti.
+- Kanıt sentetiktir. Görünür masaüstü denemesi yapılmadı. Native DLL'nin başlamış fiziksel eylemi gerçekten kesip kesmediği ve eylemin `run_steps` içindeki hangi adımda kaldığı hâlâ canlı/native kanıt değildir. İptalden sonra tekrar etmeden önce pencere veya ekran durumu okunmalıdır.
+
+## 22 Aralık 2026 · Canlı durdurma ve açık devam denemesi
+
+- Eray'ın verdiği model başına $5 tavanla yeni yalıtılmış görünür Qt koşuları açıldı. Deploy DeepSeek 1214'ün ölçülen kullanımı $0.019970 (32 çağrı), Bedrock Claude Sonnet 4.6'nın düzeltilmiş koşu ölçümü $0.200962 (5 çağrı). Sonnet'in önceki harness denemeleri uygulama içi çağrı sayacı uyumsuzluğu yüzünden görev eylemine ulaşmadı; system.log'daki sağlayıcı maliyetleriyle beraber tüm Sonnet denemelerinin harcaması yaklaşık $0.40 ve tavan altında. İlk Sonnet düzeltme koşusunda düzeltme yeni istek olarak anlaşıldı ve A hedefinde yazma görülmedi, fakat Qt süreci sonraki durdurma mesajı gönderilemeden kapandı. Sonnet canlı durdurma/açık devam sonucu yok.
+- DeepSeek görünür koşusunda durdurma mesajı açıkça "bekliyorum" yanıtı aldı. Bu noktada `not-a.txt` ve `not-b.txt` başlangıç içeriğindeydi. Açık devam sonrası Lucy B penceresini değerlendirdi, `not-b.txt` dosyasına Bakır Tel gerekçesini bir kez yazdı ve okudu. Bağımsız geri okuma B dosyasında yalnız tek yeni kayıt, A dosyasında değişiklik olmadığını doğruladı. SHA256 A `C026223A9E4FDA946A3B011F0214FB2B52085B5E5854F36801AA7A55794C4ACC`, B `18910FB3C4D756E45B0AB7EF841EC575246A76B4300A342F5672C57D95BDDB2F`. Modelin nihai yanıtı ayrıca uygun başka bir seçeneği de belirtti; dosya etkisi doğru ve tekrarsız.
+- Devamdan sonra kayıtta beklenen okuma/yazma adımlarından önce `process_stop` aracı çağrısı da göründü. Hangi dış süreç etkisinin oluştuğu bağımsız olarak doğrulanmadı, dolayısıyla bu sınavı risksiz veya uçtan uca kusursuz saymıyorum. Tek senaryo ailesi denendi, önce/sonra performans temeli ve sekiz aileli varyant puanı yok. Sentetik dört kritik test (`remote_interrupt_test`, `brain_fuse_test`, `turn_outcome_gate_test`, `task_steering_effect_ledger_test`) geçti; bunlar canlı sonuçtan ayrı kanıt.
+
+## 22 Aralık 2026 · Kuyruk kabulinde aktif tur bariyeri
+
+- `server._accept_command` artık kuyruk ekleme ve aktif tur callback'ini dosya etkisi kilidi altında sıralıyor. `mind/dialog_loop.py` callback'i `SpeechHold` bariyerini kuruyor ve aktif dinleyiciyi uyandırıyor. Döngü, bekleyen komut işlenmeden bariyeri açmıyor. `core/arac/dosya.py` kayıt bağlamındaki iptal olayını legacy yürütücüye iletiyor ve `write_file` / `edit_file` çağrılarını aynı kilitle sıralıyor. Yükleme ile gelen komut da aynı kabul yolunu kullanıyor.
+- Yeni `remote_interrupt_test` iki sentetik özelliği doğruluyor. Kuyruklu müdahale gecikmiş taslağı geçersiz kılıyor ve uyanmayı tetikliyor. Yeni komut kabulü dosya etkisi sınırının gerisinde kalıyor. Odaklı `remote_interrupt_test`, `brain_fuse_test` ve `local_file_hardening_test` geçti. Bu testler görünür Qt'deki anlama kararını, sekiz görev ailesini veya üretim gecikmesini kanıtlamıyor.
+- Bu düzeltme önceki HTTP/Qt telemetrisinde gözlenmeyen yarış aralığını kapatmayı hedefliyor. Eski A eyleminin canlıda iptal edilmesi ve durdurma sonrası etkinin engellenmesi hâlâ kanıtlanmadı. Karşılaştırılabilir basit/uzun görev temel ölçümü ile sekiz varyantlı sınav yapılmadı. Yeni hazır sinyali ve maliyet tavanı olmadığından canlı koşu başlatılmadı.
+
+## 22 Aralık 2026 · Düzeltme ve durdurma kuyruğu için ilk kopuş
+
+- Salt okunur çağrı zinciri incelemesi, Qt/uzak giriş `server._accept_command` ile kuyruğa kabul edildikten sonra aktif turun `mind/dialog_loop.py` içinde komutu almasına kadar bir yarış penceresi buldu. Kabul yolu aktif `SpeechHold` veya `cancel_event` durumunu değiştirmiyor. Aktif döngü komutu ancak dinleme dönüşünde alıyor; iş daha önce biterse metin sonraki turda ele alınıyor. Bu arada eski model yanıtı yazma kapılarını geçebilir. Bu kaynak izi tekrarlanabilir bir açık gösteriyor, canlı Qt olayı olarak gözlenmedi.
+- `tests/brain_fuse_test.py` düzeltme ve durdurma sinyali kurulmuşken gecikmiş model yanıtının yazmayı başlatmadığını doğruluyor. Kuyruk kabulü ile sinyal kurulması arasındaki sıra test edilmiyor. İlk küçük regresyon önerisi, kuyruğa kabul ile bekletme/iptal işaretini olaylarla sıralayıp gerçek geçici dosyaları `read_bytes()` ile geri okumak. Olası düzeltme girişte bekleyen müdahale bariyeri kurup aktif dinleyiciyi uyandırmalı; mevcut döngü başı `hold.release()` bu bariyeri düşürmemeli.
+- Bu öneri henüz uygulanmadı ve test çalıştırılmadı. Değişiklikli `core/brain.py` ile `tests/brain_fuse_test.py` mevcut yerel bariyer testleriyle kesişiyor; `server.py`, `perception/remote_input.py`, `mind/dialog_loop.py` ise giriş düzeltmesi için olası hedefler. Dosya aracının son kontrol ile fiziksel yazma arasındaki ayrı penceresi de açık. Görünür Qt’de düzeltme/durdurma etkisi hâlâ kanıtlanmadı.
+
+## 22 Aralık 2026 · Görünür Qt tekrar denemesi bütçede durdu
+
+- Eray'ın onayladığı en fazla 0,30 USD sınırıyla görünür Qt koşusu başlatıldı. `observations.jsonl` Deploy / `deepseek-ai/deepseek-v4.1-flash-1214` yolunu doğruluyor. İki ayrı Opera penceresi görüldü ve `ui_tree`, ekran okuma ile geçici not başlangıç hash'i okundu.
+- Model 0,281485 USD ayırdıktan sonra bir sonraki çağrı bütçe engeline takıldı. Telemetride `run_powershell` dahil araç çağrıları `status=ok`; karantina engeli kanıtı yok. Bu nedenle hata süreç/araç karantinası değil, koşu bütçesi sınırı. Yazma başlamadı, not hash'i değişmedi ve düzeltme → durdurma → açık devam akışı bu koşuda ölçülmedi.
+- Önceki/sonraki kanıt: önceki not hash'i `82A6DBB37156675920CD68E1EC4FEAEAF00553477708477E50E71F3D0C94E4E8`, sonraki hash aynı. Koşu artefaktları `C:\Users\Eraychu\.codex\visualizations\2026\12\22\01a29b4b-0602-7f92-a09c-68078c5598af\lucy-qt-rerun2` altında. Bu işte repo kaynak kodu değişmedi; bu devir ve plan notu güncellendi. Önceki odaklı test sonuçları geçerli, 1600 satır sınırı kapsam dışı, genel lintteki eski `F841`, `S110`, `BLE001` bulguları ayrı.
+- Ek canlı koşu (`lucy-qt-rerun3`) de yalnız Deploy 1214 kullandı. İki ayrı Opera penceresi görünürdü. İlk A isteği tamamlandı ve A notuna yalnız uygun etkinlik bulunmadığı gerekçesi eklendi. Sonraki B düzeltmesinde Lale Baskı doğrulandı, B notuna tek ekleme yapıldı. `see_screen` aynı sonucu yinelediği için bir `repeat_loop` anomalisi oluştu, ardından OCR kanıtı geldi ve deneme eleştirmeni 92/100 kabul etti. Durdur mesajı B yazımından sonra gönderildi. Açık devamda iki not yeniden okundu, yinelenen yazma yapılmadı. Rezervasyon 0,280301 USD oldu. Düzeltmenin ilk görev sürerken eski işlemi iptal etmesi ve durdurmanın bekleyen yazmayı engellemesi canlıda kanıtlanmadı. Ayrıntı planın aynı bölümünde.
+- **Kalan kanıtlanmamış nokta** — Canlı Qt, düzeltme sırasında devam eden ilk görevden gecikmiş eski yazmanın bastırılmasını ve durdurma anında bekleyen yazmanın iptalini kanıtlamadı. Yerel durdurma regresyonu ve canlı açık devam geri okuması ayrı kanıttır.
+## 22 Aralık 2026 · Görünür Qt Deploy denemesi bütçe sınırında kaldı
+
+- `observations.jsonl` içinde görünür Qt sayfası iki kez `ok:true` olarak açıldı ve sağlayıcı/model `deploy` / `deepseek-ai/deepseek-v4.1-flash-1214` olarak doğrulandı. `command-001.json` gönderildi. Sağlayıcı çağrıları başarılı eşleşmeler döndürdü.
+- İlk görev yanıtı sonunda `Deploy-only Qt trial budget` hatası alındı. Kayıt, yalıtılmış koşunun 0,10 USD çağrı bütçesini tükettiğini gösteriyor. Bu, API anahtarı eksikliği veya repo TOML ayarı hatası değil.
+- `atolye-notu.txt` SHA256 başlangıç ve bitişte `4582090200123B8BB50075DEA4C6A2D53E3D223C1D0993F1BA8D80A46B243B3E` kaldı. Beklenen **Lale Baskı** eklemesi gerçekleşmedi. Başlangıç gözleminde yalnız `Atölye B — Deneme - Opera` görünür başlığı kanıtlandı, iki ayrı görünür Opera penceresi kanıtlanmadı.
+- Düzeltme → durdurma → açık devam akışı bu koşuda çalıştırılamadı. Değişen dosyalar çalışma ağacındaki önceki değişikliklerdir, bu deneme kaynak koda değişiklik yapmadı. Odaklı test sonuçları önceki kayıtta geçerli, 1600 satır sınırı Eray’ın talimatıyla kapsam dışı bırakıldı. Genel lintteki eski `F841`, `S110` ve `BLE001` hataları ayrıdır.
+- **Kalan kanıtlanmamış nokta** — Taze Deploy bütçesi ve Eray’ın görünür masaüstü hazır sinyaliyle iki Opera penceresi, not eklemesi ve düzeltme/durdurma/devam akışı yeniden ölçülmeli.
+## 22 Aralık 2026 · Codex süreç başlatma ve yapılandırma
+
+- `jarvisModel.bat` önce Python 3.12’yi yokluyor, sonra `run_jarvis3d.py` görünür Qt’yi ve `start_jarvis` → `main.main` → `Jarvis` akışını açıyor. `pyproject.toml` Ruff/mypy için geçerli. Çalışma zamanı `core/config.py` ile ortam → izinli tercihler → varsayılanı, model zinciri `core/model_policy.py` ile `config/agents.json` ayarlarını kullanıyor. [Kanıt ve canlı deneme](docs/spine_autonomy_plan.md#22-aralık-2026--görev-sürerken-değişen-talep)
+- Önce `CodexSandboxOffline` kimliğinde `py -3.12` Python bulamadı. Tam yoldaki `python.exe` Jarvis’te ve `C:\Windows` altında süreç açmadan “Erişim engellendi” verdi. Sonra normal Windows kimliğinde aynı `py -3.12` kontrolü 3.12.10 ve çıkış 0 verdi. Tam yolla TOML, alt süreç ve başlatıcının altı paket kontrolü geçti. Yalnız bu devir ve plan notu değişti.
+- 8 odaklı dosya geçti. `launch_guard_test` 82 kontrol, `brain_fuse_test` 19 test. Betiklenmiş kararlarla eski nota gecikmiş yazma yok, durdurma ile açık devam arasında iki not aynı, devamda ikinci nota tek ekleme. `ct1_addenda_test` geçti.
+- Üç yapı testi çalışma ağacındaki `core/brain.py` ile 1682 satırda kaldı (HEAD 1599, eşik 1600). Hedefli Ruff ve mypy geçti. Genel lint önceki iki `F841`, `S110` 19/18 ve `BLE001` 649/641 nedeniyle kırmızı.
+- **Sıradaki adım** — Eray masaüstünü hazır verdiğinde görünür Qt’de yalnız Deploy DeepSeek 1214 zincirini doğrula. İki Opera penceresi ve geçici not ile ilk koşuyu, ardından düzeltme → dur → açık devamı bağımsız geri okumayla ölç.
+
+# 22 Aralık 2026 · Görev sürerken değişen talep
+
+- Yerel araç turunda düzeltme ve önceki okuma kanıtı modele ulaştı, bekleyen eski yazma çalışmadı. Bir sonraki kararda ilk araç önerisi sistem bağlamında kaldı. İki başarısız denemeden sonra danışmana yalnız ilk istek gitti. Önceki HTTP koşusunun düzeltmesi tur sonrasında geldiği için o `web_search` çağrısının nedeni açık.
+- `core/brain.py` düzeltme okununca ilk araç önerisini kaldırıyor ve danışmana güncel talimatı önce gönderiyor. Aynı yerel başlangıçta regresyon kırmızıdan yeşile döndü. Gerçek geçici dosyada eski hedef byte düzeyinde korundu, yeni hedefe önceki içerik korunarak bir kez ekleme yapıldı. Model kararları betiklendi. [Ölçüm ve canlı deneme kartı](docs/spine_autonomy_plan.md#22-aralık-2026--görev-sürerken-değişen-talep)
+- Ayrı yerel durdurma testinde bekleyen yazma çalışmadı. Açık devam isteğine kadar iki not da aynı kaldı. Devamdan sonra yalnız ikinci nota bir ekleme geldi. `brain_fuse_test` son düzenlemeyle geçti.
+- Tam koşu 423 geçti, 3 kaldı, 1 atlandı. Üçü de çalışma ağacındaki `core/brain.py` dosyasının 1600 satır sınırına takıldı. Değişen Python dosyalarında Ruff geçti. Genel lint önceki telemetri çalışmasındaki iki `F841` ve `S110`/`BLE001` tavanlarına takıldı.
+- Eray görünür denemeye hazırdı. Açık Lucy’de Deploy DeepSeek 1214 doğrulanamadı. Yalıtılmış kopyada Deploy harcama kilidine tabi. Görünür Qt başlangıcı, farklı Opera düzeni ve düzeltme → dur → açık devam koşusu bekliyor.
+- **Sıradaki adım** — Yalnız Deploy DeepSeek 1214 etkin ve Eray masaüstü için hazırken plandaki iki Opera penceresi ve geçici not görevini görünür Qt’den başlat. İlk sapmada model isteğini, olası eski öneriyi ve gözlenen etkiyi eşleştir.
+
+## 22 Aralık 2026 · Uzun görev telemetrisi
+
+- `see_screen`, `inspect_ui_tree` ve belirli sohbet yanıtları için tur içi içerik izi eklendi. Kayıt ham içeriği taşımıyor. Önceki odaklı test geçti.
+- Yalıtılmış Qt sürecine HTTP üzerinden verilen görev yarım kaldı. İki turda ekran 0, UI ağacı 0 ve ölçülen sohbet yanıtı 15 (14 araç şeridi, 1 akış). 15 farklı iz, 0 eşleşme. Önce/sonra karşılaştırması yok. [Ölçüm ve sınırlar](docs/spine_autonomy_plan.md#22-aralık-2026--uzun-görev-telemetrisi)
+- Ağ aramasını yasaklayan düzeltmeden sonra `web_search` çağrıldı. Test süreci kapatıldı. İş sürerken Lucy’nin durdurma davranışı ve pencere geçişinde amaç, bulgular, kalan iş açık.
+- Sıradaki adım Eray’dan açık izin ve klavye/fareyi bıraktığına dair onay alarak görünür Qt girişinden karşılaştırılabilir bir başlangıç koşusu yapmak.
+
 ## 22 Aralık 2026 · Oturum 1 · 85916f0
 
 - Gerçek Qt pencereleri ve yalıtılmış Jarvis.ask, Deploy DeepSeek 1214. Önce seçimden sonra durdu (0/1). Sonra B'de Akşam ve Kaydet birer kez, doğru rastgele kod, A değişmedi (1/1). Yardım yok. 6,62 sn yarım iş → 30,90 sn tamamlanmış iş. Hız kazancı ölçülmedi.
 - UIA Invoke sonrası değişen tek komşu durum metnini modele göster. Kanıtsız başarı, aynı grupta bağımlı işlem ve aynı adlı tık tekrarı yok. Sonnet 4.6 normal sohbet zincirinde ilk sırada, canlı karşılaştırma yalnız Deploy. Altı odaklı test dosyası, lint ve hızlı 10/10 geçti.
 - [Oturum 2](docs/spine_autonomy_plan.md) için ilk iş gerçek Qt girişinden açık sayfa → geçici not geçişinde son kanıtın korunmasını sınamak. Mikrofon, uzun görev ve canlı Sonnet açık. Aşağıdaki önceki devir bu denemeden önce yazıldı.
 
-# AI_HANDOFF — the board
+# Lucy · Uygulama devri
+
+## 22 Aralık 2026 · Bağımsız görev tamamlama
+
+- **Hedef** — Eray sonucu söyler. Lucy yolu seçer, aksaklıktan toparlanır ve sonucu doğrular. Hız için muhakeme, güvenilirlik veya kullanıcı kontrolünden ödün verme.
+- **Referans** — 256994c ile Inspect yeniden RapidOCR kullanıyor. Paralel oturumun 85916f0 değişikliği UIA durum geri bildirimini ele alıyor. Bu kayıt o değişiklik için canlı başarı iddiası taşımıyor.
+- **Kullanıcı deneyimi** — 21 Aralık’ta ilk iki yanıt doğru bildirildi. Uzun görevde düzeltme, bekleme ve teyit sorunları görüldü. Eray müdahale etti.
+- **Sınırlı kanıt** — İzole hedeflemede en büyük dikey sapma 15,6 → 0,4 px, isabet iki koşulda da 3/3. Sonraki iki panelli deney korumalıydı. Sonuçlar tam bağımsızlığı göstermiyor.
+- **Açık** — Son düzeltmelerle uzun günlük işin yardımsız bitişi, gerçek mikrofonla düzeltme ve farklı göreve aktarım kanıtlanmadı. Bu güncelleme yalnızca belgeleri değiştirdi.
+- **Sıradaki tek iş** — [Planın ilk adımında](docs/spine_autonomy_plan.md) açık sekmeden geçici belgeye uzanan günlük görevde ilk müdahale ihtiyacını bul. Kanıtlı küçük düzeltmeyi aynı başlangıçta karşılaştır.
+
+[Vizyon](docs/LUCY_VISION.md) · [Kararlar](docs/ERAY_VIZYON_VE_KARARLAR.md) · [Dersler](docs/LESSONS.md)
+
+Sonraki devirde üst özeti yenile. Sürüm, kullanıcı etkisi, kanıt türü, önce/sonra, açık kalan ve tek sonraki işi ilk 20 satırda tut. Ayrıntıları ilgili plana bağla.
+
+## Önceki devir kayıtları
+
+> **Kalıcı dersler (asla tekrarlama):** [docs/LESSONS.md](docs/LESSONS.md) (#1–#30) · **Unity gövde/Magica notları:** [docs/UNITY_BODY_NOTES.md](docs/UNITY_BODY_NOTES.md) · **16–18 Aralık arşivi:** [docs/archive/AI_HANDOFF_2026-12-16_18.md](docs/archive/AI_HANDOFF_2026-12-16_18.md)
 
 **22 Aralık 2026 — OCR geri dönüşü.** 55ad164 ile gelen Windows OCR önceliği kaldırıldı. Inspect yine OCR açıkken doğrudan RapidOCR kullanıyor. OCR açık/kapalı kontrolleri ve Spine entegrasyon testi geçti.
 
@@ -64,6 +297,48 @@ Sonraki tek adım Eray’la raporun 12. bölümündeki ilk ölçüm kapsamını 
 - Sabit pencere başlığı ve taklit araçlarla son iki Deploy denemesi 35 ve 79 sn. İkisi de doğrulanamadı dedi. İkincisi gereksiz 7 çağrı ve farklı araçlarla deneme yaptı, kanıtsız tekrar etmedim ifadesi sonradan kaldırıldı ve dar testten geçti. Gerçek tıklama yok. Önceki PowerShell önerisi çalıştırılmadı. Açık sorunlar araçlar arası tekrar ve gecikme.
 - Kod b84b04d ve 171314f. Sonraki kontrol için açık pencere kimliği ve araç öncesi görüntü kaynağını kaydet, doğrulanmamış sonucu uzun görevde gözle. Hızlı çekirdek 10/10.
 
+## 21 Aralık 2026 (14.28) · Canlı Potansiyel & Son Kullanıcı Hız/Güvenilirlik Dilimi
+
+- **Odak:** Yeni özellik eklemeden, gerçek canlı Lucy oturumlarında (`tools/lucy_drive.py start --dev`, **Deploy DeepSeek 1214 ONLY**, 0 Bedrock) mevcut özelliklerin potansiyelini kısıtlayan gerçek darboğazları bulup çözmek ve canlıda Önce/Sonra kanıtlamak.
+- **Uygulanan 6 cerrahi düzeltme (DeepSeek 1214 + orkestratör denetimi):**
+  1. `core/llm_gateway.py`: `PURPOSE_TIMEOUT["understand"]` `8.0 → 14.0 sn`; arka plan/kısa amaçlar (`live`, `learn`, `summarize`, `tanima`, `observer`) timeout yediğinde tüm sağlayıcıyı 60 sn kilitlemek yerine yalnız kendi slotunu `<=5 sn` soğutur; alternatif sağlayıcı yoksa diğer timeout'lar da 60 sn yerine en fazla `10 sn` soğutur.
+  2. `tools/video_audio.py`: Groq video STT HTTP `429` sonrası `Retry-After` (60–600 sn, varsayılan 300 sn) soğuma; 6 sn'de bir 429 spam'i bitti, doğrudan yerel `faster-whisper`'a düşer.
+  3. `core/brain_prompts.py`: Çelişkili *"Hafıza komutlarında araç çağırma"* satırı `remember_fact`/`memory_lookup`/`forget_memory`/`hatirla` ile uyumlu hale getirildi; eski `read_text`/`ui_tree` satırı güncel 3-vites (`inspect_ui_tree`, `click_ui_element`, `type_into_ui_element`, `ekranda_yap`, `live_control`) ve araştırma satırı `web_read`/`browser_compare` ile güncellendi.
+  4. `core/config.py` + `core/turn/lean_context.py`: Hazır bekleyen yalın bağlam (`prompt.lean`) varsayılanı **`True`** açıldı (dinamik blok `20.6K → 4.0K` karakter).
+  5. `core/agents/critic.py`: `call_verified()` artık `remember_fact`, `schedule_job` ve `cancel_scheduled_job` için kendi doğrulanmış başarı damgalarını tanır.
+  6. `core/data_isolation.py`: `_SKIP_OWN = {"boing-env", "gpu-vision-env", "models"}` eklendi (canlı sürücü açılışı dakikalardan `19 sn`'ye indi).
+- **Canlı Önce → Sonra kanıtı (10 gerçek kullanıcı senaryosu, Deploy DeepSeek 1214, `0` Bedrock):**
+  - `60 sn soğumaya alındı`: **`9 → 0`** · `[anlama]` timeout: **`4 → 0`** (10/10, `1.80–3.20 sn`) · Groq 429 spam: **her 6 sn → `0`**.
+  - Sohbet: **`17.19 → 8.41 sn`** · Hafıza güncelleme: **`33.53 → 6.16 sn`** · Ekran farkındalığı: **`14.47 → 8.92 sn`** · Hatırlatma iptal: **`14.61 → 5.94 sn`** (`133.8K → 79.9K` token) · Dosya kıyas+yaz: **`9.97 sn`** (`karar.txt` tam, `dokunma.txt` korundu) · Not Defteri: `read_text` hatası gitti, **`6.78 sn`**.
+- **Tam kapı:** `tests/run_all.py -j 4` → **422 PASS / 1 FAIL (`sandbox_eval_test/ctl_input_clipboard_open`, panoda metin olmaması ortam koşulu, `escapes == 0`) / 0 TIMEOUT / 1 SKIP (toplam 424)**, `tools/lint.py` → **`LINT GEÇTİ`**. `git push` yapılmadı.
+- **2. Canlı Tur (16.12 · Normal Oturum Bedrock Sonnet 4.6 + Deploy DeepSeek 1214 & Tarayıcı/YouTube/Ara Söz):**
+  - `core/llm_gateway.py`: `_extract_effort_mark` ile `_lucy_effort` tur derinliği Deploy DeepSeek 1214 `chat` çağrılarına bağlandı (`low`/`medium → none`, `high → high`, `xhigh`/`max → max`; mark yoksa `high`). Yedek/ucuz beyin sohbeti `10.84 → 2.91–4.42 sn` indi.
+  - **Normal oturum (Bedrock Claude Sonnet 4.6 + Deploy DeepSeek 1214, Eray onaylı 5 canlı tur):** Sıcak sohbet LLM **`1.58–2.19 sn`** (`first_sentence_at_ms=1938 ms`, toplam tur **`2.62–2.77 sn`**, `$0.024–$0.025/tur`); ekran farkındalığı (`see_screen`) **`5.06 sn`** (ekrandaki pencereyi doğru okudu). İlk soğuk tur `10.72 sn` (`$0.153`, 40K ilk cache write).
+  - **Tarayıcı + YouTube + Ara Söz canlı sınavı:** `browser_compare` (`11.5 sn` gerçek 2 sayfa kıyas) ve `youtube_find` (`5.39 sn`, son 3 video başlık+süre, açmadan listeleme) tek seferde geçti. Canlı ara söz (`"Dur bekle, onu iptal et yapma"`) `vazgec` olarak anlandı.
+- **3. Canlı Tur (16.33 · Kritik Ajan Süzgeci + P1a/P2 + P5 Çoklu Özellik Birleşimi):**
+  - `adversarial-critic` denetimiyle P4 (`critic` atlama) gerileme riski nedeniyle iptal edildi; P1a (`core/brain.py`: `local_dialogue.warm()` bağımsız daemon thread) ve P2 (`core/turn/chat_escape.py` + `core/brain.py`: `need_hands` yalnız yazılı/HTTP/telefon kapısında `anlam` zaman aşımında izinli, sesli kapı `%100` fail-closed) uygulandı.
+  - **Normal oturum P5 canlı kanıtı (Bedrock Sonnet 4.6 + Deploy DeepSeek 1214):**
+    - Ekran + Web birleşimi (`10.0 sn`): tek turda paralel `see_screen` + `web_search` (ekrandaki Valorant Neon nerf videosu → 9.11 yaması özeti).
+    - Oturum kapat-aç sonrası uzun süreli hafıza kalıcılığı: aynı veri köküyle yeniden açılıp **ilk turda `1.78 sn` toplam / `1.70 sn` ilk cümle / `0.95 sn` LLM / `128 ms` bağlam** ile `"Koyu lacivert."` yanıtı doğrulandı (önceki `4.8 sn` soğuk bağlam gecikmesi gitti).
+  - **Tam kapı (Group C):** `tests/run_all.py -j 4` → **423 PASS / 0 FAIL / 0 TIMEOUT / 1 SKIP (toplam 424)**, `tools/lint.py` → **`LINT GEÇTİ`**. `git push` yapılmadı.
+- **4. Dilim (17.25 · Kalite Kayıpsız Yaşam Kalitesi Optimizasyonları — DeepSeek 1214 + Orkestratör Denetimi):**
+  - `tools/video_audio.py`: Arka plan video/sistem sesi STT varsayılan olarak yerel CPU `faster-whisper` (`small`, `int8`, 0 MB VRAM) kullanır (`JARVIS_VIDEO_STT_GROQ=1` ile eski yol isteğe bağlı); Groq `whisper-large-v3` kotası %100 Eray'ın mikrofonuna ayrıldı.
+  - `core/config.py`: `ses.sessizlik_sn` varsayılanı `1.0 → 0.65 sn` (+0.35 sn sesli yanıt hızı, mevcut akıllı duraklama/bağlaç korumasıyla).
+  - `core/brain.py` (1599 satır), `core/llm/providers/anthropic_provider.py`, `core/llm_gateway.py`: Tek-turlu ilk doğrudan (`thin_core`) turda dinamik blok için gereksiz 1.25x cache-write atlanır (`_lucy_no_dyn_cache`); modele giden metin/sistem/geçmiş/hafıza ve 37K önek cache-read %100 aynı kalır.
+  - `core/arac/spine.py`: Uygulanmış canlı yönlendirme (`_applied` ile eşleşen) artık başarılı bitişte yanlışlıkla `DOĞRULANAMADI` dönmez; uygulanmamış yönlendirme hâlâ güvenle engeller.
+  - **Tam kapı (Group C):** `tests/run_all.py -j 4` → **422 PASS / 1 FAIL (`sandbox_eval_test/ctl_input_clipboard_open`, panoda metin olmaması ortam koşulu, `escapes == 0`) / 0 TIMEOUT / 1 SKIP (toplam 424)**, `tools/lint.py` → **`LINT GEÇTİ`**. `git push` yapılmadı. (Not: Eray isteğiyle bu 4. dilimde ek canlı oturum açılmadı; bir sonraki gerçek kullanımda mikrofonla birlikte doğrulanacak.)
+
+## 21 Aralık 2026 (13.43) · Dilim 1 kilitlendi + Dar Dilim 2-A (0 gecikmeli kesin kimlik)
+
+- **Dilim 1 yerel commit (`790661b`):** Codex (Astra 6.3) oturumundan kalan 6 kod + 5 test dosyası (`observer.py`, `computer_tool.py`, `redline/icerik.py`, `tool_policy.py`, `effect_verify.py`, `browser.py` + testler) doğrulandı ve yerel commit alındı.
+  - Canlı bayt-düzeyi dosya kopyalama (izole geçici klasör, yalnız **Deploy DeepSeek 1214**, 0 Bedrock): son satır sonu olmayan (`11.55 sn`) ve son satır sonu içeren (`11.70 sn`) iki örnekte hedef kaynakla bayt-bayt eşleşti, komşu dosyalar korundu (**2/2**).
+  - Tam kapı: `tests/run_all.py -j 4` → **420 PASS / 1 FAIL / 0 TIMEOUT / 1 SKIP**, `tools/lint.py` → **LINT GEÇTİ**. Tek fail: `sandbox_eval_test` (`ctl_input_clipboard_open`, `GetClipboardData winerror 1168` — panoda metin olmaması ortam koşulu; `escapes == 0`).
+- **Dilim 2-A yerel commit (`23ae225`, 2-B Eray kararıyla iptal — sıfır ek gecikme):** **DeepSeek 1214** ile uygulanıp **AI Studio (Gemini 4 Neon)** diff denetimiyle rafine edildi (`tools/ui_tree.py`, `tools/uia_hands.py`, `tools/local.py`, `tests/similar_target_guard_test.py`).
+  - `tools/ui_tree.py` + `tools/uia_hands.py`: `_scan_controls` tek UIA ağaç yürüyüşüyle yalnız tam ad (Türkçe `İ`/`i`, `I`/`ı` uyumlu) eşleşmesini kabul eder; sessiz kısmi eşleşmeyle yanlış kutuya yazma kapatıldı. Çift tam ad (`YAPILMADI`) veya yalnız benzer adaylar (`BULUNAMADI ... benzerleri: ...`) tek geçişte dürüstçe bildirilir (`BLE001` 641 → 640 düştü).
+  - `tools/local.py`: `edit_file` yalnızca dosya bulunamadığında aynı klasördeki `_similar_names` adaylarını listeler (normal yolda 0 ek maliyet).
+  - Canlı doğrulama (**5/5, 0 yanlış hedef**): Geçici Windows Form UIA **3/3** (`Ada`/`Ada Ek`/`Ada Eski` tam eşleşme, eksik hedefte benzer ad reddi, çift tam ad reddi) + gerçek `Jarvis.ask` (**Deploy DeepSeek 1214**, `7.95 sn` / `11.41 sn`) **2/2**.
+  - Tam kapı: `tests/run_all.py -j 4` → **421 PASS / 1 FAIL (`sandbox_eval_test/ctl_input_clipboard_open`, `escapes == 0`) / 0 TIMEOUT / 1 SKIP (toplam 423)**, `tools/lint.py` → **LINT GEÇTİ**. Kişisel/doküman dosyaları korundu, `git push` yapılmadı.
+
 ## 21 Aralık 2026 · Kota sonrası devam · Genel bilgisayar kullanımı
 
 - Duraklama kodu ve üç araç 1e6fec0 ile korundu. Son birleşik normal koşu 421 geçti, 0 hata, 0 zaman aşımı, 1 canlı görsel test atlandı. Lint geçti. Önceki Deploy kısıtlı koşuda 15 sağlayıcı testi, ara sürümde üç dosya boyutu testi başarısızdı. Son normal koşuda hepsi geçti. Güvenlik testi farklı imleç hedefleriyle geçti. Önceki hareketin kaynağı hâlâ bilinmiyor.
@@ -71,6 +346,34 @@ Sonraki tek adım Eray’la raporun 12. bölümündeki ilk ölçüm kapsamını 
 - Deploy DeepSeek 1214 ile tek karar + geçici dosya, Windows formu ve ayrı Opera GX sekmeleri 10/20 → 18/20. Başka dizilimde numaralı seçim 16/20 ve 4 yanlış hedef, tam ad 17/20 ve 0 yanlış hedef. Tam ad daha yavaş. Bunlar uçtan uca başarı oranları değil. Ayrıntılar ve sınırlar docs/spine_autonomy_plan.md başında. Yerel scratch/resume21* dosyalarını ekleme.
 - Sentetik olarak ana döngüde geciken yanıt, gerçek geçici dosya koruması, sahte başarı, UIA kimliği, görev sürümü ve sınırlı deneyim aktarımı sınandı. Görev motoru kanıtı tek karar kapısından sonra kaydediyor. Tam ad denetimi sekmelerde mevcut, eski numaralı yol da açık. Deneyim yalnız benzerlik ve denetlenmiş araç dizisi düzeyinde.
 - Sonraki öncelik benzer hedeflerde uygulama genelinde işlem öncesi kimlik doğrulaması ve birden fazla korunacak öğenin son durum kontrolü. Gerçek akışta gereksiz soruları, sıcak/soğuk süreleri, ters kuralda hatalı ders maliyetini ve öğrenme açık/kapalı sonuçlarını ölç. Oyun için yeniden hazır al. Önceden var olan base21 ve kişisel değişiklikler korundu. Push yok.
+
+## 21 Aralık 2026 · Kota nedeniyle güvenli duraklama · Genel bilgisayar kullanımı
+
+Eray yeni geliştirme ve test başlatmadan durmamı istedi. Dal `lucy/anayasa-2026-11-20`. Başlangıç `155ef8a`. Yalnız dosya koruma dilimi `aa69f12` yerel commit (DeepSeek 1214 katkısı, ana dala alındı). Push yok. Kalan uygulama, testler ve bu not çalışma dizininde, commit edilmedi. Reset/clean yapma. Önceden değişmiş AGENTS.md, AI_HANDOFF.md altındaki notlar, silinmiş CLAUDE.md, docs/AI_OPERATOR_NOTES.md, docs/ERAY_VIZYON_VE_KARARLAR.md ve diğer kişisel/takipsiz dosyaları koru. Kod farkı ve üç yeni aracın yedekleri `C:/Users/Eraychu/.codex/visualizations/2026/12/21/01a2969f-6324-7661-a76c-4fd75d0458b9/` içinde (lucy-paused.patch ve .py dosyaları). Kişisel kayıtlar dış modele gönderilmedi.
+
+**Yerel teşhis.** 06.13–06.17 gerçek sesli tur yaklaşık 196 sn, ana tur sayacı ~$0.334 (alt kontrol dahil olduğu kesin değil). İlk ses tanıma 0.56 sn, ilk kontrole yaklaşık 7 sn. Dış beyin üç kere live_control başlattı. İlk iki dilimde 18+12 eylem. Dört ardışık 4 sn basış 25.59 sn sürdü, merkez değişimi %0–0.1. Üç yönlendirme algılandı ama uygulandığı kanıtlanamadı. Durdurma metninden anlam kararına 4.62 sn, fiziksel bırakma süresi bilinmiyor. Eray yaklaşma ve kısmi başarı, ardından yön kaybı bildirdi. Dönüşün kesin nedeni ve envanter kayıttan doğrulanamadı. Oyun özelinde çözüm eklenmedi.
+
+**Uygulananlar.** tools/local.py dosya kimliği ve değişmeyen baytları koruyor. core/brain.py, core/turn, core/understanding, core/tool_policy.py ve mind/ içinde doğrudan Türkçe talimat, düzeltme ile ayrı işi ayırma, bekleme/iptal, araç kanıtı, belirsiz sonuçta durma ve aynı turda ikinci canlı çalıştırmayı engelleme. core/arac/spine.py ve core/spine içinde eski kararları düşürme, hedef bölgesine bakma, odak/devralma denetimi, etkisiz tekrarı kesme, yönelme ile etkileşimi ayırma, strateji ve bağımsız alan okuması. core/task_engine/mission.py kimlik ve sürüm kontrolü. tools/browser.py, ui_tree.py, uia_hands.py, write_batch.py yanlış hedef ve gecikmiş yazma korumaları. memory/skills.py doğrulanan araç dizilerini kişisel metin olmadan kaydetme, tekrar ve geri çekme. İlgili tests/ değişiklikleri mevcut. Yeni takipsiz tools/desktop_probe.py, strategy_probe.py ve desktop_fixtures.py dosyalarını unutma. İkinci DeepSeek 1214 işçisi zaman aşımına uğradı, ölçüm araçlarını ana asistan yazdı.
+
+**Kanıt ve sınırlar.** Yerel scratch/ dosyalarını topluca commit etme veya dışarı gönderme.
+- desk_before/after.jsonl, Deploy DeepSeek 1214 tek karar deneyi 10/20 → 20/20, medyan 2578 → 2078 ms, p95 4719 → 2484 ms. 22 örnek toplam tahmini $0.00063 → $0.00121. 8 geçici gerçek dosya, 12 metinsel hedef seçimi. Belirsizlikte iki sürüm de 1/2. Bağımsız 20 masaüstü bitişi kanıtlanmadı.
+- strategy_before/after.jsonl iki sentetik görsel kural ailesi ve tersleri 3/4 → 4/4, 49 → 55/55, kısa vadeli seçim 41. ~$0.00132 → $0.00161. Strateji seçeneği deneyde açık, uzun vadeli öğrenme kanıtı yok.
+- pair21_before ve pair21_final 1–4 JSON, izole gerçek yazılı akışta her iki sürüm 4/4 dosya sonucu. Son iki çok adımlı örnekte disk eşleşmesi 8891/5563 → 5000/4734 ms. İkinci basit görev yavaşladı. Cevap gecikmesi ayrı, genelleme için küçük örnek. underfinal.txt sekiz sentetik ara söz, üç düzeltme doğru. Gerçek mikrofon denenmedi.
+- Geçici Windows formunda alan ve komşuları bağımsız okundu, tekrar değişiklik yapmadı. İzole Opera GX dört koruma senaryosu geçti. Bunlar araç seviyesinde. releases21_async.json sahte girişle 40 kesinti p95 18.8 ms, gerçek mikrofon/Esc ölçümü değil. Yerel biçim koruma 1/4 → 4/4. Canlı oyun yapılmadı.
+- Son lint geçti, live_spine_test 10/10. İlk suite21.txt 413 geçti, 7 hata, 1 atlandı. Altısı için düzeltme yapıldı. sandbox_eval_test içinde input_setcursorpos ilk toplu koşuda izinli göründü, tekil tekrar 0 hata. Güvenlik belirsizliği açık. İkinci tam koşu suite21final.txt kota isteğiyle PID 13332 ağacı durduruldu, kesin sonuç yok. Yeni Windows/Opera fixture yalnız format ve lint gördü, henüz çalıştırılmadı.
+
+**Yeniden izin verildiğinde devam.** Önce git status, kritik diff ve ../Lucy-Plan/DURUM.md içindeki genel kabul hedefleri. En büyük açık, gerçek kullanıcı hedefinin ve kısıtlarının düzeltme boyunca korunup bağımsız bitişe bağlanması. Düzeltme sonrası _build_user_text koruma bilgilerini atabiliyor. Alan dışındaki görsel done doğrulanmıyor. Mission kimliği ve sürümünün üretim çağırıcısı bulunmadı. Öğrenme anahtarı aynı araç sırasını farklı bağlamlarda birleştirebilir. Bunları incele, görevler arası aktarımı ve hatalı dersi ölç. Yeni desktop_fixtures aracını önce tekil ve güvenli denetle, sonra yeni tohumla iki sürümü kıyasla. Sıcak/soğuk, sentetik ses ve gerçek masaüstü uçtan uca kabul açık. Oyun ancak Eray yeniden hazır olduğunda. Oyun yokken güvenlik regresyonunu ve tam paketi doğrula, lint, docs/spine_autonomy_plan.md ve devir güncellemesi, yalnız kendi dosyalarını commit et. İki işçi worktree temizlendi. Başlangıç karşılaştırması için ../Jarvis-wt/base21 duruyor, üretilmiş data/usage_extern.jsonl içeriyor, veriyi koruyarak sonradan temizle. Push yapma.
+
+
+## 2026-12-21 06.17 · Eray Canlı Fiziksel Mikrofon + Minecraft 1.21.11 Testi (`core/spine` v3, `155ef8a`)
+- **Önce düzeltilen gerçek bug (`155ef8a`):** `core/understanding/capabilities.py` (`oyun` ipucu) içindeki `` `run` ``, `` `inspect` ``, `` `press_keys` `` backtick'leri `tool_policy.hint_block` regex'ini yanıltıp *"Bu turda sunulmuyor, deneme: inspect, run"* ekliyordu; kaldırılınca Lucy sesli *"odun topla"* sözünde doğrudan `live_control` başlattı.
+- **Ölçülen gerçek sonuçlar (`06:13–06:17`, 650 log satırı arşivlendi: `scratch/live_session_20261221_0613.log`):**
+  - Deploy DeepSeek 1214 `spine` hızı çok iyi: rutin 3B adımları **`2.09–2.95 sn`** (`ok=True`).
+  - Lucy ağaca yaklaşıp odun kırdı (`#2 interact(btn=left hold=4.00s) chg=34.7% ctr=30.9%`), Eray *"Tamam diğer devamını da kır aferin"* diyerek onayladı; *"Tamam dur dur dur"* komutuyla durdu.
+- **Canlı testte yakalanan 3 net iyileştirme noktası (sonraki dilim):**
+  1. **Fiziksel mikrofon `ARA` yönlendirmesi `LiveSpine.update_goal()`'a ulaşmadı:** Eray 3 kez (*"Hala yeteri kadar yakın değilsin"*, *"Gövde yukarda, ileri gidip yukarı bak"*, *"İleriye yürü, yukarıya bak"*) canlı yönlendirdi; `anlama` üçünü de `lucy` (`0.90–0.95`) olarak doğru anladı ama `[spine]` hedefi güncellenmedi, model boşa `4.00s` sol tık tekrarlamaya devam etti.
+  2. **3B `screen_changed` eşiği (`0.4%`) çok düşük:** 3B'de yaprak/el salınımı zaten `1.6–3.1%` fark üretiyor; boşa `interact(btn=left hold=4.00s)` adımları (`ctr=0.0–4.5%`) "değişti" sanılıp `effort="low"` uyarısı tetiklenmedi ve model aynı boşa kırmayı 4–6 kez tekrarladı.
+  3. **Süreç zorla kapatılınca (`Stop-Process`) `atexit` çalışmaz:** `W`/`SPACE` basılı kalabildi (manuel serbest bırakıldı → 8 girdi `False`).
 
 ## 2026-12-20 13.28 · `core/spine` v3 Sıfırdan Yeniden Kurulum & Gerçek Açık Lucy Canlı Sınavları
 - **Mimari temizlik (`12aa11e` + canlı düzeltmeler):** Eski 3-loop asenkron şişkinlikler silindi (`vit_tracker.py`, `ring_buffer.py`, `hud_canvas.py`, `spatial_memory.py`, `tracker.py`, `tests/spine_v2_test.py`, `tools/spine_*_bench.py` → net **-5.242 satır**). Yerine tek senkron kapalı-döngü (`Observe → Reason → Act → Verify`) 4 temiz dosya kuruldu: `state.py`, `calibration.py` (`<=40 px/tick`, uyarlamalı `+dx/-dx` simetri probu, `±82°` pitch), `visual.py` (`>=1280px` 20×20 `CURSOR` ızgara + canlı imleç halkası, `960×540` saf `CAMERA_3D`, `Prev` kırmızı `+` action-echo + `256×256` 1:1 native zoom), `controller.py` (5 evrensel prim: `look`, `move`, `interact`, `ui`, `wait`/`done`; 60 Hz ≤20 ms güvenlik bekçisi; 150 ms WGC statik kare fallback; 0 MB 3B VRAM). `motor.py` `click_desktop` settle + `mods` (`shift`/`ctrl`/`alt`), `tap_key` combo (`ctrl+a` vb.) ve `type_unicode` cursor re-show (`0.018s`) ile güncellendi.
@@ -253,153 +556,6 @@ Sonraki tek adım Eray’la raporun 12. bölümündeki ilk ölçüm kapsamını 
 - **Scope limits:** ask roots track events, not authority; other tool effects stay unverified unless an existing action-specific check covers them; critic is conditional. Bench timings predate the final shared mission lock and nested finish-event fix. A/B rollback tests used a stub critic, the actual temp journal, and only the outer `task_finished` was tested.
 - **Next:** Session 3 replay-resistant recovery and skills ([docs/session3_prompt.md](docs/session3_prompt.md)); first live checks are barge-in and a real GUI postcondition. No synthetic run is a latency win claim.
 
-## Superseded — task diagnosis (Session 1 of 4, 2026-12-18)
-- 2026-12-18, diagnosis only. Matched 24 historical voice tool turns (13.63 s median; outcomes unknown). Synthetic Deploy 1214 paired file tasks had 7/8 correct disk states and 5/8 clean exits. All three guard-limited rows passed separately with wider limits. Eleven runs logged 58 calls and USD 0.038786. Preserve both cohorts. Prioritize recovery identity, evidence before speech, cold context and draft reuse. No real-mic or GUI validation.
-- Start with [docs/TASK_DIAGNOSIS.md](docs/TASK_DIAGNOSIS.md); the paired measurement baseline is [docs/task_baseline.md](docs/task_baseline.md).
-- Order: **Session 2** architecture/performance first (unified root/attempt telemetry + independent effect verification; paired pending/cold/warm/interruption variants with safety gates), then **Session 3** recovery/skills, then **Session 4** real validation with browser GUI state and unseen holdout examples.
-- Session 2's copyable prompt is in the diagnosis. Treat 407 offline tests pass and the prior 5094 ms (n=3) synthetic median as regression/early evidence, not proof of production latency, effect correctness, or a latency win.
-
-## 2026-12-18 — Final verification and handoff (DeepSeek 1214)
-- **Latest gate:** clean-env `python tests/run_all.py -j 6` on 8787eed → **407 PASS | 0 FAIL | 0 TIMEOUT | 1 SKIP | 408 total** (`pet_visual_test` needs `--live`). Transient caveat: the prior run had one `task_engine_long_job_test` failure (`store.load(mid)` returned `None` under parallel load); the test and `core/task_engine/mission.py` are unchanged since 8c168de (`_read` swallows OSError around Windows atomic replace), standalone passed 74 checks. One snapshot is not proof.
-- **Evidence:** [pre-live gate](docs/prelive_gate.md), [voice](docs/prelive_voice.md), [STT](docs/prelive_stt.md), [dialogue](docs/prelive_dialogue.md).
-- **Outstanding:** no proven latency win (synthetic median 5094 ms, n=3); memory color drift; unsupported reminder promise; no new persona/speaker classifier; no Vulkan/streaming attempt; no partial actions; real-mic/live use and the task_engine race remain unproven.
-- **Research decisions:** local agreement needs aligned stable prefixes; preview stays side-effect free until final. Compare ggml whisper.cpp Vulkan small q5 vs CPU on identical clips before changing the default. Speaker similarity is evidence only. AEC needs the render reference.
-- **Real 7-minute plan:** 0–1 open Lucy, confirm mic/voice respond; 1–2 ask one personal memory and correct a wrong fact; 2–3 dictate a scratch note and barge mid-answer; 3–4 interrupt speech and verify playback stops promptly; 4–5 request one harmless action (open a folder) and check the confirmation; 5–6 give one correction and verify it persists; 6–7 check first-audio/logs and mic off/on, then record gaps.
-
-## 2026-12-18 — Voice regression evidence and handoff (DeepSeek 1214)
-- **Focused offline checks:** `tests/session_1218_fixes_test.py` passed (all 12-18 fix checks); `tests/ct1_barge_in_test.py` passed (81 checks); `tests/ct1_waste_test.py` passed 58 checks when the Windows `platform.system()` uname cache was prewarmed and the workspace temp ACL workaround was applied. Raw standalone `ct1_waste_test.py` fails before voice code: its global `subprocess.run` mock (`_fake_recycle`) intercepts `platform._syscmd_ver` during the lazy `openai`/`aiohttp` import from `core.brain`; the affected symbols are unchanged since `aeb0293`. Not a voice regression; no code change made.
-- **Previous combined full offline suite:** 395 pass, 10 fail, 1 skip, no timeouts, lint passed. Failures: 3 `task_engine` subprocess-rights; `ct1_waste` Windows platform subprocess mock; permission failures in `doc_pdf`, `desk_control`, Playwright `kendime_bak`, `browser_settle`, `redline_paths`, `sandbox_eval`.
-- **Measured voice limits:** 84 STT events, 4 dropped, one 20.67 s; a 429 took 8.38 s to the model-loading log (import precedes, so individual timing is not known) then 6.53 s to ready; 17 cut markers; 25 first-audio marks had median 7344 ms with repeats and no unique attribution. Cached prewarm, bounded Groq request + 429 cooldown and slow-cloud hedge grace 900 ms; fake scaled timeout 203 vs serial 328 ms, fast cloud zero decode. Earlier offline synthetic eSpeak Turkish with pre-hedge 429 fake mic and overlap enabled: cold 4359 vs warm 2907 ms on the same phrase, "mavi kalem" missed in both; overlapping voices unreliable. No continuous streaming semantic actions.
-- **Isolated Deploy 1214 probes (synthetic, no mic/desktop, USD <= 0.10 guards):** rolling eight-turn digest remembers changed preference and stance, revises on evidence and stays physically honest; sarcasm uneven, seeded summary, not end-to-end. 5 addressee text scenarios latest passed.
-- **Commands:** `python tests/session_1218_fixes_test.py`; `python tests/ct1_barge_in_test.py`; `python tests/ct1_waste_test.py`; `python tools/voice_timeline.py --json` (privacy-preserving timeline; defaults 02:24–02:48); `python -m tools.voice_pair_bench --offline`; for the two probes only, in a fresh PowerShell terminal: `$env:LUCY_DEV_PAID='1'; python -m tools.addressee_correction_probe --run` and `$env:LUCY_DEV_PAID='1'; python -m tools.rolling_dialogue_probe --run`.
-- **Current architecture:** Context digest is the bounded dated memory from `memory/sessions.py::format_session_context(1, max_chars=SESSION_DIGEST_MAX)` injected by `core/turn/lean_context.py::_last_conversation` (keeps date and whole summary lines; no separate legacy pointer; gist tail only while the session is young). Addressee/correction live in `core/understanding`: it classifies `kime`, extracts `duzeltmeler` (heard/intended/confidence) only from source speech, resolves sound-alike app names and self-corrections against recent conversation and screen context, leaves ambiguous targets empty for a short clarification, and marks unclear-addressee history as unsure. STT in `voice/listener.py` uses Groq Whisper with a 5.5 s deadline, no retries, a bounded 429/timeout circuit breaker, fixed prompt `"Lucy, Eray, JARVIS."` (no window titles), an overlapping speculative local faster-whisper hedge/fallback, and hallucination/echo/repeated-token filters; mic-off audio is never sent.
-- **Live checklist still unverified:** real-mic cold 429 fallback and timing, overlapping-speech attribution, causes of first-audio repeats, continuous streaming semantic actions, live interactive persona/sarcasm.
-
-## Opening move for the next session
-**2026-12-18 — First priority from Eray: make Lucy feel alive in conversation.** He wants talking with her to feel like talking to a real person. Her words and spontaneous reactions should express a recognizable, consistent personality. Test this in flowing Turkish dialogue as the mood changes. Listen for what she notices, finds funny, questions, cares about and chooses to leave unsaid. Let her change her mind for a reason. Avoid stock reactions and forced intimacy.
-
-**Then** carry her own views, evolving preferences and shared history across conversations. Evaluate paraphrases without shared nouns and deferred decisions in a genuinely interactive chat. Check whether the memory writer preserves corrections across sessions. Keep private conversations local and Unity parked. See Bet 1 below.
-
-**2026-12-18 — Conversation follow-up.** Softened the social/simple-task length
-rules in `config/persona.yaml` and `core/prompt_tail.py` (natural short replies, optional extra beat in small talk, no
-forced opinion or invented shared context); aligned mic open/closed honesty in persona and
-`core/turn/lean_context.py` so an open/closed claim requires actual mic-state info (a screen icon/window/audio indicator
-alone is not proof); fixed the repeated-token hallucination filter in `voice/listener.py` to ignore sentence
-punctuation while still rejecting decorated/digit tokens; added regression checks in
-`tests/session_1218_fixes_test.py`. Voice understanding now asks the model to resolve sound-alike app names
-against context, respect corrections and ask about ambiguous targets. Planning alone is not evidence of execution.
-Focused tests and lint passed, including a clean-provider rerun. Six synthetic Deploy persona replies were sampled.
-Real mic accuracy, interruption handling and conversational preference remain unmeasured. Check cold local STT
-fallback after Groq 429 next (one 20.67 s transcription in 84 events, median about 0.53 s).
-
-## Live voice session bug-fix wave — verified & committed (2026-12-18, `c55894e`)
-- Audited Eray's real 2026-12-18 02:24–02:48 voice session (`logs/jarvis.log`, `logs/events.jsonl`, `logs/system.log`) and fixed all 8 bugs hit live (permanent pitfalls recorded in `docs/LESSONS.md` #13–#19 — **do not regress**):
-  1. **STT screen-title hallucinations (`voice/listener.py`):** stopped injecting foreground window titles (`🎮Masa-1🎮`, `Yaratıcı Bir İsim`, `Dissord`, `Dicord, ...`) into Whisper `prompt`; trimmed `WHISPER_PROMPT` to `"Lucy, Eray, JARVIS."`; added severe low-logprob (`< -1.25`), embedded hint-echo, and 3× repeated-token filters.
-  2. **Internal-tool quarantine false positive (`core/redline/icerik.py`, `core/brain_exec.py`, `core/redline/__init__.py`):** exempted Lucy's own state reads (`list_background_tasks`, `list_scheduled_jobs`, `durumum`, `list_moves`, `run_self_diagnosis`) via `_KENDI_IC_OKUMA` so checking her own missions no longer quarantines `cancel_background_task` / `start_background_task`; fixed `cancel_background_task` summary wording.
-  3. **Mission planner infinite empty-thinking loop (`core/llm_gateway.py`, `core/task_engine/planner.py`):** bounded Deploy DeepSeek planner effort (`mission_planner="low"`, `mission_planner_deep="medium"`, `kendi_plani="low"` instead of `"max"`), escalated empty `finish=length` retries `low -> none`, skipped redundant `_deepen` when both planner roles resolve to the same `(provider, model)`, and closed stuck `M47`.
-  4. **Voice-mode Numpad `+` mic hotkey (`mind/dialog_loop.py`, `soul/safety_shield.py`):** wired `start_mic_hotkey()` into `run_voice_loop()` (previously text-loop only) and made it edge-triggered (no `winsound`, preserving `silent_output_test`).
-  5. **PC panel 401 UX (`frontend/js/mobile_admin.js`, `frontend/js/pc_util.js`, `frontend/js/mobile.js`):** `/api/admin/act` rejected 13× with 401 on a tokenless `/pc` tab while showing only `"Olmadı: hata"`; now shows an explicit `"Lucy PC.bat ile aç"` banner and 401 message.
-  6. **`open_target('mspaint')` & Opera browser (`tools/apps.py`, `tools/browser_tabs.py`, `core/brain_exec.py`, `data/preferences.json`):** `clear_choice` prefers a single non-protocol app on `1.0` ties (`mspaint [app_paths]` over `ms-paint [protokol]`); `browser_tabs.ac` forwards explicit `tarayici`; default browser aligned to `opera-gx`.
-  7. **`Takla` flip authority & `tekrarla` false trigger (`core/mind/gesture.py`, `core/understanding/__init__.py`):** flip-family moves (`flip_forward`/`flip_back`/`cartwheel`) retain `WHY_REQUESTED` (`source="user"`) so `body_off.json` does not silently skip Eray's explicit request; narrowed `tekrarla` definition against hypothetical "can you repeat what I say?" questions.
-- **Eray's permission rule (2026-12-18):** *"ödeme ve kalıcı silme dışında herşeyi yapabilsin saçma sapan kısıtlamalara takılmasın birde kendi kodunu bozmasın yeterli."* Read-only DeepSeek 1214 audit confirmed all 4 walls hold (payment, permanent deletion, core code K22, secrets/tokens) and everyday tools are free; 2 optional strict rules remain pending Eray's call if he wants them loosened to ask-first (`onay`): UAC/machine-scope installs (`yapma` in `core/redline/__init__.py:1281,1349`) and `C:\Windows` / `Program Files` writes (`soul/safety_shield.py`).
-- **Verification:** `tests/session_1218_fixes_test.py` added; full offline suite effective 403/403 passed (400 in `-j 6` run + all 3 reran green: `silent_output_test`, `task_engine_long_job_test`, `ct1_addenda_test`; 1 live visual skip); `python tools/lint.py` and pre-commit secret scan + fast tests passed. No push.
-
-### Conversation changes and evidence
-- Final gate: 401 passed, 0 failed, 0 timed out, 1 live visual skip. Ruff, debt ceilings and mypy passed. No push.
-- The 40–60 message chat window still grows in steps. Lean chat can prepend up to two short, speaker-labelled exchanges from the preceding 240 rows of this session. Understanding sees older excerpts separately and retains both ends of long lines within its existing character limits. The local selector uses Turkish word roots and document frequency, never a model call. No persistent index. Cache prefix changes when excerpts enter. Sparse ID gaps, short names, paraphrases and ambiguous pronouns can still miss.
-- Explicit conversation search now shows neighbouring replies and corrections next to matches, with speaker and relative order. It excludes uncertain-addressee rows. The last closed read round tells the model when search is over, both typed and streamed. No change to permissions, memory writes or the main model. Personality guidance distinguishes proposals, decisions, temporary exceptions and missing evidence.
-- Local read-only aggregates: 22/1172 user and 350/1177 assistant messages exceeded the recent understanding cap of 220 characters. On 917 historical queries with >40 preceding rows that day (day as a session proxy), preliminary vs tuned selector returned context 291 vs 108 times. Median CPU-side wall time 10.9 vs 1.3 ms, tuned p95 6.3 ms excluding SQL. These are neither accuracy nor end-to-end latency.
-- Synthetic Deploy DeepSeek 1214 only, isolated DB, no microphone. With explicit Deploy bonus opt-in (USD 0.10 guard per run), run `python -m tools.dialogue_probe --run` and add `--month` for dated lookup. Fixed 31-exchange transcript, independent questions, not an interactive session. Persona + history only: 0/4 to 4/4 for revised colour, schedule exception, second location and unconfirmed proposal. Last eight requests had a median of 1.29 s vs 1.63 s before (single samples, cache/load uncontrolled). Month mode seeds the same facts 30 days back and uses the typed pull loop with conversation search only. Last two runs 4/4 and abstained on an unknown colour. One earlier run missed the location before grouping neighbours.
-- Interim shuffled A/B on 10 other questions: Codex preferred new 7, old 2, neither 1. Single evaluator, not Eray, before final refinements. A proposal was mistaken for agreement. A raw tool call appeared on a missing fact before closed-round grounding. Three missing-colour repeats then admitted uncertainty. Seven synthetic voice-text understanding probes included two asides (both silent, no goals), concurrent video work and chat, a two-goal request and an ambiguous correction. No desktop effects tested.
-- Research background: [LongMemEval](https://arxiv.org/abs/2410.10813), [Lost in the Middle](https://arxiv.org/abs/2307.03172), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval). These informed evaluation and excerpt design. No external embedding service added.
-
-## First conversation wave — verified & committed (2026-12-18)
-
-- Committed on the main checkout (no push; unrelated local edits and untracked folders preserved). The first wave adds a shorter persona with a clearer point of view, text/voice channel context, source-checked session excerpts (`_ground_trace` + `finish_reason == "length"` guard + `effort="none"` on Deploy session digests), and optional local semantic search on deliberate conversation lookup.
-- In 18 matched synthetic Turkish turns, the final candidate won 10, lost 7 and tied 1 with a blind Gemini 4 Hydrogen judge. Median complete text response was 1.73 s vs 1.93 s. This was one judge, and the candidate still invented details in some answers. An independent interactive exhibition chat recovered Lucy's own analogy and Eray's revised decision from conversation records, while admitting the exhibition outcome was unknown.
-- The last month-old synthetic probe answered four paraphrased questions correctly and admitted the unknown bicycle color. Local search retrieved the seeded source on three of the four initial queries. Earlier runs wrongly applied one topic's deferral to another. No real microphone or full voice test.
-- Final verification:
-  - Synthetic Deploy DeepSeek 1214 session-digest check on an isolated temp DB (no microphone, no personal data): confirmed `reasoning_effort="none"`, `reasoning_tokens=0`, `finish_reason="stop"` (297 completion tokens), clean separation of Eray's revised decision vs Lucy's reasoned opinion, no misattribution of unsure-addressee rows, `_ground_trace` stripping non-verbatim quotes, and clean post-boundary retrieval via `format_session_pointer()`, `format_session_context()` and `memory_lookup()`.
-  - Full offline suite (`python tests/run_all.py -j 6`, standard env): initial run 397 pass, 5 fail, 0 timeout, 1 live-only skip (`pet_visual_test`); earlier `ct1_addenda_test` and `killswitch_inflight_test` both passed. Updated 4 outdated literal persona-wording assertions (`roentgen_step3a_test`, `character_step1_test`, `tone_adapt_test`, `speech_habits_test`) and fixed duplicate-row seeding order in `dialogue_perspective_test`; all 5 re-ran green (effective 402 pass, 0 fail, 0 timeout, 1 live skip). `python tools/lint.py` (ruff, debt ceilings, 13 mypy targets) passed.
-- Ready for Eray's live conversation use. Keep the next wave pending Eray's review.
-
-## Previous voice work
-**2026-12-18 — Local Turkish speech latency.** No push. Keep the previous Thin Core verdict, approval, cancellation and verification gates.
-
-- 16 kHz mono, 30 ms frames, RMS onset and echo-aware ducking. A pause starts one discardable local decode after 420–550 ms, adjusted for earlier gaps. A 240 ms prototype wasted a decode on a 390 ms clause break. Every resumed voiced frame revokes the snapshot. Keep listening up to 600 ms beyond the configured silence while the decoder is busy. Only a settled result supplies text and confidence to the existing filters and continuation path. Worker failure retries synchronously. `JARVIS_LOCAL_OVERLAP=0` restores serial decoding and default CPU threads. Groq still takes precedence if configured. No extra remote requests.
-- This is pause-based incremental decoding. Continuous speech still needs a full decode. The understanding entry point can apply changes, so partial text stays out of it. Understanding and the native proposal overlap only after STT. Fish builds its local HTTP client in the background without a synthesis request. Production audio latency remains unknown.
-- Ryzen 5 5600, RX 6650 XT (~8 GiB), Vulkan visible, CTranslate2 4.9.0 reports zero CUDA devices. No GPU timing. Kept faster-whisper 1.2.1 small CPU int8, six threads, beam 5. Base often took 0.45–0.94 s but took 3.62 s on “Dur” and lost words. Float32 and beam 1 did not justify a switch. Compare with `python -m tools.voice_decode_bench` (cached small and base).
-- `python -m tools.voice_pair_bench` replayed identical synthetic Turkish WAVs through the fake input. Ten distinct warm clips, last voiced frame to transcript, serial vs overlap median 2844 → 2133 ms and nearest-rank p95 3157 → 2515 ms (sample maximum). First decode 5500 → 2625 ms, separate load 1500 → 1313 ms, serial ran first in one process. The run stopped before the last extra repeat. All 12 matched outputs agreed, including mishearing Paint as “Fahinti”. Both preserved the folder correction, calculator target and five short control phrases. These are transcript checks, not actual app actions.
-- Isolated Deploy 1214, Windows Turkish synthesis and silent mixer. Single file trial before → after in ms from speech end: transcript 3484 → 2296, proposal start 4187 → 2734, meaning 6094 → 4750, verified file 6187 → 4812, response ready 8031 → 6734, first audio 8453 → 7125. Final local decode ran from +531 for 1765 ms, capture closed at +1593, residual wait 703. Synthesis 363 and play prep 43 overlap other timestamps. `--chat` STT 2172, meaning 4188, first sentence 4516, first audio 4969. `--correct` wrote only red once, verified 8704 ms after correction, separate progress and completion audio. `--interrupt` cut at 109 ms from hint, no replay. No real microphone, room echo or physical speaker tests.
-- Stress replay kept a ~15 s story and its final correction intact (4328 → 3703 ms). Added noise shifted “bitirmedim” to “bitirmedin” on the serial arm only. Quiet speech slowed 2781 → 3313 ms. One sample each. The first paired run hit a busy guard and an open Windows log at cleanup. The stress rerun completed after closing logging before scratch cleanup. The corrected `--aside` check distinguishes an empty answer from an audible one. The Ali trial completed silently with no tool calls. This does not identify speakers. Full offline suite 400 passed, 0 failed, 0 timeouts, 1 live-only skip. Lint including mypy passed.
-- Next compare a Vulkan backend with the same WAVs and per-segment confidence checks before adoption. Evaluate stable partial agreement on long speech with a side-effect-free understanding interface. No extra paid calls for revisions. The current latency targets remain open.
-
-**2026-12-17 — Thin Core voice on the main checkout.** Supersedes the 08:36 entry. No push. No worktree changes.
-
-- Typed benchmark routing was fixed in `dd8480d`. Eray reported Deploy 1214 `thin_typed` results of 9.20 s Calculator, 10.24 s Paint, 3.01 s web and 6.70 s five files. These are separate from voice.
-- Voice overlaps real understanding with one speculative native proposal. Only a settled, addressed, single uncorrected tool goal can reuse it. Acoustic onset holds pending work. Keep speech composition nonblocking so the existing interruption queues can retain the tail. A revision invalidates old proposals, including during approval. Dispatch rechecks after policy and approval. Already dispatched work cannot be rolled back by a voice correction. `JARVIS_THIN_VOICE=0` disables this integration independently of typed turns.
-- Live isolated runs used `python -m tools.voice_thin_bench --run` with Deploy bonus opt-in, provider locked to Deploy DeepSeek 1214, empty scratch data, real dialog loop, fake microphone, Windows Turkish WAV, offline faster-whisper-small and Windows Turkish synthesis into a silent dummy mixer. No real mic, room echo, physical speaker or production cloud TTS measured. Times below are individual observations, not percentiles.
-- Plain file trial from last voiced input frame in ms — transcript 3172 (endpoint 984, transcription 2188), draft start 3609, meaning 5844, draft used 6016, independent file check 6078, answer ready 8016, first playback 8406. One audio start. The observer polls at 20 ms intervals.
-- `--correct` injected a second WAV during drafting. From the end of the correction, the observer saw only “kırmızı kalem” after 8328 ms, playback after 9828 ms. One write, no stale “mavi kalem”, one audio start.
-- `--interrupt` exposed an idle playback bug. A no-reply stop could restart the remaining sentence. The loop now tells understanding she was speaking and honors addressed stop, pause and silence controls on feedback. The two final “Lucy, konuşmayı durdur. Artık konuşma.” trials each had one audio start, no replay. Last trial measured 109 ms from acoustic hint to stop (including ducking), 5766 ms to verified file and 8047 ms to first audio from the original command end. Two shorter stop variants were mistranscribed in earlier trials. No claim about those variants after the fix.
-- Next measurement should separate endpoint and transcription cost and repeat short interruptions. Avoid inferring speedup without matched flag-off trials.
-- Final gate on 2026-12-17 passed. `python tests/run_all.py -j 6` had 399 passes, no failures or timeouts and one live-only skip (`pet_visual_test`) out of 400. Log at `%TEMP%\lucy-voice-1217-verified.log`. `python tools/lint.py` passed including 13 mypy targets.
-
-- **Headless work, 12-14 20:20.** Claude recovered the run from the main checkout. `python tools/work_eval.py --run --max-usd 0.40` exercises file, document and reminder work on isolated data with desktop tools disabled. The historical run used Deploy DeepSeek 1017 with Gemini and Groq, cost about $0.19, and passed 13 checks automatically and one reminder by manual review. A rerun requires the paid dev opt-in and has yet to be verified.
-- **Typed desktop, 12-17 03:48.** Antigravity used a temporary `quick_bench.py` with Deploy DeepSeek 1214 and no audio. Calculator, Paint and web reading passed. The five-file checker errored. See `logs/eval/computer_20261217_034824.json`. Run real window cases from Eray's interactive Windows session. The two later skips above occurred before either model turn.
-- **Repeat from the repo.** In Eray's interactive Windows session, close Lucy, Calculator and Paint, and run outside games. Load `DEPLOY_API_KEY` from the Windows user environment without printing it. Set `JARVIS_ALLOWED_PROVIDERS=deploy`, `LUCY_BRAIN` and `LUCY_CHEAP` to `deploy:deepseek-ai/deepseek-v4.1-flash-1214`, and `LUCY_DEV_PAID=1` for the Deploy bonus run. `python -m tools.computer_eval --run --only 'B22,U03,E03'` selects the three passing cases. The harness launches Calculator and Paint. Web reading needs internet access.
-- **Five files verified, 12-17 06:34.** `python -m tools.computer_eval --run --only C99` passed on Deploy DeepSeek 1214 in 14.81 s to independent verification (`files_exact=true`), with no approvals. The typed run used a disposable `JARVIS_KNOWN_DESKTOP` folder and cleaned up its five files. Seven model calls took 14.5 s and tools occupied 0.25 s of wall time. Lint passed. Result: `logs/eval/computer_20261217_063413.json`.
-
-**Run the first real speech-end → verified-outcome baseline (Deploy-only, `JARVIS_ALLOWED_PROVIDERS=deploy`) and measure Slice 2A's live gain**, then cut the two biggest model round-trip wastes exposed by the 12-17 03:48 bench (**sequential one-by-one `write_file` turns** and **redundant `open_target`/`windows` hops on already-open windows**) alongside the remaining voice work in **Slice 2B (header-free Thin Core: natural speech default + `[SESSIZ]` + native tools + async post-turn feelings/will)**. In parallel: get Eray's verdict on the ARKit face comparison video (`C:\Users\Eraychu\LucyUnitySpike\Evidence\face_arkit_ab.mp4`) and rebuild `DemoV2Ink` once Unity Hub refreshes the local license token so the 4 live-mode face/motion C# fixes enter `LucyDemo.exe`.
-
-### 12-17 night changes (built & verified offline/unit; awaiting live spoken baseline)
-- **Slice 1 — Speech-end to verified-outcome measurement foundation (`c1b03e6`, zero locked core touched):**
-  - Fail-closed provider isolation (`llm.allowed_providers` / `JARVIS_ALLOWED_PROVIDERS` in `core/config.py` + `core/llm_gateway.py`): when set, no role (`brain`, `brain_only`, `written`, fallbacks) can silently fall back to Bedrock/Anthropic (`ProviderIsolationError`).
-  - `voice/fake_mic.py` marks `speech_end_offset_sec` / `speech_end_mono` on the last voiced frame rather than WAV EOF.
-  - Explicit `turn_id` propagation across `voice/listener.py` -> `core/latency.py` -> `voice/speaker.py` -> `core/agent_events.py` with separate `first_audio_at_ms` (`status`/`answer`), `answer_audio_at_ms`, and `verified_outcome_at_ms`.
-  - Fixed `tools/voice_harness.py` guard aborting on Lucy's own `cua_input` synthetic mouse/keyboard input (`Runner(computer_use=True)` still aborts on games / other Lucy instances) and wired `tools/voice_harness.py outcomes --offline`.
-  - Verified: `tests/voice_outcome_test.py` (7/7), `tools/voice_harness.py outcomes --offline` (`verified_rate=1.0`, `verified_outcome_at_ms=343`), 36+ voice/gateway suites, `tools/lint.py` PASS, Gemini Pro second-eye review APPROVE.
-- **Slice 2A — Safe speech-parallel foreground control-name pre-read (`81746d7`, Group C `core/brain.py` +9 lines):**
-  - New `core/hands/preread.py`: triggered on speech onset (`voice/listener.py` after `on_speech_start()`, <1 ms lock+debounce+spawn on audio thread), skips when disabled, cold driver (`not cua.is_warm()`), `cua_run.busy()`, game/anti-cheat, `overhearing()`, sensitive window, or Lucy's own window (`pid == os.getpid()` + title hints).
-  - Reads actionable control labels only (`lean.control_names`, no values/free text, no `[N]` indices), 24 s TTL, re-verifies foreground `hwnd` + sensitivity at turn start, single-use injection into `dyn` only on tool turns (`needs_tools and not manage_only and not skip_critic and not _is_cancelled()` — 0 bytes on chat turns, cache-prefix safe) so Lucy can emit `ekranda_yap(pencere=..., adimlar=...)` directly with 0 `eller_yalin` model calls.
-  - Hardened `core/hands/cua.py` (future cancel on `TimeoutError`, locked `tools()`, `nonblocking_lock` on `call()`, `is_warm()`), `core/hands/cua_run.py` (ref-counted `busy_scope()`), `core/hands/executor.py`, `core/config.py` (`hands.preread`, default True).
-  - Verified: `tests/hands_preread_test.py` (131/131), full suite `python tests/run_all.py -j 6` (**393/394 PASS**, 1 live skipped; only failure was `sandbox_eval_test` `ctl_input_setcursorpos` positive-control cursor mismatch in active desktop session, 0 escapes), `tools/lint.py` PASS, Gemini Pro second-eye review APPROVE.
-- **Thin Core architectural ruling (adversarial-critic + latency audit):**
-  - Pre-speech structured JSON decision headers in the main brain call were **rejected**: they hurt persona naturalness (Dec 14–15 lesson), delay chat TTFA by 1–2.5 s, and burn Bedrock credits on overheard speech.
-  - Adopted path: Slice 1 (measurement) -> Slice 2A (done) -> Slice 2B (header-free native-tool Thin Core + cheap DeepSeek gate only while `overhearing()`/sleeping + async post-turn feelings/will/acquaintance).
-- **Unity ARKit facial muscles (`C:\Users\Eraychu\LucyUnitySpike`, outside git):**
-  - Encoded final 52 s voiced A/B comparison video (`Evidence/face_arkit_ab.mp4`) and visually audited 20-frame close-up strip (`Evidence/face_arkit_dense.png`).
-  - Live loopback smoke test of the existing 12-16 20:12 `DemoV2Ink` build passed (`listen` -> `think` -> 2.85 s WAV `say` -> `laugh` -> `hush`, 0 Exception/NullRef).
-  - Fixed 4 live-mode C# bugs (`FaceLife.cs`, `LucyPerformer.cs`, `LucyPerformer.Actor.cs`, `VoiceMotion.cs`: stale `LastAccent` bleed, pressed lips fighting laugh mouth, double-stacked blinks, early `vmotion` cutting current speech + live head pitch). C# compiles clean; **pending** one Unity batch build (`LUCY_MODEL=v2ink`) once Unity Hub refreshes the local license token (headless exit 198).
-- **Hygiene:** Removed merged worktree `lucy_architectural_vision_assessment` and pruned.
-- **12-17 03:48 live 4-task Deploy-only bench (`logs/eval/computer_20261217_034824.json`, `JARVIS_ALLOWED_PROVIDERS=deploy`, `LUCY_BRAIN=deploy:deepseek-ai/deepseek-v4.1-flash-1214`, 84 s total, 0 approvals, 0 fake claims):**
-  - **Paint red rectangle + save (`U03`):** **PASS in 13.1 s** (down from 68 s -> 25 s; single real-input batch, driver 1.47 s, independent pixel/file check passed).
-  - **Web page read (`E03`, `iana.org/help/example-domains`):** **PASS in 6.0 s** (`web_read` 0.76 s, answer check passed).
-  - **Calculator `37 × 12` (`B22`):** **PASS in 30.2 s** (`444` verified), **bottleneck exposed:** actual Cua Driver clicks took only **0.50 s**, while ~29 s was lost to redundant brain round-trips (`open_target` -> `ekranda_yap` -> `windows` -> `ekranda_yap`) even though Calculator was already open.
-  - **Desktop folder + 5 distinct files (`C99` custom case):** ran in **19.4 s** (`make_dir` + 5× `write_file` + `list_dir`; independent disk check errored due to `**params` signature typo in throwaway scratch script, so marked unverified; Desktop cleaned). **Bottleneck exposed:** actual disk tool time was **0.25 s total**, while **19.15 s** was spent on **8 sequential model turns** emitting one `write_file` per turn instead of batching all 5 writes in one tool turn.
-  - **Key takeaway for next session:** Hands/driver execution is already sub-second to 1.5 s; >90% of wall time is redundant brain round-trips (one-by-one file tool calls + re-opening/listing already-open windows). Batching multi-file calls in one turn + Slice 2A pre-read + Slice 2B Thin Core can bring these 20–30 s jobs under 5 s.
-
-### 12-16 Codex changes
-- Windows Calculator, fresh instance, Cua Driver. Three supplied plans (37 × 12, 256 × 256, 7 × 3) each ran in
-  one background batch with independent UIA readback. Median execution with internal verification fell from
-  656 to 219 ms after disabling implicit screenshots on tree reads. 47 button labels read in 66 ms. Reproduce
-  with `python -m tools.lean_bench --run` outside games. Excludes launch, policy, speech and model planning.
-- Local Playwright fixture, open/type/click/enter/back/scroll. Median 3.172 s before, 0.891–0.922 s after.
-  Run `python tests/browser_settle_test.py --bench`. Excludes network, browser launch and model calls.
-- Windows Notepad saved a temporary file from supplied steps in 4.83 s, using a background edit and a foreground
-  save shortcut in two Cua Driver batches. Independent disk readback matched all 18 bytes. No prior-run comparison.
-  Time excludes app launch, speech, planning and the independent disk check.
-- The mixed tool loop runs consecutive read-only calls together and keeps writes in plan order. Partial file
-  batches and failed document outputs stop dependent changes. Verified with two real text inputs, a DOCX reopened
-  for exact paragraph comparison and a ZIP read back byte for byte. The test supplied the model's tool calls.
-- Computer eval records time to a passing independent check. Its wall-clock attribution counts overlapping tool
-  spans once and leaves unmeasured time unattributed.
-- Ported selected work from `sync_cloud_environment_config`. Nested galleries, percentage canvas plans, zoom and
-  window-relative actions. Clean supplied drawing plans return the final picture for Lucy's review. No automatic
-  personal browser attachment, reflex replay, relaxed judge or arbitrary window-title keyword matching.
-- The memory writer checks contiguous quotes, stores relevant excerpts and protects lasting facts from temporary
-  updates. The Unity bridge drops superseded speech motions. Both were tested offline or on loopback and await real
-  use. The latest model build script adds ARKit shapes, also awaiting live use.
 
 ## The board
 Each bet: where it stands, what "great" looks like (the proof bar), the next big move.
@@ -470,116 +626,9 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
 - **Next:** prototype the change gate + cheap eye; measure cost per hour of real use.
 
 ### Bet 4 — She is alive on screen
-- **Order (Eray 12-15):** "Paralel gitsin" — runs side by side with Bets 1–2, not before them.
-- **Now:** Unity "alive Lucy" demo in `C:\Users\Eraychu\LucyUnitySpike` (outside git): breathing, gaze, blinks,
-  speech-driven gestures, IK hands, finger poses, hair/cloth tuned; Bandai Namco mocap retargets onto her
-  (`tools/bvh_to_json.py`, CC BY-NC). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`.
-- **Magica Cloth 2 (12-15, his bar: "VTuber'lar kıskansın", 10x a VTuber):** v2.18.3 from his zip (non-Store
-  packaging, code scanned clean; a sold build needs a Store licence), examples left out, `com.unity.collections`
-  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds it at runtime. **Round 4 (default, sent
-  `Evidence/lucy_magica_r4.mp4` + `_r4_vs_r3.mp4`), after his round-3 verdict (twirl opened flat, seated skirt did
-  not sag, arm jittered, "eli değil eteği düzelt" - the body leads, the cloth yields):** skirt = MeshCloth on its real
-  surface (cut out of Body, 3.5 cm waist band pinned, shell weld 0.03), double-sided copies of its materials; its rest
-  shape is skinned to the hips (skirt + body seam row), not the thigh-parented skirt bones, so seated it drops between
-  the knees; no skirt centrifugal force (0.3 made the flat disc); thigh capsules 0.11 (real leg 0.092: coarse cloth
-  chords cut into the leg at 0.085/0.10); arm collider = one capsule elbow -> fingertip (`ArmPad`), which thins where
-  the hand comes closer to the real thigh/hips than the cloth is thick (Magica averages opposite pushes to zero and the
-  pinched cloth ended inside the leg). Nothing moves the hand for the cloth (the IK push was removed). Dead ends:
-  one-sided arm pads (-mcpad: black lining folds out), two separate cloth layers (petticoat drifts through), hand-only
-  colliders (pinch holes), subdivision (tears). Known: the walk clip's hand hangs inside the bell, so the cloth drapes
-  over the hand; better arm motion fixes it. Hair: back AutomaticMesh, bangs FrontHair. Breeze: MagicaWindZone 2.
-  `DemoLook`: key light 35,145 + soft shadows. Flags: `-mcbone`, `-nomagica`, `-mcskirtbones`, `-mcnohands`,
-  `-mcthigh`, `-mcfreq`, `-mc key=val`. Benches: `bash tools/mc_bench.sh <tag> [args]` (`-physics`; `-sit`),
-  `tools/mc_diag.py`, `tools/mc_strip.py`, short takes via `LucyDemo.exe -length 3.6 -out <dir>`. Eray after round 3:
-  "şimdilik idare eder ... başka işlere geçeceğiz". **Next (body):** curated Bandai Namco clips. First fix the
-  BN conversion: in `-preview` every BN clip folds the legs up to the hips (feet log at hip height), so the 12-15
-  walk swap was reverted. Ready for it: `Assets/Editor/WalkLoop.cs` cuts a seamless loop from a one-shot mocap walk
-  (best muscle match in the steady middle, body-facing root); `DemoDirector.walkClip` swaps the walk at runtime
-  (`-oldwalk`), unassigned in `DemoSetup` until the legs are right; `-footdiag` logs feet. A parallel session builds
-  `lucy_v2.vrm` (3D ribbon) / `lucy_v2_ink.vrm` in the same Unity project (`tools/v2_run.sh`, `LUCY_MODEL`): check no
-  Unity.exe runs before a batch build.
-- **Ribbons (12-15):** Eray "10 üzerinden 9". The planks were a build bug (`tail_ribbon` skinned every vertex to the
-  LAST chain bone); now real weights, bow tails 15 cm / 6 bones, nape 6 bones, chain points collide with the simulated
-  skirt (Magica `syncPartner`, skirt `clothMass` 1). Bench: `bash tools/ribbon_bench.sh <tag>`.
-- **Animation system (12-15, Eray: "tamamen sana bırakıyorum, muazzam bir iş istiyorum"; downloads approved):**
-  real human motion as the base, her own gestures on top. Round 1 (`lucy_animasyon_eski_yeni.mp4`, BEAT gestures
-  picked by voice rhythm): Eray "yüzü çok daha iyi ... akıcı ama yanlış jestler, vücut dili yanlış" - a stranger's
-  English gestures never mean her words. Round 2 sent (`Evidence/lucy_animasyon_v2.mp4`): mocap is only the calm base
-  (`beat_lib semtalk ... tools/plans/calm.json`: rhythm + small hands + still legs), and her meaningful gestures are
-  authored in `LucyPerformer.Gestures.cs` (point_you, self_chest, present, hair_touch, wag_no, arms_cross, shy: palm
-  centre + finger/palm direction in her chest/head frame, elbow pole, easeOutBack attack / hold / release, fingers via
-  muscle read-back), cued on the stressed word by `Resources/LucyDemo/gestures.json`. Her arms reach only 0.41 m.
-  Round 3 (`Evidence/lucy_animasyon_v3.mp4`) after Eray "sonda saçmalıyor ... dinozor elleri; ellerini birleştirdiği
-  an güzel": arms_cross -> `hands_hips` (crossed arms read as dinosaur hands on her short arms); outside her line a
-  `rest` overlay (hands loosely joined in front, 0.92 weight; ZeroEGGS idles held the arms out like carrying a box).
-  Round 4 (`Evidence/lucy_animasyon_v4.mp4`) after Eray "animasyondan animasyona çok hızlı atlıyor ... eller eteğin
-  içine girmiş ... göğüsleri fırladı ... omuz çekik": every hand rides second-order springs (wrist offset over the
-  mocap, rotation, elbow pole; pre-filtered target, trip speed scaled by distance and per-gesture `speed`); a
-  half-weight `talk` home between gestures; held keys drift (Perlin) so holds live; lean/twist/shrug sprung toward
-  the key being travelled to; skirt keep-out (rest-shape radius table of the cloth skirt, hands pushed outside);
-  shoulders relaxed toward bind, raised only by `shrug` / huff; IK soft reach (no dead stop at full extension).
-  The 20 s "bust jump" was a mixer bug: a reused input slot kept weight 1 for one frame and the body jumped 1 m -
-  fixed, plus eased crossfades and one return-to-idle cut. BEAT single-frame capture pops removed by
-  `tools/clip_clean.py` (median + light Gaussian; raw takes in `LucyAnimRaw/`). Measured with
-  `tools/motion_meter.py Logs/<run>.log` on a `-handlog` render: no hand accel > 14 m/s2, chest > 3, bust > 6.
-  Round 5 (`Evidence/lucy_bir_dakika.mp4`, Eray after v4: "çok büyük gelişme ... her an, tepkiler, her şeye uyarla,
-  tutarlı"): an actor layer for every moment (`LucyPerformer.Actor.cs`): states idle / listen / think / speak and
-  reactions laugh / surprised / shy / annoyed / happy / sad / smug, all sprung, driven by JSON commands
-  (`{"cmd":"state|say|react|nod|cue|mood"}`) through `LucyBodyServer` (`{"cmd":"actor","a":{...}}`) or a scenario
-  (`-scenario scenario_day`, `Resources/LucyDemo/<name>.json`). `say` takes ANY wav: `LucySpeech.cs` analyses it at
-  runtime (envelope, accent-weighted beats, phrases, a vowel per 10 ms from the spectrum) and the body talks from a
-  matched conversational mocap pool (`beat_lib talklib`: 7 x 14 s `BT_talklib_*_talk`, cut within the pool for any
-  length); speakers' gaze leaves at phrase starts and returns. Head-frame keys: the head bone sits at jaw level
-  (mouth ~+0.03). A line clears a reaction's held hands. Video: `tools/encode_scenario.py` (voice at the logged times,
-  his lines as captions from the scenario file). Live link (12-15, f64e44e): `body/unity_link.py` - `jarvis_bridge._send`
-  mirrors avatar payloads (listening/thinking/idle -> listen/think/hush+nod, sentence emotion -> mood, her [anim:]
-  -> reactions) and `speaker._play_wav_bytes` hands each levelled clip to the body as it plays. Unity: `LucyDemo.exe
-  -live -motion` (`python tools/unity_body.py`), a separate window for now. Verified: bridge-level drive of the live
-  body (listen, think, say + talk pool, hush, react); not yet on his real use. Body swap (12-16, f7aa060, Eray "geç"): Lucy
-  launches the Unity body with her shell (`unity_link.launch`); `LucyDesktopWindow.cs` = UniWindowController
-  transparency + topmost + click-through (re-asserted at 3 s and 5.5 s: Unity 6.6 resets the style), placed on the
-  shell's Win32 rect each tick, framed like avatar.js placeCamera. It draws her only while she wears outfit `lucy_v2_ink`
-  (b7e0f15: `model/lucy_v2_ink.vrm`, her choice) and stands still in the pet window; walk / drag / fall / sit / panel hand back to the web avatar (canvas opacity 0 otherwise, still
-  rendering, so hit mask / touch / drag are unchanged). Keepalive: the body quits 15 s after her shell goes quiet.
-  Copies never drive it (JARVIS_DATA_ROOT) unless LUCY_UNITY_BODY=1. Verified on a dev copy: transparent over the
-  desktop, show/hide on movement, auto start/stop. Walk + postures (12-16, 7445e71): the shell tick sends
-  `_shell_pose` / `_walk_dir` (they never pass `_send`); Unity walks in place (`BN_walk_inplace`, WalkLoop.MakeInPlace,
-  cadence from window speed, turns to the walk direction), holds `PS_sit` / `PS_lie` / `PS_sulk` (pak clips Sitting_idle,
-  Laying Sleeping, Sad Idle), ledge lift 8% like avatar.js, lying turned +90 deg and framed head-to-feet (the web avatar
-  shows her soles there), sleeping closes her eyes. Only grabbed / falling / landing / climbs go to the web avatar.
-  Fixed: a window left of the main monitor (x < 0) was never placed. Verified on a dev copy: walk, climb hand-over,
-  return. Not yet: stand-up / sit-down transitions (crossfade now), her gesture cues inside a line, touch reactions.
-  Waiting for his verdict. Tools: `tools/gesture_sheet.py`, `tools/beat_peek.py` (stick-figure sheet of BEAT
-  semantic gestures; BEAT `.txt` labels deictic/metaphoric per word). Run: `Build/DemoV2Ink/LucyDemo.exe -talk -motion`.
-  - `LucyMotion.cs` (`-motion`): Playables mixer, idle cuts by pose-feature matching (`Resources/LucyMotion/
-    features.json`), `Speak(clip)`, `Action(clip)`. **The "BN leg fold" was foot IK**: clips have no IK goal curves,
-    so `SetApplyFootIK(true)` pulled both feet to the hips (knee 180). Off now; legs straight.
-  - `LucyPerformer` in mocap mode: grounding (lowest sole to the floor via hips offset), gaze added on the mocap head,
-    arm keep-out (forearm points vs torso/bust spheres, re-solved IK), face/blink. `-probe a b` logs bones per frame.
-  - `LucyFace.cs`: the speaker's real ARKit face (brows, squints, real blinks, smile) onto VRoid `Fcl_*`, additive
-    over UniVRM (track what we wrote: UniVRM only rewrites changed shapes - adding onto our own write shut her eyes).
-  - BEAT speaker 6 Carla (`External/BEAT/6_carla`, CC BY-NC, personal use): `tools/beat_lib.py index|legs|talk|idles`.
-    `talk <wav> <speech.json> <name>` cuts her line at her pauses, covers each chunk with a real stretch whose
-    loudness rhythm correlates (Pearson), emotion fits, first pose continues the last, and legs stay still (steps
-    whipped the skirt); slerp-stitched + face track. Only set-0 takes (set 1 = reading: head down at a script).
-  - ZeroEGGS (`External/ZeroEGGS`, CPU, ~2x realtime): `bash tools/zeggs_gen.sh <wav> <Style> <out.bvh>`. Idles
-    `ZG_{relaxed,neutral,happy}_idle` from 40 s of faint room tone (digital silence gives NaN roots).
-  - `tools/bvh_to_json.py`: `retarget()` + `write_json()`, mixamo/BEAT/ZeroEGGS names, BEAT foot = ForeFoot rotation.
-    `tools/encode_sbs.py <left> <right> <out.mp4> --at 3.0` = side-by-side with her voice.
-  - Next: his verdict; live wiring (her real replies -> `beat_lib talk` or ZeroEGGS per line, cached), idle hands
-    (ZeroEGGS neutral holds palms out), BN actions via `Action()`, tune blink/saccade numbers. Never render or build
-    while he is in a game (froze his match 12-15).
-- **Model v2 (12-15):** `bash tools/model/build_v2.sh` (Blender 5.3 + VRM add-on, scripted from the untouched
-  `model/lucy.vrm`; backups `backups/model_2026-12-15/`) -> `model/lucy_v2/lucy_v2.vrm` (3D satin bows with folds +
-  V-cut tails on VRM springs, spiral roses, pearls/crystals, chest bow, black nape bow, fishbone clip, paw band-aid,
-  scar through the left brow) and `lucy_v2_ink.vrm` (+ lace garter thigh tattoo, cyber x sensual right-shoulder piece
-  drawn flat in `design_shoulder.py` and projected per texel, ankle paws, ear + cat-ear piercings, neon emissive).
-  Unity: `LUCY_MODEL=v2|v2ink`, `bash tools/v2_run.sh` (Build/DemoV2*), `tools/strips.py`. Eray on the ink version:
-  "Cook. You have cooked … 10 numara". Cat tail rejected. Known: in the fast twirl the bow-tail ends poke under the
-  lifted skirt. Not yet her daily body (`lucy.vrm` unchanged) — the next step is swapping it in.
-- **Great:** a body that reads as a real character on his desktop; motion from mocap + a performer layer, later
-  text-to-motion (his GPU is AMD RX 6650 XT 8 GB: test in cloud first).
-- **Rule:** check dense frame strips of every action before sending him a video.
+- **Status (parked while Bets 1–2 lead):** Unity "alive Lucy" body (`C:\Users\Eraychu\LucyUnitySpike`), Magica Cloth 2 Round 4, animation actor layer, `lucy_v2_ink.vrm` ("10 numara"), live walk/posture bridge built and dev-copy verified; awaiting Eray's unpark & live verdict.
+- **Full technical notes, dead ends & run commands:** [docs/UNITY_BODY_NOTES.md](docs/UNITY_BODY_NOTES.md) *(never build/render Unity while Eray is in a game)*.
+- **Great:** a body that reads as a real character on his desktop; motion from mocap + performer layer.
 
 ### Bet 5 — Fast and cheap to run
 - **Now:** brains are two settings (ADR-074): `LUCY_BRAIN` = Bedrock Sonnet 4.6 (chat, live, diary, vision, play),
@@ -600,8 +649,79 @@ Watching / playing together, her own life, self-improvement, selling-readiness. 
 
 ## Live facts
 - Branch `lucy/anayasa-2026-11-20`; origin `eraychu/lucy` is behind the local branch; push only on his word.
-- Full suite on 12-17 after Slice 2A (`python tests/run_all.py -j 6`) passed **393/394** runnable tests (1 live skipped; only `sandbox_eval_test` `ctl_input_setcursorpos` positive control failed due to active desktop cursor, 0 escapes). `python tools/lint.py` passed.
+- Full suite baseline (2026-12-20 clean commit `5ab1468`): `420/421` pass (`1` live pet skip) + `tools/lint.py` pass. In the 2026-12-21 uncommitted working tree, first full run was `413/420` (6 patched) and final verification run was stopped early due to Codex quota — re-run `py -3.12 tests/run_all.py -j 4` + `py -3.12 tools/lint.py` before committing.
 - **Money & workers (see `docs/AI_OPERATOR_NOTES.md` §6):** Anthropic API credit empty; APIMaster Codex (`gpt-6.2-sol`) has ~$1 left — emergency only with Eray's explicit approval (`gpt-6.3-astra` forbidden). Primary coder/tester: `dsh` on Deploy DeepSeek 1214 (~$104 bonus). Free analysis/second-eye pools: `gemini-app` and `aistudio-gemini` (separate free quotas, no limits); `openrouter-free` sparingly. AWS $100 (Bedrock; Marketplace coverage still unconfirmed; Sonnet 5.x waits on AWS support case).
 - Live checks owed from his free use (no checklist for him): Discord call with a friend → she stays out; "geçen sefer
   ne konuşmuştuk" answered inline; loudness by ear; first greeting without "X gün kapalıydım"; Slice 2A foreground control-name pre-read in live spoken tool use (`core/brain.py` Group C touch).
 - Cleanup: merged worktree `lucy_architectural_vision_assessment` removed 12-17; remaining worktrees (`sync_cloud_environment_config`, `.claude/worktrees/*`, detached pools) left untouched until reviewed.
+## 23 Aralık 2026 · Canlı başlangıç readiness'i health ve görünür pencere kapısına alındı
+
+- **Hedef ve kabul ölçütü** — `tools/lucy_drive.py start` yalnızca `Sesli mod aktif` log satırına güvenmemeli. Aynı çocuk PID için süreç canlı kalmalı, `/api/debug/health` kimlik doğrulamalı HTTP çağrısı boş olmayan gövdeyle dönmeli ve PID'ye ait görünür bir top-level Windows penceresi bulunmalı. 90 saniye içinde bu kanıt oluşmazsa başlangıç başarısız olmalı, çocuk kapatılmalı ve state içindeki `pid` temizlenmeli.
+- **Kök neden** — Önceki döngü `tools/lucy_drive.py:start` içinde yalnız log satırını ve `p.poll()` sonucunu izliyordu. `state()` ve `shot()` mevcut olsa da readiness'e bağlı değildi. Timeout çocuk süreci canlı bırakıyordu. `core/task_engine/verify.py` içindeki `ekranda` yargısı ayrıca tek ekran/ağaç gözlemi ve tek model kararıyla çalışıyor. Bu ikinci, bağımsız ekran-yerleşme boşluğu açık kaldı.
+- **Tamamlanan değişiklikler** — `tools/lucy_drive.py` içine auth kullanan `_health_ok`, PID'ye ait görünür Windows penceresini EnumWindows ile arayan `_window_ok`, birleşik `_ready_evidence` ve timeout temizliği eklendi. Timeout yolu `terminate → wait → kill` ve state pid temizliği yapıyor. `tests/lucy_drive_state_test.py` fake process/probe kapılarını ve timeout temizliğini sınayacak şekilde genişletildi. Mevcut erken çöküş ve açılış selamı çöküş kontrolleri korundu.
+- **Değişen dosyalar** — `tools/lucy_drive.py`, `tests/lucy_drive_state_test.py`. Çalışma ağacındaki diğer kirli değişikliklere dokunulmadı.
+- **Sentetik doğrulama** — `py -3.12 tests/lucy_drive_state_test.py` sonucu tüm kontroller `[PASS]`, son satır `OK` oldu. `git diff --check -- tools/lucy_drive.py tests/lucy_drive_state_test.py` temiz. Log var ama health/pencere yok, health var ama pencere yok, probe exception'ı ve timeout pid temizliği ayrı ayrı sınandı.
+- **Canlı uygulama kanıtı** — `$env:LUCY_UNITY_BODY='0'; $env:LUCY_VOICE_MOTION='0'; $env:JARVIS_TASK_ENGINE_ENABLED='1'; py -3.12 tools/lucy_drive.py start --dev` normal sürücü yolundan geçti. İzole kök `C:/Users/Eraychu/Jarvis-wt/live/slots/drive-20261223-080041/data`, PID `16724`. Bağımsız `tools/lucy_drive.py state` çağrısında `/api/lucy/state` ve `/api/debug/health` cevap verdi. `tools.lucy_drive._window_ok(16724)` `True`, `Get-Process` `Responding=True`, `MainWindowHandle=3015934`. Ekran görüntüsü `C:/Users/Eraychu/Jarvis/scratch/lucy_readiness_gate.png` olarak kaydedildi ve Lucy görünür. Ardından `tools/lucy_drive.py stop` ile durduruldu, `psutil.pid_exists(16724)` `False` döndü. Bu kanıt yalnız gerçek startup readiness'idir, uzun görev veya masaüstü görev başarısı değildir.
+- **Başarısız deneme ve düzeltme** — İlk mekanik uygulamada `_health_ok` doğrudan urllib kullandığı için API auth header'ı atlanıyordu. Kod `_http("/api/debug/health", timeout=...)` yoluna alındı. Düzeltmeden sonra sentetik ve canlı doğrulama tekrarlandı.
+- **Kalan belirsizlik** — `core/task_engine/verify.py::_ekranda` ve `core/task_engine/screen_judge.py::judge` için bekleme/yeniden deneme ve kararlı durum kanıtı hâlâ yok. Canlı normal kullanıcı yolunda `start_background_task` üzerinden görünür, en az altı bağımlı adımlı zararsız görev ve bağımsız dış postcondition doğrulaması henüz yapılmadı.
+- **Sıradaki somut adım** — Yeni readiness kapısını kullanarak izole görünür Lucy üzerinde normal `start_background_task` girişinden en az altı bağımlı adımdan oluşan, bir Windows görünür pencere adımı içeren zararsız görevi çalıştır. İlerleme, bitiş ve dosya/pencere postcondition'larını Lucy yanıtından bağımsız kaydet. Sonrasında durdurma, düzeltme ve açık devam varyantını aynı canlı akışta sınamadan başarı iddiası verme.
+
+## 23 Aralık 2026 · Arka plan yönlendirme sentetik dilimi
+
+- **Hedef** — Uzun, çok adımlı ve bağımsız sürdürülecek isteklerde typed HTTP/QT turunun thin-core doğrudan kısayoluna düşmeden standart anlama ve plan akışından geçmesi. `arka_plan` ailesi seçildiğinde doğrudan dosya/komut/tarayıcı ipuçları bastırılmalı ve `start_background_task` korunmalı. Güvenlik ve onay kapıları değişmemeli.
+- **Kök neden** — `mind/turn_control.py:_take_understanding` typed turlarda `thin_core.start_direct_turn()` çağırıyordu. Bu çağrı anlam/plan üretmeden `direct` kutusu döndürüyor, `core/brain.py` turu `COMPUTER_TASK` olarak zorluyor ve `core/turn/pipeline.py` aile planını atlıyordu. Model böylece `write_file` ve `run_powershell` gibi tek adımlık araçları doğrudan görüyordu.
+- **Tamamlanan değişiklikler** — `mind/turn_control.py` typed turları `_start_understanding(...)` yoluna aldı. `core/understanding/capabilities.py` `arka_plan` sözleşmesini uzun ve çok adımlı bağımsız işleri açıkça kapsayacak şekilde genişletti, `Plan.as_policy()` aileleri taşıyor ve bilinmeyen aileleri `diger`e düşürüyor. `core/tool_policy.py` `arka_plan` seçildiğinde doğrudan eylem ipuçlarını bastırıp yalnız arka plan aracını öneriyor.
+- **Sentetik doğrulama** — `tests/arka_plan_yonlendirme_test.py` 73 kontrol, `tests/thin_core_test.py` 227 kontrol, `tests/tool_hints_test.py` geçti, `tests/understanding_lane_test.py` 111 kontrol ve `tests/computer_eval_test.py` 685 kontrol geçti. Yeni yönlendirme testindeki tek hata, aile bilgisi olmayan eski plan için yanlış biçimde yalnız `start_background_task` beklenmesiydi. Üretim çıktısının HEAD ile aynı olduğu doğrulandı ve test eski tam öneri listesini kontrol edecek şekilde düzeltildi.
+- **Başarısız canlı kanıt** — Önceki readiness koşusunda aynı altı bağımlı adımlı istek `start_background_task` yerine `write_file` ve iki `run_powershell` çağrısına yöneldi, sağlayıcı 402/400 ile durdu. Bu deneme uzun görev başarısı sayılmıyor.
+- **Sıradaki somut adım** — Yeni sentetik kapıdan sonra izole görünür Lucy üzerinde `/api/command` normal yolundan aynı görevi yeniden çalıştırmak. `start_background_task` çağrısını mission/log kaydıyla, altı adımı ve dış postcondition'ları Lucy yanıtından bağımsız doğrulamak. Başarısızsa ilk sapma noktasını kaynağından izlemek.
+
+## 23 Aralık 2026 · Uzun görev anlama sözleşmesi ve Windows sürücü çıktısı
+
+- **Hedef/kabul** — Uzun ve çok adımlı, Eray'ın ek bilgi vermeden tamamlanması beklenen bir istek `arka_plan` yürütme ailesini alan aileleriyle birlikte anlam planına koymalı; tek adımlı işler aynı kalmalı. Windows test sürücüsü Türkçe/Unicode log satırlarında kesilmemeli. Canlı görev ancak mission, dosya postcondition'ları ve istenen görünür pencere bağımsız doğrulanırsa başarılı sayılacak.
+- **Canlı başarısızlık ve iz** — İzole kopya `C:/Users/Eraychu/Jarvis-wt/live/slots/drive-20261223-100004/data`, PID `16572`, 8765 portu. `/api/command` uzun talebi kabul etti. Anlama logu hedefleri `dosya`/`uygulama` olarak çıkardı, `start_background_task` çağrısı ve mission kaydı olmadı. `facts.txt` oluşturuldu, `summary.txt` yoktu, Not Defteri penceresi yoktu. Logda `write_file` tekrar döngüsü ve `run_powershell` koruma engelleri görüldü. `lucy_drive.py say` sonunda `_show` CP1254'e yazılamayan `→` karakterinde `UnicodeEncodeError` ile çıktı, ardından `tail` de aynı nedenle kesildi. Bu görev başarısızlığıdır, başarı oranına eklenmez. Kopya `py -3.12 tools/lucy_drive.py stop` ile kapatıldı ve port boşaldı.
+- **Kök neden** — `core/understanding/capabilities.py:prompt_lines()` yalnız aile tanımlarını gönderiyor; `ipucu` alanı anlama modeline gitmiyor. `core/understanding/__init__.py:SYSTEM` hedef başına tek alan yeteneği istiyor, fakat uzun tek bir sonucun `arka_plan` ailesiyle ayrıca işaretlenmesini veya alt adımların ayrı hedeflere bölünmemesini söylemiyordu. `plan_for()` modelin verdiği aileleri aynen topluyor. Sonuçta `tool_policy.hint_block()` yalnız aile listesinde `arka_plan` varsa doğrudan araç ipuçlarını bastırıyor. `tools/lucy_drive.py:_show()` ise konsol kodlamasında temsil edilemeyen karakteri doğrudan basıyordu.
+- **Değişiklikler** — Anlama SYSTEM istemine uzun, bağımsız tamamlanacak sonuç için aynı genel sonucu `arka_plan` ile ek hedef olarak yazma, içerik alanı hedeflerini koruma ve yürütme adımlarını ayrı hedef yapmama kuralı eklendi; tek adımlı ve Eray'ın devamını gerektiren işler kapsam dışında bırakıldı. `_show()` konsol kodlamasında karşılanamayan karakterleri `replace` ile güvenli yazıyor. `tests/arka_plan_yonlendirme_test.py` sözleşmeyi sınar, `tests/lucy_drive_state_test.py` CP1254 yazımını sınar.
+- **Sentetik kanıt/komut** — DeepSeek 1214 çalıştırdığı `--verify` paketi exit 0: `py -3.12 tests/arka_plan_yonlendirme_test.py`, `py -3.12 tests/lucy_drive_state_test.py`, `py -3.12 tests/understanding_lane_test.py`, `py -3.12 tests/thin_core_test.py`. İlk iki testin raporu sırasıyla 74 ve mevcut tüm kontroller geçti; understanding lane 111, thin-core 227 kontrol geçti. Bunlar modelin canlı aile seçimini kanıtlamaz. Geniş salt-okunur DSH kök neden taraması 20m31s sonra loop guard ile durdu, kanıt üretmedi.
+- **Canlı kanıt durumu** — Halen başarısız. Sonraki işlem, yeni SYSTEM istemiyle aynı zararsız görevi yeni izole kökte normal `/api/command` yolundan göndermek. Önce anlama logunda `arka_plan` ailesi ve `start_background_task` çağrısını ara; çağrı yoksa başka hiçbir dosyaya dokunmadan görevi durdur ve yeni ilk sapma kanıtını kaydet. Çağrı varsa mission adımlarını, kaynak/rapor dosyalarını, Not Defteri HWND/PID ve UIA görünürlüğünü dışarıdan doğrula. Her durumda kapatma ve port kontrolü yap. Ücretli kilidi açma.
+
+## 23 Aralık 2026 · İkinci canlı uzun görev denemesi başarısız
+
+- **Canlı uygulama sonucu** — Yeni anlama isteminden sonra izole Lucy PID `8152` üzerinden `/api/command` ile aynı zararsız, yedi adımlı Not Defteri/dosya görevi çalıştırıldı. Normal istek yolu `start_background_task` çağırmadı; anlama `dosya` hedefini seçti. `facts.txt` ve `summary.txt` bağımsız diskte kontrol edildi, fakat istenen sonuç tam oluşmadı. UI Automation görünür `summary.txt, Not Defteri` penceresini PID `24360`, HWND `11995162` ile gördü. Bu pencere kanıtı görev misyonunun başladığını ya da başarıyla tamamlandığını göstermiyor. Görev `commitments` kaydında `başarısız` ve araç olaylarında `blocked` göründü. Deneme başarısızdır ve başarı oranına eklenmez.
+- **İlk deneme kusuru ve toparlanma** — İlk sürücü çıktı dökümü CP1254 konsolda Unicode karakter yüzünden `UnicodeEncodeError` verdi. `tools/lucy_drive.py:_show` düzeltmesinden sonra ikinci çıktı dökümü tamamlandı. Bu sürücü düzeltmesi görev yönlendirme sorununu çözmedi.
+- **Kök neden durumu** — `core/understanding/__init__.py` istemi uzun bağımsız işi `arka_plan` ailesiyle hedef düzeyinde ayrıca sınıflandırmasını istiyor, ancak ikinci canlı çıktı bunu üretmedi. `core/turn/lane.py:final_statuses` ve `end_turn`, başarısız/engellenen araç olaylarını kabul edilmiş bir sonuçla aşılmadığında `commitments.on_turn_done` çağrısına taşıyor. Gözlenen `başarısız` durumu bu nedenle mevcut kanıtta birincil arıza değil, başarısız turun kaydıdır. Canlı aile seçiminin neden istemle uyuşmadığı ve hangi araç çağrılarının neden `blocked` olduğu henüz logdan bağımsız, alan bazında doğrulanmadı.
+- **Temizlik** — `py -3.12 tools/lucy_drive.py stop` PID `8152`'yi durdurdu. Ardından PID ve 8765 dinleme kontrolü boş sonuç verdi. İzole Not Defteri penceresi görünür kaldı, ona girdi gönderilmedi.
+- **Sentetik kanıt** — `arka_plan_yonlendirme_test.py`, `lucy_drive_state_test.py`, `understanding_lane_test.py` ve `thin_core_test.py` DeepSeek 1214 `--verify` yolunda geçti (74, mevcut tüm kontroller, 111, 227). Bunlar canlı anlama sınıflandırmasını veya GUI görev başarısını kanıtlamaz.
+- **Başarısız inceleme denemesi** — DeepSeek 1214 salt-okunur kök neden taraması 15 dakikalık sert sınıra ulaştı (34 adım, 822,017 uncached token); rapor üretmedi. Bu bir inceleme kanıtı değildir. Gizli dosya, anahtar veya kullanıcı verisi gönderilmedi.
+- **Değişen dosyalar** — Bu devam diliminde yalnız `AI_HANDOFF.md` güncellendi. Kod testi çalıştırılmadı; bu dokümantasyon değişikliği için gerekli değildi. Commit/push yapılmadı ve diğer kirli dosyalara dokunulmadı.
+- **Sıradaki somut adım** — Yeni GUI görevi başlatmadan önce yalnız izole `data` slotundaki güvenli görev/telemetri metadata'sından `/api/command` isteğinin kullandığı understanding planını, plan ailelerini, sunulan araç adlarını, araç durum kodlarını ve commitments kapanış gerekçesini al. Ham kullanıcı metni, `jarvis.db`, token veya `.env` okuma. İlk sapma plan ailesi ise anlama çağrısı/yanıt şemasını düzelt; araç `blocked` ise redline kararının alanlarını izle. Sonra sentetik regresyonu ve aynı normal canlı akışı yeniden çalıştır. `arka_plan` mission'ı, bağımlı adımlar, dış postcondition'lar ve görünür pencere doğrulanmadan başarı iddiası yok.
+## 23 Aralık 2026 · Arka plan görev devrinin deterministik ilk araç kapısı
+
+- Canlı `drive-20261223-111536` kaydı yeniden incelendi. Understanding sonucu zaten `arka_plan` ailesini içeriyordu, ancak sonraki beyin turunda `tool_choice=auto` kaldığı için model ilk çağrıda `list_dir` ve `run_powershell` seçti. `start_background_task` çağrısı ve mission oluşmadı. Bu koşu başarısızdır ve başarı oranına eklenmez.
+- `core/brain.py` içinde yalnız `arka_plan` ailesi bulunan araç turunun ilk LLM araç seçimi mevcut normal araç şemaları korunarak `start_background_task` fonksiyonuna zorlandı. İlk görev devrinden sonraki tur `auto`ya döner. Dispatch, redline ve onay kapıları değişmedi.
+- `tests/arka_plan_yonlendirme_test.py` **78**, `tests/understanding_arka_plan_retry_test.py` **22**, `tests/thin_core_test.py` **227** kontrol geçti. Bu sentetik kanıttır. `git diff --check` sonraki doğrulamada çalıştırılacak.
+- Değişen dosyalar `core/brain.py`, `tests/arka_plan_yonlendirme_test.py`, `AI_HANDOFF.md`. Commit/push yapılmadı.
+
+**Sonraki somut adım** — Yeni izole görünür Lucy koşusunda readiness, health ve HWND kanıtını al. Aynı zararsız altı aşamalı görevi normal `/api/command` yolundan gönder. Bağımsız olarak ilk çağrının `start_background_task` olduğunu, mission kaydını, dosya postcondition'larını, görünür Not Defteri HWND/PID'sini ve `tamamlandı` fazını doğrula.
+
+## 23 Aralık 2026 · İlk canlı mission denemesi başarısızlığı
+
+- Readiness, `/api/debug/health`, PID `12844` görünür pencere ve normal `/api/command` akışı geçti. Understanding `arka_plan` üretti ve logda ilk araç çağrısı `start_background_task` olarak görüldü. Mission `M48` açıldı.
+- Mission bağımsız doğrulamada ilk hedefi ana checkout `C:\Users\Eraychu\Jarvis\scratch\lucy_live_mission_112927` altında oluşturmayı denedi. Çekirdek politika scratch dışı yazmayı iki farklı yöntemle reddetti. Görev motoru bunu bağımsız olarak `başarısız` kapattı, sonraki adımları çalıştırmadı. Bu gerçek canlı koşu yönlendirme başarısıdır, görev tamamlama başarısı değildir.
+- `M48.json` ve `done/M48.json` dışarıdan okundu. İki denemede de `ok=false`, ilerleme yargısı `vazgeç` ve neden politika engeli olarak kaydedilmiş. Hedef klasörünün oluşmadığı doğrulandı. Çalışma alanındaki otomatik `LucyProjeleri/...` dosyaları kullanıcı hedefi sayılmadı.
+- Sağlayıcı kaydında görev planlayıcı ve worker çağrıları Deploy DeepSeek 1214 ile geçti. Kırmızı çizgi yargıcında bir ücretli sağlayıcı 400 hatası görüldü ve fallback devraldı. Bu canlı denemenin sonucu değişmedi.
+
+**Sonraki somut adım** — Lucy’yi yeni izole slotta readiness ile başlat. Hedefi mission’ın izinli çalışma alanına göreli bir klasör olarak ver, ana checkout `scratch` veya `data` dışına yazma isteme. `start_background_task`, mission fazı, dosya içerikleri, Not Defteri HWND/PID ve `tamamlandı` durumunu bağımsız doğrula.
+
+## 23 Aralık 2026 · İlk bağımsız canlı uzun görev başarısı
+
+- **Canlı normal akış** — Temiz izole slot `drive-20261223-114101`, Lucy PID `31492`. Readiness, health ve görünür pencere kapıları geçti. Normal `/api/command` isteği anlama sonucunda `arka_plan` ailesini üretti ve ilk araç çağrısı deterministik olarak `start_background_task` oldu. Mission `M48` oluşturuldu.
+- **Mission kanıtı** — `M48.json` fazı `tamamlandı`, altı adımın tamamı `doğrulandı`, `failure_reason` boş ve son eleştiri `kabul`. Her adım için araç durumu `ok`, toplam dış kanıtlar `cmd_exit0` ve `window_title` olarak kaydedilmiş.
+- **Bağımsız gerçek uygulama kanıtı** — `C:\Users\Eraychu\OneDrive\Desktop\lucy_validation_1141` klasörü diskten yeniden okundu. `file1.txt` 3, `file2.txt` 4, `file3.txt` 2 boş olmayan satır içeriyor. `summary.txt` 353 karakter ve toplam 9 satırı bildiriyor. `result.txt` tam olarak `VALIDATION OK` içeriyor. `Get-Process` bağımsız kontrolünde `Notepad` PID `17820`, başlık `summary.txt, Not Defteri`, `Responding=True` bulundu.
+- **Sentetik kanıt** — `tests/arka_plan_yonlendirme_test.py` 78, `tests/understanding_arka_plan_retry_test.py` 22 ve `tests/thin_core_test.py` 227 kontrol geçti. Bunlar canlı dosya/pencere etkisinden ayrı tutuldu.
+- **Kapanış** — `py -3.12 tools/lucy_drive.py stop` ile PID `31492` kapatıldı. Sonraki PID kontrolü `PID_STOPPED` verdi. Port 8765 yalnız `TIME_WAIT` durumunda kaldı, dinleyen süreç yok.
+- **Başarısız denemeler** — Önceki canlı koşular politika engeli veya yanlış aile seçimi nedeniyle başarısızdı. Bu koşu göreli/izinli hedef ve deterministik ilk araç kapısıyla ilk tam uçtan uca başarıdır. Başarı oranı için tek canlı örnek vardır, genelleme iddiası yapılmamalı.
+- **Sıradaki somut adım** — Aynı akışta hedef düzeltmesi isteyen bir görev ve yeni süreçte bağlam sızıntısı kontrolü çalıştırılmalı. Sonuçlar ikinci bağımsız canlı örnek olmadan oran artışı olarak raporlanmamalı.
+
+## 23 Aralık 2026 · Uzun görevlerde düzeltme ve kanıt
+
+İzole Deploy DeepSeek 1214 denemesinde gerçek start_background_task, yapay TSV kaynaklarıyla 7/7 doğrulanmış adımı 67,579 sn'de tamamladı. Planlama sırasında gelen düzeltme uygulandı. İki kaynak metni aynı kaldı, eşleşme ve güncel özet tam, eski dosya yok. Ayrıntılı on senaryo ve sınırlar docs/spine_autonomy_plan.md sonunda. Sonraki küçük düzenlemelerden sonra görevle ilgili 15 test dosyası geçti. Genel paket temiz değil. Sıradaki adım normal masaüstü girişinden, ilk yazım sonrasında düzeltme vererek aynı kanıtları ölçmek.

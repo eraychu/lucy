@@ -27,6 +27,7 @@ self_loop.jsonl, ...) under `<root>/logs` and the driver reads them there (`log_
 never writes into the real `logs/`, where its journal rows would seed the real Lucy's admission gate. A caller that passes
 only `JARVIS_DATA_ROOT` (c5_slot) keeps the repo `logs/`.
 """
+import http.client
 import json
 import os
 import subprocess
@@ -160,7 +161,9 @@ def _http(path: str, payload=None, timeout: float = 10) -> str:
 def _show(lines) -> None:
     for ln in lines:
         if any(k in ln for k in KEEP):
-            print(ln[12:600] if ln.startswith("[20") else ln[:600])
+            text = ln[12:600] if ln.startswith("[20") else ln[:600]
+            encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+            print(text.encode(encoding, errors="replace").decode(encoding, errors="replace"))
 
 
 def _slot_guard():
@@ -237,6 +240,61 @@ def _start_fake_mic(env: dict, root: str) -> None:
         sys.exit(3)
 
 
+def _health_ok(timeout: float = 2.0) -> bool:
+    """GET /api/debug/health: HTTP 200 with a non-empty body means the server is up (errors read as not ready)."""
+    try:
+        body = _http("/api/debug/health", timeout=timeout)
+        return bool(body.strip())
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+
+
+def _window_ok(pid: int) -> bool:
+    """True when `pid` owns a visible top-level window on Windows."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        target_pid = int(pid)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        found = False
+
+        def _cb(hwnd, _lparam):
+            nonlocal found
+            try:
+                owner = wintypes.DWORD()
+                thread_id = user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+                if thread_id and owner.value == target_pid and user32.IsWindowVisible(hwnd):
+                    found = True
+                    return False
+            except (OSError, ctypes.ArgumentError):
+                return True
+            return True
+
+        enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumWindows.argtypes = [enum_proc, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.EnumWindows(enum_proc(_cb), 0)
+        return found
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return False
+
+
+def _ready_evidence(pid: int, log_seen: bool) -> bool:
+    """Require the startup log line, a healthy server, and a visible window for this PID."""
+    return log_seen and _health_ok() and _window_ok(pid)
+
+
 def start(dev: bool = False, mic: bool = False, sound: bool = False, fakemic: bool = False) -> int:
     why = _slot_guard()
     if why:
@@ -272,19 +330,99 @@ def start(dev: bool = False, mic: bool = False, sound: bool = False, fakemic: bo
                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     d["pid"] = p.pid
     _save(d)
+    rc = p.poll()
+    if rc is not None:
+        _start_failed(p.pid, rc, "before readiness")
     t0 = time.time()
+    ready = False
+    log_seen = False
     while time.time() - t0 < 90:
+        rc = p.poll()
+        if rc is not None:
+            _start_failed(p.pid, rc, "before readiness")
         lines, _ = _read_from(d["off"])
         if any("Sesli mod aktif" in ln for ln in lines):
+            log_seen = True
+        if _ready_evidence(p.pid, log_seen):
+            ready = True
             break
         time.sleep(1)
-    time.sleep(8)  # açılış selamı
+    if not ready:
+        rc = p.poll()
+        if rc is not None:
+            _start_failed(p.pid, rc, "before readiness")
+        _start_timed_out(p.pid, p)
+    rc = p.poll()
+    if rc is not None:
+        _start_failed(p.pid, rc, "after readiness was seen")
+    greet_end = time.time() + 8  # açılış selamı
+    while True:
+        rc = p.poll()
+        if rc is not None:
+            _start_failed(p.pid, rc, "during the 8s opening greeting window")
+        remaining = greet_end - time.time()
+        if remaining <= 0:
+            break
+        time.sleep(min(1.0, remaining))
+    rc = p.poll()
+    if rc is not None:
+        _start_failed(p.pid, rc, "at the end of the 8s opening greeting window")
     lines, off = _read_from(d["off"])
+    rc = p.poll()
+    if rc is not None:
+        _start_failed(p.pid, rc, "at the end of the 8s opening greeting window")
     _show(lines)
     d["off"] = off
     _save(d)
     print(f"--- pid {p.pid}")
     return p.pid
+
+
+def _start_failed(pid: int, rc: int, phase: str) -> None:
+    code = rc & 0xFFFFFFFF
+    print(f"start failed: pid {pid} exit code {rc} (0x{code:08X}) {phase}")
+    sys.exit(1)
+
+
+def _stop_child(p: subprocess.Popen) -> bool:
+    """Terminate a child started by `start()` and report whether its exit was confirmed."""
+    try:
+        p.terminate()
+    except OSError as exc:
+        print(f"start cleanup: terminate failed ({type(exc).__name__})")
+    try:
+        p.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"start cleanup: initial wait failed ({type(exc).__name__}), trying kill")
+    else:
+        return True
+    try:
+        p.kill()
+    except OSError as exc:
+        print(f"start cleanup: kill failed ({type(exc).__name__})")
+    try:
+        p.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"start cleanup: final wait failed ({type(exc).__name__})")
+        return False
+    return True
+
+
+def _clear_state_pid(pid: int) -> None:
+    d = _load()
+    if d.get("pid") == pid:
+        d.pop("pid", None)
+        _save(d)
+
+
+def _start_timed_out(pid: int, proc: subprocess.Popen) -> None:
+    stopped = _stop_child(proc)
+    if stopped:
+        _clear_state_pid(pid)
+    status = "process stopped" if stopped else "process exit unconfirmed, PID kept in state"
+    print(f"start failed: pid {pid} timeout after 90s without readiness "
+          f"(Sesli mod aktif, health, window), {status}")
+    sys.exit(1)
 
 
 def say(text: str, wait: float = 60.0, test: bool = False) -> None:

@@ -27,6 +27,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from core.redline import icerik
 from core.task_engine import verify
 from core.task_engine.mission import Check, Mission, Step
 
@@ -121,7 +122,7 @@ def _check_errors(c, where: str) -> list[str]:
         return [f"{where}: bilinmeyen doğrulayıcı '{c.get('kind')}' (kullanılabilir: {', '.join(verify.VERIFIERS)})"]
     try:
         inspect.signature(v.fn).bind(None, None, **dict(c.get("params") or {}))
-    except TypeError as exc:
+    except (TypeError, ValueError) as exc:
         return [f"{where}: {v.kind} parametreleri hatalı ({exc}); beklenen: {v.params}"]
     return []
 
@@ -166,7 +167,11 @@ def validate(plan: dict | None, alt: bool = False) -> list[str]:
     chosen = plan.get("chosen") or {}
     if not isinstance(chosen, dict) or not chosen.get("name"):
         errs.append("'chosen.name' eksik")
-    for i, c in enumerate(plan.get("success_criteria") or []):
+    criteria = plan.get("success_criteria") or []
+    if not isinstance(criteria, list):
+        errs.append("success_criteria liste olmalı")
+        criteria = []
+    for i, c in enumerate(criteria):
         errs += _check_errors(c, f"success_criteria[{i}]")
     steps = plan.get("steps") or []
     if not isinstance(steps, list) or not steps:
@@ -178,7 +183,10 @@ def validate(plan: dict | None, alt: bool = False) -> list[str]:
                 continue
             if is_dagit(s):   # its sub-agents' own verifiers are its checks; extra step checks are optional
                 errs += _alt_errors(s, f"steps[{i}]", alt)
-            elif not s.get("checks"):
+            if not isinstance(s.get("checks", []), list):
+                errs.append(f"steps[{i}]: checks liste olmalı")
+                continue
+            if not is_dagit(s) and not s.get("checks"):
                 errs.append(f"steps[{i}]: en az bir kontrol gerekli")
             for j, c in enumerate(s.get("checks") or []):
                 errs += _check_errors(c, f"steps[{i}].checks[{j}]")
@@ -189,7 +197,8 @@ def validate(plan: dict | None, alt: bool = False) -> list[str]:
 
 
 def build_messages(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
-                   replan_context: str = "", critique: tuple = (), alt_ust: str = "") -> list[dict]:
+                   replan_context: str = "", critique: tuple = (), alt_ust: str = "",
+                   criteria: tuple = (), fresh_notes: tuple = ()) -> list[dict]:
     """`alt_ust`: set for a sub-agent ("<child id> | <root id>: <root goal>"); its static `SYSTEM_ALT` comes first and
     the ids/root goal open the user part (shared cached prefix, P3)."""
     parts = [f"ALT İŞ ({alt_ust})", ""] if alt_ust else []
@@ -198,14 +207,29 @@ def build_messages(goal: str, *, env_text: str, tools_text: str, skills_text: st
     if skills_text:
         parts += ["", "BENZER İŞLERDE DOĞRULANMIŞ TARİFLER (uygunsa izle):", skills_text]
     if notes:
-        parts += ["", "ERAY'IN EK İSTEKLERİ (plana kat):", *[f"- {n}" for n in notes]]
+        parts += ["", "ERAY'IN EK İSTEKLERİ (sırayla uygula, çelişkide son düzeltme geçerli):", *[f"- {n}" for n in notes]]
+    if criteria:
+        parts += ["", "ÖNCEKİ BAŞARI ÖLÇÜTLERİ:" if fresh_notes else "ÖNCEKİ BAŞARI ÖLÇÜTLERİ (AYNEN korunmalı):"]
+        for i, c in enumerate(criteria, 1):
+            ck = _criterion(c)
+            parts.append(f"{i}. {ck.kind} {_params_text(ck.params)}" + (f" — {ck.desc}" if ck.desc else ""))
+        if fresh_notes:
+            parts += ["YENİ NOTLAR:", *fresh_notes,
+                      'Yalnız yeni notun açıkça değiştirdiği eski ölçütleri JSON üst alanında '
+                      '"superseded_criteria": [{"index": 1, "note": "yeni notun tam metni"}] olarak belirt. '
+                      'Bunları adımlardan ve success_criteria listesinden çıkar, güncel hedefi doğrula. '
+                      'Ek isteklerde liste boş kalır. Diğer tüm ölçütleri koru.']
+        else:
+            parts += ["Bu ölçütlerin hiçbiri çıkarılamaz, yeni planın success_criteria listesinde hepsi bulunmalıdır."]
     if replan_context:
-        parts += ["", "YENİDEN PLAN — önceki deneme neden başarısız oldu (aynı yolu tekrarlama, başka yöntem dene):",
-                  replan_context]
+        label = ("ÖNCEKİ ÇALIŞMA (geçerli sonuçları koru, yalnız kalan işi planla):" if critique or fresh_notes
+                 else "YENİDEN PLAN — hatanın nedenini incele, alternatifleri kanıtla karşılaştır:")
+        parts += ["", label, icerik.sar("plan_gecmisi", replan_context)]
     if critique:   # T10: the end critic's gaps; the verified work stays, only the gaps are closed
-        parts += ["", "SON ELEŞTİRİ — iş doğrulandı ama eleştirmen şu eksikleri buldu. Doğrulanmış adımlar korunur; "
-                  "yalnız bu eksikleri kapatan adımları (her biri doğrulayıcılı) planla, gerekirse başarı ölçütlerini "
-                  "eksikleri de kanıtlayacak biçimde genişlet:", *[f"- {g}" for g in critique]]
+        parts += ["", "SON ELEŞTİRİ — iş doğrulandı ama eleştirmen şu eksikleri buldu. Doğrulanmış adımlar ve mevcut "
+                  "başarı ölçütleri korunur; yalnız bu eksikleri kapatan adımları (her biri doğrulayıcılı) planla; "
+                  "gerekiyorsa mevcut ölçütleri koruyarak eksikleri de kanıtlayacak yeni başarı ölçütleri ekle:",
+                  *[f"- {g}" for g in critique]]
     return [{"role": "system", "content": SYSTEM_ALT if alt_ust else SYSTEM},
             {"role": "user", "content": "\n".join(parts)}]
 
@@ -311,7 +335,8 @@ def _ham_kaydet(raw: str, deneme: int) -> None:
 def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
               replan_context: str = "", llm: Callable[[list[dict]], str] | None = None,
               critique: tuple = (), alt_ust: str = "", cancelled: Callable[[], bool] | None = None,
-              deep_llm: Callable[[list[dict]], str] | None = None) -> PlanResult:
+              deep_llm: Callable[[list[dict]], str] | None = None,
+              criteria: tuple = (), fresh_notes: tuple = ()) -> PlanResult:
     """Plan üret; geçersizse (JSON değil ya da şemaya uymuyor) hatayı modele geri gösterip en fazla iki kez yeniden iste
     (`_PLAN_TRIES`). `alt_ust`: a sub-agent's replan (no fan-out). A reply that is not JSON at all is logged (redacted,
     bounded) before the re-ask (live-2 A4). Only after the last attempt does planning fail, and the error names what was
@@ -320,10 +345,13 @@ def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "
     llm = llm or _default_llm
     alt = bool(alt_ust)
     messages = build_messages(goal, env_text=env_text, tools_text=tools_text, skills_text=skills_text, notes=notes,
-                              replan_context=replan_context, critique=tuple(critique or ()), alt_ust=alt_ust)
+                              replan_context=replan_context, critique=tuple(critique or ()), alt_ust=alt_ust,
+                              criteria=tuple(criteria or ()), fresh_notes=fresh_notes)
     convo, raw, errs = messages, "", []
     for call in range(1, _PLAN_TRIES + 1):
         raw = llm(convo)
+        if cancelled is not None and cancelled():
+            return PlanResult(None, error="iptal", raw=raw, calls=call)
         plan = _extract_json(raw)
         errs = validate(plan, alt)
         if not errs:
@@ -340,8 +368,6 @@ def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "
             ask = "Plan geçersiz. Şu hataları düzeltip YALNIZ geçerli JSON döndür:\n- " + "\n- ".join(errs[:12])
         if call == _PLAN_TRIES:
             break
-        if cancelled is not None and cancelled():   # Eray stopped it while planning: no further call
-            return PlanResult(None, error="iptal", raw=raw, calls=call)
         shown = [{"role": "assistant", "content": raw[:6000]}] if str(raw or "").strip() else []
         convo = messages + shown + [{"role": "user", "content": ask}]
     return PlanResult(None, error="; ".join(errs[:6]) + f" [{_PLAN_TRIES} denemede düzelmedi]", raw=raw,
@@ -382,7 +408,48 @@ def _checks(items) -> list[Check]:
             for c in (items or [])]
 
 
-def apply_plan(m: Mission, plan: dict, keep_done: bool = False) -> None:
+def _criterion(c: Check | dict) -> Check:
+    if isinstance(c, Check):
+        return Check(kind=str(c.kind), params=dict(c.params or {}), desc=str(c.desc or ""))
+    if isinstance(c, dict):
+        return Check(kind=str(c.get("kind") or ""), params=dict(c.get("params") or {}), desc=str(c.get("desc") or ""))
+    return Check(kind=str(c or ""))
+
+
+def _params_text(params) -> str:
+    try:
+        return json.dumps(params, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                          default=str)
+    except (TypeError, ValueError):
+        return str(params)
+
+
+def _criterion_key(c: Check | dict) -> tuple[str, str]:
+    ck = _criterion(c)
+    return ck.kind, _params_text(ck.params)
+
+
+def merge_criteria(existing, proposed) -> list[Check]:
+    """Keep every existing success criterion (same order and content) and append genuinely new proposed ones.
+    Identity is stable `kind` + canonical `params` (desc is display text only), so a replan can neither drop an old
+    unverified outcome nor duplicate an equivalent criterion under reordered params."""
+    merged: list[Check] = []
+    seen: set[tuple[str, str]] = set()
+    for c in existing or []:
+        ck = c if isinstance(c, Check) else _criterion(c)
+        merged.append(ck)
+        seen.add(_criterion_key(ck))
+    for c in proposed or []:
+        ck = _criterion(c)
+        key = _criterion_key(ck)
+        if key in seen:
+            continue
+        merged.append(ck)
+        seen.add(key)
+    return merged
+
+
+def apply_plan(m: Mission, plan: dict, keep_done: bool = False, *, fresh_notes: tuple = ()) -> None:
     """Planı göreve yaz. Yeniden planda doğrulanmış adımlar ve Eray'ın onayını bekleyen adımlar (Görev 9 F12; bekleyen iş
     yeniden plana düşüp kaybolmasın) korunur, kalan adımlar yenisiyle değişir."""
     done = [s for s in m.steps if s.status in ("doğrulandı", "onay_bekliyor")] if keep_done else []
@@ -394,8 +461,13 @@ def apply_plan(m: Mission, plan: dict, keep_done: bool = False) -> None:
     m.method = {"chosen": str(chosen.get("name") or "")[:120], "why": str(chosen.get("why") or "")[:300],
                 "alternatives": [{k: str(x.get(k) or "")[:200] for k in ("name", "pro", "con")}
                                  for x in (plan.get("methods") or []) if isinstance(x, dict)]}
-    m.success_criteria = _checks(plan.get("success_criteria"))
-    new_steps = [Step(idx=0, title=str(s["title"])[:120], intent=str(s["intent"])[:1200],
+    # Technical replans cannot retire obligations. Only a reference to this snapshot's new user input can.
+    changes = plan.get("superseded_criteria")
+    retired = {x["index"] for x in changes if isinstance(x, dict) and type(x.get("index")) is int
+               and x.get("note") and x["note"] in fresh_notes} if isinstance(changes, list) else set()
+    kept = [c for i, c in enumerate(m.success_criteria, 1) if i not in retired]
+    m.success_criteria = merge_criteria(kept, plan.get("success_criteria") or [])
+    new_steps = [Step(idx=0, title=str(s["title"]), intent=str(s["intent"]),
                       tool_hints=[str(t) for t in (s.get("tool_hints") or [])][:8], checks=_checks(s.get("checks")),
                       alt_isler=_alt_items(s) if is_dagit(s) else [])
                  for s in plan.get("steps") or []]
@@ -407,10 +479,17 @@ def apply_plan(m: Mission, plan: dict, keep_done: bool = False) -> None:
 
 
 def _alt_items(s: dict) -> list[dict]:
-    return [{"baslik": str(it.get("baslik") or "")[:120], "hedef": str(it.get("hedef") or "")[:500],
+    return [{"baslik": str(it.get("baslik") or ""), "hedef": str(it.get("hedef") or ""),
              "basari_olcutleri": [dict(c) for c in (it.get("basari_olcutleri") or []) if isinstance(c, dict)],
              "mid": ""}
             for it in (s.get("alt_isler") or []) if isinstance(it, dict)]
+
+
+def same_alt_request(item: dict, previous: dict) -> bool:
+    if (item.get("baslik"), item.get("hedef")) != (previous.get("baslik"), previous.get("hedef")):
+        return False
+    return {_criterion_key(c) for c in item.get("basari_olcutleri") or ()} == {
+        _criterion_key(c) for c in previous.get("basari_olcutleri") or ()}
 
 
 def alt_plani(item: dict) -> dict:
@@ -421,5 +500,5 @@ def alt_plani(item: dict) -> dict:
             "methods": [{"name": "alt iş", "pro": "ana görevin ayırdığı bağımsız parça", "con": "-"}],
             "chosen": {"name": "alt iş", "why": "ana görevin planında ayrıldı"},
             "success_criteria": olcut,
-            "steps": [{"title": str(item.get("baslik") or "alt iş")[:120], "intent": str(item.get("hedef") or ""),
+            "steps": [{"title": str(item.get("baslik") or "alt iş"), "intent": str(item.get("hedef") or ""),
                        "tool_hints": [], "checks": olcut}]}

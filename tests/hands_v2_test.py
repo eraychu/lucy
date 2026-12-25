@@ -49,6 +49,8 @@ class FakeEnv(S.Env):
         self.mons = [dict(m) for m in monitors]
         self.state = 0              # the "screen": changes when the fake hands act
         self.own = []               # [(rect, excluded)]
+        self.foreground_excluded = False   # env.foreground_capture_exclusion() fake result
+        self.grab_calls = 0
         self.own_hit = False
         self.title = "Paint"
         self.cur = (100, 100)
@@ -76,6 +78,7 @@ class FakeEnv(S.Env):
         return [dict(m) for m in self.mons]
 
     def grab(self, display):
+        self.grab_calls += 1
         shade = (self.state * 40) % 256
         img = Image.new("RGB", (display.width, display.height), (200, 200, 200))
         img.paste((shade, 30, 0), (0, 0, display.width // 2, display.height // 2))
@@ -83,6 +86,9 @@ class FakeEnv(S.Env):
 
     def own_windows(self):
         return list(self.own)
+
+    def foreground_capture_exclusion(self):
+        return self.foreground_excluded
 
     def own_window_at(self, x, y):
         return self.own_hit
@@ -360,6 +366,23 @@ def test_mask_and_fingerprint():
     check(a != b and all(c in "abcdefghijklmnop-" for c in a), "fingerprint changes with the screen, letters only")
     env.state -= 1
     check(S.fingerprint(env.grab(m.display)) == a, "same screen -> same fingerprint")
+
+
+def test_foreground_capture_excluded_guard():
+    env = FakeEnv()
+    m = mapping()
+    env.foreground_excluded = True
+    out = S.grab(env, m)
+    check(isinstance(out, str) and "öndeki Lucy penceresi" in out and "UIA" in out,
+          "foreground excluded own window -> explicit mismatch error")
+    check(env.grab_calls == 0, "no pixels grabbed when the foreground is capture-excluded")
+    env.foreground_excluded = None
+    out = S.grab(env, m)
+    check(isinstance(out, str) and "doğrulanamadı" in out, "uncertain foreground state rejects screen evidence")
+    check(env.grab_calls == 0, "no pixels grabbed when the foreground state is uncertain")
+    env.foreground_excluded = False
+    shot = S.grab(env, m)
+    check(not isinstance(shot, str) and env.grab_calls == 1, "foreground not excluded -> normal capture works")
 
 
 def test_settle_two_equal():

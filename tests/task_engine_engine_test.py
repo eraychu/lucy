@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -441,7 +442,7 @@ def note_midway():
     holder = {}
 
     def hook(title, attempt, rnd):
-        if title == "Tahta" and rnd == 0:
+        if title == "Tahta" and rnd == 1:
             holder["eng"].add_note(holder["mid"], "tahta kenarında harfler olsun")
 
     w = Worker({
@@ -461,6 +462,173 @@ def note_midway():
     check([s.title for s in m.steps] == ["Tahta", "Harfler"] and m.replans == 0,
           "biten adım korundu, not yeniden plan hakkı yemedi")
     check(not m.pending_notes(), "not uygulandı")
+
+
+def late_note_after_plan_snapshot():
+    p1 = plan([step("İlk", [{"kind": "file_exists", "params": {"path": "ilk.txt"}}])],
+              [{"kind": "file_exists", "params": {"path": "ilk.txt"}}])
+    p2 = plan([step("Yeni", [{"kind": "file_exists", "params": {"path": "yeni.txt"}}])],
+              [{"kind": "file_exists", "params": {"path": "yeni.txt"}}])
+    w = Worker({
+        "Yeni": lambda a, r: {"content": "", "tool_calls": [call("proje_yaz", path="yeni.txt", content="x")]}
+        if r == 0 else done(),
+    })
+    eng, seen, _notes = engine([p1, p2], w, approver=lambda q, m: True)
+    entered, release = threading.Event(), threading.Event()
+    orig = eng.planner_llm
+    calls = {"n": 0}
+    mid_box = {}
+    at_second = {}
+
+    def planner_llm(messages):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            entered.set()
+            assert release.wait(5), "ilk planlama serbest bırakılmadı"
+        elif calls["n"] == 2:
+            cur = eng.get(mid_box["id"])
+            at_second["pending"] = cur.pending_notes()
+            at_second["applied"] = [n.get("applied") for n in cur.inbox]
+        return orig(messages)
+
+    eng.planner_llm = planner_llm
+    m0 = eng.start("uzun plan", background=False)
+    mid_box["id"] = m0.id
+    first_note = "ilk not: tahta kenarına harfler yaz"
+    late_note = "sonradan gelen not: saat yönünde oyna"
+    check(eng.add_note(m0.id, first_note), "ilk not kuyruğa eklendi")
+
+    def add_late():
+        if entered.wait(5):
+            eng.add_note(mid_box["id"], late_note)
+            release.set()
+
+    t = threading.Thread(target=add_late)
+    t.start()
+    m = eng.run(m0.id)
+    t.join(10)
+    check(not t.is_alive(), "geç not ekleyen iş parçacığı bitti")
+    check(m.phase == "tamamlandı", f"geç notla tamamlandı: {m.phase} {m.failure_reason}")
+    check(len(seen) >= 2, f"ikinci planlama yapıldı: {len(seen)}")
+    check(first_note in seen[0][-1]["content"] and late_note not in seen[0][-1]["content"],
+          "ilk plan yalnız yakalanan notu gördü")
+    check(late_note in seen[1][-1]["content"], "geç not adım sınırındaki yeniden plana katıldı")
+    check(at_second.get("pending") == [first_note, late_note] and at_second.get("applied") == [False, False],
+          f"kabul edilmemiş plan hiçbir notu uygulanmış saymaz: {at_second}")
+    check(not m.pending_notes(), "notların ikisi de uygulandı")
+
+
+def note_during_final_verify():
+    """Not, ilk adım doğrulandıktan SONRA ilk final doğrulama sürerken verify.run_all içinden eklenir: doğrulanmış adım
+    korunur, ikinci plan yeni zorunlu adımı ekler; iki ayrı dosya da tam beklenen metinle kalır."""
+    from core.task_engine import verify as te_verify
+
+    ilk_metin = "İLK ÇIKTI: 741\nikinci satır\n"
+    yeni_metin = "YENİ ÇIKTI: 852\n"
+    not_metni = "ek istek: yeni.txt dosyasına YENİ ÇIKTI: 852 yaz"
+    p1 = plan([step("İlk", [{"kind": "file_contains", "params": {"path": "ilk.txt", "text": ilk_metin}}])],
+              [{"kind": "file_contains", "params": {"path": "ilk.txt", "text": ilk_metin}}])
+    p2 = plan([step("Yeni", [{"kind": "file_exists", "params": {"path": "yeni.txt"}},
+                             {"kind": "file_contains", "params": {"path": "yeni.txt", "text": yeni_metin}}])],
+              [{"kind": "file_contains", "params": {"path": "ilk.txt", "text": ilk_metin}},
+               {"kind": "file_contains", "params": {"path": "yeni.txt", "text": yeni_metin}}])
+    writes = {"İlk": 0, "Yeni": 0}
+
+    def ilk_worker(_attempt, rnd):
+        if rnd == 0:
+            writes["İlk"] += 1
+            return {"content": "", "tool_calls": [call("proje_yaz", path="ilk.txt", content=ilk_metin)]}
+        return done("ilk yazıldı")
+
+    def yeni_worker(_attempt, rnd):
+        if rnd == 0:
+            writes["Yeni"] += 1
+            return {"content": "", "tool_calls": [call("proje_yaz", path="yeni.txt", content=yeni_metin)]}
+        return done("yeni yazıldı")
+
+    w = Worker({"İlk": ilk_worker, "Yeni": yeni_worker})
+    eng, seen, _notes = engine([p1, p2], w, approver=lambda q, m: True)
+    marker = {"eng": eng, "mid": ""}
+    state = {"final_calls": 0, "injections": 0, "added": None, "inject_points": [], "events": []}
+    orig_run_all = te_verify.run_all
+
+    def wrapped_run_all(checks, ws, ctx=None):
+        cur = marker["eng"].get(marker["mid"]) if marker["mid"] else None
+        is_final = cur is not None and checks is cur.success_criteria
+        ev = {
+            "final": bool(is_final),
+            "phase": cur.phase if cur is not None else None,
+            "statuses": [s.status for s in cur.steps] if cur is not None else [],
+            "pending": cur.pending_notes() if cur is not None else [],
+            "inbox": [(n.get("text"), bool(n.get("applied"))) for n in cur.inbox] if cur is not None else [],
+        }
+        if is_final:
+            state["final_calls"] += 1
+            if state["injections"] == 0:
+                state["inject_points"].append({"phase": ev["phase"], "statuses": list(ev["statuses"]),
+                                               "pending": list(ev["pending"]), "inbox": list(ev["inbox"])})
+                state["added"] = marker["eng"].add_note(marker["mid"], not_metni)
+                state["injections"] += 1
+                ev["injected"] = state["added"]
+        res = orig_run_all(checks, ws, ctx)
+        ev["ok"] = [bool(r[1]) for r in res]
+        state["events"].append(ev)
+        return res
+
+    m0 = eng.start("notlu iki dosya", background=False)
+    marker["mid"] = m0.id
+    te_verify.run_all = wrapped_run_all
+    try:
+        m = eng.run(m0.id)
+    finally:
+        te_verify.run_all = orig_run_all
+
+    check(m.phase == "tamamlandı" and not m.failure_reason,
+          f"not final doğrulamada eklendi ve görev tamamlandı: {m.phase} {m.failure_reason}")
+    check(state["injections"] == 1 and state["added"] is True,
+          f"not yalnız bir kez, verify.run_all içinden eklendi: {state['injections']} {state['added']}")
+    check(state["final_calls"] == 2, f"iki final doğrulama yapıldı: {state['final_calls']}")
+    inj = state["inject_points"][0] if state["inject_points"] else {}
+    check(inj.get("phase") == "doğrulanıyor" and inj.get("statuses") == ["doğrulandı"]
+          and inj.get("pending") == [] and inj.get("inbox") == [],
+          f"not ancak ilk adım doğrulandıktan sonra, ilk final doğrulama sürerken eklendi: {inj}")
+    first_event = state["events"][0] if state["events"] else {}
+    check(first_event.get("final") is False and first_event.get("statuses") == ["çalışıyor"]
+          and first_event.get("inbox") == [] and "injected" not in first_event,
+          f"not adım doğrulaması sırasında eklenmedi: {first_event}")
+
+    check([s.title for s in m.steps] == ["İlk", "Yeni"], f"doğrulanmış adım korundu: {[s.title for s in m.steps]}")
+    check([s.status for s in m.steps] == ["doğrulandı", "doğrulandı"],
+          f"iki adım da doğrulandı: {[s.status for s in m.steps]}")
+    check(len(m.steps[0].attempts) == 1 and m.steps[0].attempts[0].get("ok") is True,
+          f"ilk adım yeniden çalıştırılmadı: {m.steps[0].attempts}")
+    check(writes == {"İlk": 1, "Yeni": 1}, f"yazma yönlendirmeleri birer kez: {writes} ({w.calls})")
+    check(m.replans == 0, f"not yolu başarısız replan sayacına yazılmadı: {m.replans}")
+
+    finals = [e for e in state["events"] if e["final"]]
+    last_final = finals[-1] if finals else {}
+    check(len(finals) == 2 and last_final.get("phase") == "doğrulanıyor"
+          and last_final.get("statuses") == ["doğrulandı", "doğrulandı"]
+          and last_final.get("pending") == [] and last_final.get("inbox") == [(not_metni, True)],
+          f"görev ancak yeni adım doğrulandıktan sonra tamamlandı: {last_final}")
+
+    check(not m.pending_notes(), f"bekleyen not kalmadı: {m.pending_notes()}")
+    check(len(m.inbox) == 1 and m.inbox[0].get("text") == not_metni and m.inbox[0].get("applied") is True,
+          f"not uygulandı olarak işaretlendi: {m.inbox}")
+    check(len(seen) == 2, f"planlayıcı iki kez çağrıldı: {len(seen)}")
+    check(not_metni in seen[1][-1]["content"] and "ERAY'IN EK İSTEKLERİ" in seen[1][-1]["content"],
+          f"ikinci plan notu içeriyor: {seen[1][-1]['content'][-400:]}")
+    check(not_metni not in seen[0][-1]["content"], "ilk plan notu içermiyor")
+    check([c.params.get("path") for c in m.success_criteria] == ["ilk.txt", "yeni.txt"],
+          f"son ölçütler iki artifact'ı kapsıyor: {m.success_criteria}")
+
+    ws = Path(m.workspace)
+    ilk_yol, yeni_yol = ws / "ilk.txt", ws / "yeni.txt"
+    ilk_okunan = ilk_yol.read_text(encoding="utf-8")
+    yeni_okunan = yeni_yol.read_text(encoding="utf-8")
+    check(ilk_okunan == ilk_metin, f"ilk.txt tam beklenen metin: {ilk_okunan!r}")
+    check(yeni_okunan == yeni_metin, f"yeni.txt tam beklenen metin: {yeni_okunan!r}")
+    check(ilk_yol.resolve() != yeni_yol.resolve(), "iki artifact ayrı dosyalar")
 
 
 def away_then_approve():
@@ -516,6 +684,38 @@ def background_cancel_early():
     check(eng.get(m.id).phase == "vazgeçildi", f"arka plan görevi durdu: {eng.get(m.id).phase}")
 
 
+def cancel_during_question():
+    p = plan([step("Yaz", [{"kind": "file_exists", "params": {"path": "a.txt"}}])],
+             [{"kind": "file_exists", "params": {"path": "a.txt"}}], questions=["Hangi renk başlasın?"])
+    w = Worker({"Yaz": lambda a, r: {"content": "", "tool_calls": [call("proje_yaz", path="a.txt", content="beyaz")]}
+                if r == 0 else done()})
+    entered, release = threading.Event(), threading.Event()
+
+    def asker(q, m):
+        entered.set()
+        assert release.wait(5), "asker serbest bırakılmadı"
+        return None
+
+    eng, _seen, notes = engine([p], w, approver=lambda q, m: True, asker=asker)
+    m0 = eng.start("sorulu iş", background=False)
+    result = {}
+
+    def run_it():
+        result["m"] = eng.run(m0.id)
+
+    t = threading.Thread(target=run_it)
+    t.start()
+    check(entered.wait(5), "görev askere sordu")
+    check(eng.cancel(m0.id, "Eray vazgeçti"), "asker beklerken iptal edildi")
+    release.set()
+    t.join(10)
+    check(not t.is_alive(), "görev iş parçacığı bitti")
+    m = eng.get(m0.id) or result["m"]
+    check(m.phase == "vazgeçildi", f"iptal asker cevabı yokken de vazgeçildi: {m.phase} {m.failure_reason}")
+    check(notes and notes[-1]["kind"] == "cancelled", f"cancelled bildirimi gönderildi: {notes}")
+    check(not w.calls, f"işçi hiç çağrılmadı: {w.calls}")
+
+
 def voice_policy():
     from core.task_engine.mission import Mission
     from core.task_engine.voice import VoicePolicy
@@ -544,10 +744,13 @@ def main():
     mission_cost_scope()
     cancel_kills_children()
     note_midway()
+    late_note_after_plan_snapshot()
+    note_during_final_verify()
     away_then_approve()
     no_channel_denies()
     blocking_question()
     background_cancel_early()
+    cancel_during_question()
     voice_policy()
     print(f"GOREV MOTORU S4 TESTI GECTI ({PASS} kontrol)")
 

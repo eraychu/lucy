@@ -114,6 +114,19 @@ def main() -> None:
                         "effect_unverified": 0, "effect_failed": 0, "not_applicable": 0, "skipped": 0,
                         "interrupted": 0, "failed": 0}, snap
 
+        # A write that the local tool explicitly skipped because the content was already
+        # identical must not stop the whole turn as an unverified physical effect.
+        same = tmp / "same.txt"
+        local.write_file(str(same), "aynı")
+        same_args = {"path": str(same), "content": "aynı"}
+        proof = effect_verify.TurnEvidence()
+        with effect_verify.per_call() as ev:
+            res = effect_verify.dispatch(
+                lambda n, a, q: local.write_file(a["path"], a["content"]), "write_file", same_args, "")
+        proof.observe("write_file", same_args, ev, res)
+        assert res.startswith("Değişiklik yok:"), res
+        assert not proof.uncertain.is_set() and not proof.missing.is_set(), proof.uncertainty_message()
+
         empty = tmp / "empty.txt"
 
         def real_empty():

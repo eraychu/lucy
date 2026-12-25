@@ -442,7 +442,7 @@ class ConsciousnessSnapshot:
         # Beden/dürüstlük kuralları ÖNCE, uzun cümle listeleri SONA: BLOCK_MAX sınırı yalnız listeyi
         # kısaltır (eskiden "yapamadığın eylemler" satırı kesilip düşüyordu).
         inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
-        tail = [f"- Son iç seslerin: {inner}"]
+        tail = [f"- Son iç seslerin: (seslendirdiğin sözler) {inner}"]
         # Her last sentences are already in the durable "Eray'a son söylediklerin" line above (same sentences, cap 120);
         # only the ones it does not hold are listed here, and the item is left out when it holds them all.
         recent = self.recent_block(shown_in=said)
@@ -450,10 +450,9 @@ class ConsciousnessSnapshot:
             tail.append(f"- Son cümlelerin, yeniden eskiye (BUNLARI ASLA TEKRAR ETME): {recent}")
         return _assemble(lines, absence_at, tail)
 
-    # mood-line lines the lean turn block leaves out: the header, the long-form grievance / trend / tone lines and the rule
+    # mood-line lines the lean turn block leaves out: the header, the long-form grievance / trend lines and the rule
     # (the rule is said once in the static prompt, `core/turn/lean_context`)
-    _LEAN_MOOD_DROP = ("[DUYGULARIM", "- KURAL", "- Kırgınlık", "- Son yarım saat", "- Eray'ın son konuşmalarının tonu",
-                       "- Eray'ın şu anki hâli")
+    _LEAN_MOOD_DROP = ("[DUYGULARIM", "- KURAL", "- Kırgınlık", "- Son yarım saat", "- Davranış")
 
     def lean_lines(self) -> list[str]:
         """The lean turn block's own state (design 2026-12-14 §1 items 5-6): the body in one fact line (plus her proven
@@ -477,7 +476,13 @@ class ConsciousnessSnapshot:
                 _swallowed()
         mood = [ln for ln in str(self.mood_line or "").splitlines() if ln.strip()]
         if any(ln.startswith("[DUYGULARIM") for ln in mood):
-            out.extend(ln[:240] for ln in mood if not ln.startswith(self._LEAN_MOOD_DROP) and not ln.startswith("- Davranış"))
+            for line in mood:
+                if line.startswith(self._LEAN_MOOD_DROP):
+                    continue
+                # A speculative turn may still be looking at the previous appraisal.
+                line = line.replace("- Eray'ın şu anki hâli:", "- Eray'ın hâline dair son izlenimin:")
+                line = line.replace("- Eray'ın son konuşmalarının tonu:", "- Son konuşmaların tonu hakkındaki izlenimin:")
+                out.append(line[:240])
         elif mood:   # affect v2 off: the older mood prompt, kept short
             out.append(" ".join(mood)[:300])
         return out

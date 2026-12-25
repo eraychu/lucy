@@ -413,19 +413,47 @@ def progress(gorev_id: str) -> str:
     return m.progress_line() if m is not None else ""
 
 
-def list_lines() -> list[str]:
-    """Eray's engine missions known to the ledger, for `list_background_tasks` (registry status, read now)."""
+def list_lines(last: int = 10) -> list[str]:
+    """Eray's engine missions known to the ledger, for `list_background_tasks` (registry status, read now).
+
+    Every active mission stays listed even when its ledger row is older than the newest `last` rows. Old rows
+    already retired from the live store are answered from the ledger / live-file presence instead of parsing the
+    expensive done/ archive."""
     eng = _S["engine"]
     if eng is None:
         return []
     from core.mind import commitments
+    from core.task_engine.mission import INACTIVE
 
-    out = []
-    for item in commitments.mission_items()[-10:]:
-        m = eng.get(str(item.get("gorev_id") or "")) if item.get("gorev_id") else None
-        if m is not None:
-            out.append(f"- {m.id} (iş {item['id']}) [{m.phase}] {str(item.get('goal') or m.goal)[:60]} :: "
-                       f"{m.progress_line()[:160]}")
+    items = commitments.mission_items()
+    recent = items[-last:] if last > 0 else []
+    recent_ids = {str(i.get("gorev_id") or "") for i in recent if i.get("gorev_id")}
+    retired = {"yapıldı", "başarısız", "vazgeçildi"}   # terminal ledger states: the mission is inactive and archived
+    live = getattr(eng, "_live", None)
+    store = getattr(eng, "store", None)
+    path_of = getattr(store, "_path", None)
+    out, seen = [], set()
+    for item in items:
+        gid = str(item.get("gorev_id") or "")
+        if not gid or gid in seen:
+            continue
+        recent_row = gid in recent_ids
+        known = live.get(gid) if isinstance(live, dict) else None
+        known_active = known is not None and known.phase not in INACTIVE
+        if not recent_row and str(item.get("status") or "") in retired and not known_active:
+            continue
+        if not recent_row and not known_active and isinstance(live, dict) and callable(path_of):
+            try:
+                if not path_of(gid).exists():
+                    continue   # done/ only: no live file to read, so don't pull the archive for an old row
+            except (OSError, TypeError, ValueError, AttributeError):
+                pass
+        m = eng.get(gid)
+        if m is None or (not recent_row and m.phase in INACTIVE):
+            continue
+        seen.add(gid)
+        out.append(f"- {m.id} (iş {item['id']}) [{m.phase}] {str(item.get('goal') or m.goal)[:60]} :: "
+                   f"{m.progress_line()[:160]}")
     return out
 
 
@@ -453,6 +481,34 @@ def _resolve(key: str) -> tuple[str, dict | None]:
 def owns(key: str) -> bool:
     """Is `key` an engine mission (or its ledger job) of this process? False while the engine is off."""
     return _S["engine"] is not None and bool(_resolve(key)[0])
+
+
+def redirect_job(job_id: str, text: str) -> bool:
+    """Route an understood user correction to exactly one live background job's inbox."""
+    from core.mind import commitments
+    from perception.remote_input import channel_of
+
+    eng = _S["engine"]
+    if eng is None or not str(text or "").strip():
+        return False
+    try:
+        job = commitments.job_item(str(job_id or "").strip())
+        if not job or job.get("kind") != "gorev" or job.get("status") != commitments.RUNNING:
+            return False
+        mid = str(job.get("gorev_id") or "")
+        mission = eng.get(mid) if mid else None
+        if mission is None or mission.task_id != job["id"] or not _eray_mission(mission) or not _thread_alive(eng, mid):
+            return False
+        accepted = eng.add_note(mid, text, user_channel=channel_of(text))
+    except (OSError, TypeError, ValueError, AttributeError, RuntimeError):
+        _swallowed()
+        return False
+    if accepted:
+        try:
+            commitments.extend(str(job["id"]), text)
+        except (OSError, TypeError, ValueError, AttributeError, RuntimeError):
+            _swallowed()   # the mission's durable inbox already accepted it
+    return accepted
 
 
 # ---------------------------------------------------------------- kontrol (contracts.py §2)

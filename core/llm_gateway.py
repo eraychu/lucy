@@ -23,6 +23,8 @@ import os
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from openai import OpenAI
 
@@ -30,6 +32,7 @@ from core import metrics
 from core.budget_pause import BudgetPaused, scoped_own, work_scope  # noqa: F401 — re-exported
 from core.jarvis_log import get_logger
 from core.model_policy import chain_for, infer_provider, is_claude_provider, price_for
+from core.turn import request_trace, telemetry
 
 log = get_logger("llm")
 
@@ -62,7 +65,7 @@ def _stream_timeout(total: float):
     try:
         import httpx
         return httpx.Timeout(total, connect=min(5.0, total), read=min(STREAM_READ_TIMEOUT, total))
-    except Exception:
+    except (ImportError, AttributeError, TypeError, ValueError):
         return total
 
 _LOCK = threading.Lock()
@@ -70,6 +73,31 @@ _slots: dict[str, list["_Slot"]] = {}
 _rr: dict[str, int] = {}
 _LAST_SERVED = threading.local()
 _SPINE_RETRY_DELAYS = (0.35, 0.8)
+
+
+class _ChatProvider:
+    def __init__(self):
+        self.provider = ""
+        self.active = True
+
+    def note(self, provider: str) -> None:
+        if self.active:
+            self.provider = provider
+
+
+_CHAT_PROVIDER: ContextVar[_ChatProvider | None] = ContextVar("lucy_chat_provider", default=None)
+
+
+@contextmanager
+def observe_chat_provider():
+    """Observe the latest provider that returned a chat response in this scope."""
+    seen = _ChatProvider()
+    token = _CHAT_PROVIDER.set(seen)
+    try:
+        yield seen
+    finally:
+        seen.active = False
+        _CHAT_PROVIDER.reset(token)
 
 
 def last_served() -> tuple[str, str] | None:
@@ -194,6 +222,7 @@ class _Slot:
         else:
             # max_retries=0: SDK'nın kendi tekrar denemesi zaman aşımını 3'e katlıyordu (critic 26 sn asılı kaldı).
             self.client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+        request_trace.install_hook(self.client, wrapped=is_claude_provider(provider))
         self.cooldown = 0.0
         self.errors = 0
         self.calls = 0
@@ -623,6 +652,12 @@ _PRIVATE_MARKS = (_EFFORT_MARK, _THINK_MARK, _NOCACHE_MARK)
 
 
 _DEPLOY_CHAT_EFFORT = {"low": "none", "medium": "none", "high": "high", "xhigh": "max", "max": "max"}
+
+
+def same_chat_effort(provider: str, before: str, after: str) -> bool:
+    """Whether two turn effort levels have a known identical provider mapping."""
+    return (provider == "deploy" and before in _DEPLOY_CHAT_EFFORT
+            and _DEPLOY_CHAT_EFFORT[before] == _DEPLOY_CHAT_EFFORT.get(after))
 
 
 def _extract_effort_mark(messages: list) -> str:
@@ -1130,7 +1165,7 @@ class _Resp:
         self.usage = usage
 
 
-def _stream_iter(purpose, start_index, kw, timeout, chain):
+def _stream_iter(purpose, start_index, kw, timeout, chain, trace_ctx=None, seen=None):
     """Akışı zincirdeki adaylar üzerinden dener; ilk parça gelmeden hata olursa sonrakine geçer."""
     last = None
     for idx in range(start_index, len(chain)):
@@ -1148,10 +1183,19 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
         t0 = time.monotonic()
         got = False
         usage = None
+        trace = request_trace.start(trace_ctx, provider, idx + 1, True, kw2)
+        outcome = "error"
+        ended = None
         try:
-            stream = slot.client.chat.completions.create(timeout=_stream_timeout(timeout), stream=True, **kw2)
+            stream = request_trace.dispatch(trace, slot.client.chat.completions.create,
+                                            timeout=_stream_timeout(timeout), stream=True, **kw2)
             try:
                 for chunk in stream:
+                    if not got:
+                        if trace is not None:
+                            trace.first_chunk()
+                        if seen is not None:
+                            seen.note(provider)
                     got = True
                     u = getattr(chunk, "usage", None)
                     if u is not None:
@@ -1161,12 +1205,17 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
                 # The reader closed the stream early (the speculative chat stream discarded when understanding says
                 # "tool", a barge-in): the provider still bills the prompt and the output so far, but no usage chunk
                 # came. 2026-11-30: every tool turn started such a stream and its cost was in no ledger.
+                outcome = "closed"
+                ended = time.monotonic() if trace is not None else None
                 _record_partial(slot, purpose, model_name, usage, stream)
                 raise
+            ended = time.monotonic() if trace is not None else None
             _record(slot, purpose, model_name, t0, _Resp(usage), ok=True)
             _note_served(chain, idx, provider, model_name, purpose, explicit=explicit_pair(kw.get("model")))
+            outcome = "ok" if got else "empty"
             return
         except Exception as exc:
+            ended = time.monotonic() if trace is not None else None
             last = exc
             _record(slot, purpose, model_name, t0, None, ok=False, exc=exc)
             if got:
@@ -1175,6 +1224,9 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
                 return
             log.warning(f"{purpose}: {provider}/{model_name} akışı başlamadı, sıradaki denenecek")
             continue
+        finally:
+            if trace is not None:
+                trace.finish(outcome, ended)
     if last is not None:
         raise last
     if allowed_providers() is not None:
@@ -1273,8 +1325,10 @@ def create(purpose="chat", timeout=None, **kw):
     if allowed_providers() is not None and not any(has_keys(p) for p, _ in chain):
         raise _isolation_error(purpose)
     timeout = timeout_for(purpose, timeout)
+    trace_ctx = telemetry.capture_context() if purpose == "chat" and telemetry.current_requests() is not None else None
+    seen = _CHAT_PROVIDER.get() if purpose == "chat" else None
     if stream:
-        return _stream_iter(purpose, 0, kw, timeout, chain)
+        return _stream_iter(purpose, 0, kw, timeout, chain, trace_ctx, seen)
 
     last = None
     request_fault = False   # Claude refused this request (400/413): the answer of a later candidate is not an outage
@@ -1293,8 +1347,9 @@ def create(purpose="chat", timeout=None, **kw):
         resp = None
         last_exc = None
         for attempt in range(max_retries + 1):
+            trace = request_trace.start(trace_ctx, provider, idx + 1, False, kw2)
             try:
-                resp = slot.client.chat.completions.create(timeout=timeout, **kw2)
+                resp = request_trace.dispatch(trace, slot.client.chat.completions.create, timeout=timeout, **kw2)
                 last_exc = None
                 break
             except Exception as exc:
@@ -1306,10 +1361,15 @@ def create(purpose="chat", timeout=None, **kw):
                     time.sleep(delay)
                     continue
                 break
+            finally:
+                if trace is not None:
+                    trace.finish("ok" if resp is not None else "error" if last_exc is not None else "empty")
         if last_exc is None and resp is not None:
             served = str(getattr(resp, "model", "") or "")
             served_model = served if (slot.provider == "anthropic" and served and served != model_name) else model_name
             _LAST_SERVED.pair = (provider, served_model)
+            if seen is not None:
+                seen.note(provider)
             _record(slot, purpose, model_name, t0, resp, ok=True)
             _note_served(chain, idx, provider, model_name, purpose, request_fault, explicit=explicit_pair(kw.get("model")))
             return resp

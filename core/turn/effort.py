@@ -18,7 +18,8 @@ already judged (ADR-043, no word lists):
   The same-call-same-result loop (`core/loop_fuse`), the gateway's runaway fuse, ESC/cancel and the budgets sit beside it.
 
 The level reaches the provider as a marker on an OpenAI-format message (`_lucy_effort`); the Claude adapter renders it
-as a per-message `output_config.effort` (cache-preserving), other providers drop it (`llm_gateway._prepare`).
+as a per-message `output_config.effort` (cache-preserving). Deploy maps chat levels to `reasoning_effort`;
+low and medium have the same effect there. The lane checks the provider that actually began the response.
 The thresholds are engineering limits of one turn's tool loop, not behaviour quotas (ADR-044).
 """
 from __future__ import annotations
@@ -70,6 +71,12 @@ def for_turn(anlam, tool_lane: bool) -> str:
     if anlam is None:
         return TOOL_DEFAULT if tool_lane else CHAT_DEFAULT
     level = DEPTH.get(getattr(anlam, "derinlik", "") or "") or (TOOL_DEFAULT if tool_lane else CHAT_DEFAULT)
+    # Deploy maps both low and medium to no reasoning. Resolve linked statements before speaking.
+    if not tool_lane and getattr(anlam, "kime", "") == "lucy":
+        from core.understanding.turn_facts import source_reading
+
+        if source_reading(anlam):
+            level = at_least(level, "high")
     goals = tuple(getattr(anlam, "hedefler", ()) or ())
     for g in goals:
         level = at_least(level, _FLOORS.get(getattr(g, "yetenek", ""), "low"))

@@ -2,8 +2,7 @@
 
 Never retries, probes disk or trusts result text. It wraps one real dispatch,
 emits allowlisted telemetry and derives effect_status only from an in-dispatch
-contextvar marker that tools.local sets after an actual verified readback
-(write_file/edit_file). Unknown or missing evidence stays unverified; read-only
+contextvar marker set by the executing tool after an actual verified readback. Unknown or missing evidence stays unverified; read-only
 tools are not_applicable via chain._reads.
 """
 from __future__ import annotations
@@ -23,6 +22,9 @@ def _norm_target(value) -> str:
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()
     text = "".join(ch for ch in text if unicodedata.category(ch) not in ("Mn", "Cf"))
     return " ".join(text.split())
+
+
+_NO_EFFECT_PREFIXES = ("Değişiklik yok:",)
 
 
 class TurnEvidence:
@@ -64,6 +66,11 @@ class TurnEvidence:
             if target:
                 with self._lock:
                     self._unsafe_click_targets.add(target)
+            return
+        result_text = tool_result.unwrap(result).lstrip()
+        if name in ("write_file", "edit_file") and result_text.startswith(_NO_EFFECT_PREFIXES):
+            # The local tool proved that it skipped the write because the target already
+            # contained the requested content. There is no physical effect to read back.
             return
         live = name == "live_control" and str(args.get("action")).strip().lower() == "run"
         guarded = name in ("type_into_ui_element", "click_ui_element", "edit_file",
@@ -110,7 +117,7 @@ _EVIDENCE = contextvars.ContextVar("lucy_effect_evidence", default=None)
 
 
 def mark_verified(tool: str) -> None:
-    """Set evidence ONLY after a real successful readback in tools.local."""
+    """Set evidence ONLY after a real successful readback."""
     marker = _EVIDENCE.get()
     if marker is not None:
         marker.tool = str(tool or "")
@@ -148,7 +155,8 @@ def _effect(name, args, marker):
 
     if chain._reads(name, args):
         return NOT_APPLICABLE, "read_only"
-    if marker is not None and marker.tool == str(name or "") and marker.tool in ("write_file", "edit_file", "type_into_ui_element", "live_control"):
+    if marker is not None and marker.tool == str(name or "") and marker.tool in (
+            "write_file", "edit_file", "make_qr", "type_into_ui_element", "live_control"):
         return VERIFIED, "readback_verified"
     return UNVERIFIED, "no_evidence"
 

@@ -944,6 +944,54 @@ def _clip_to_virtual(rect) -> tuple:
     return (x0, y0, max(0, x1 - x0), max(0, y1 - y0))
 
 
+def _capture_exclusion() -> bool | None:
+    """Öndeki pencerenin yakalama dışlaması (`core.hands.screen.Env`): True = kendi penceresi yakalamadan gizli,
+    False = ekran kanıtı güvenli, None = durum okunamadı (import/Win32 hatası dahil; fail-closed)."""
+    try:
+        from core.hands.screen import Env
+
+        excluded = Env().foreground_capture_exclusion()
+        if excluded is False:
+            return False
+        return True if excluded is True else None
+    except Exception:  # noqa: BLE001 — ölçülemeyen kapı belirsizdir, güvenli sayılmaz
+        _swallowed()
+        return None
+
+
+def _capture_gate_refusal(name, available) -> dict | None:
+    """Piksel/OCR/raw yakalama öncesi kapı: False değilse (gizli ya da belirsiz) fail-closed hata döndürür."""
+    excluded = _capture_exclusion()
+    if excluded is False:
+        return None
+    if excluded is True:
+        what = ("EKRAN YAKALAMA HATASI: öndeki Lucy penceresi yakalamadan gizli olduğu için arkadaki uygulama "
+                "pikselleri hedef görüntüsü sayılamaz; UIA yerel ağaçla devam edilebilir.")
+    else:
+        what = ("EKRAN YAKALAMA HATASI: öndeki pencerenin yakalama durumu doğrulanamadığı için ekran kanıtı "
+                "reddedildi.")
+    return _failure(name, what, available)
+
+
+def _capture_target_refusal(win, name, available) -> dict | None:
+    """Pencere hedefli piksel/OCR/raw yakalama öncesi ön plan kapısı: hedef HWND önde değilse ya da ön plan
+    ölçülemiyorsa fail-closed hata döndürür; hedefi öne getirmez."""
+    if win is None:
+        return None
+    try:
+        front = _is_front(win.hwnd)
+    except Exception:  # noqa: BLE001 — ölçülemeyen ön plan güvenli sayılmaz
+        _swallowed()
+        what = (f"EKRAN YAKALAMA HATASI: hedef pencere «{win.title[:50]}» önde mi doğrulanamadığı için ekran "
+                "kanıtı reddedildi.")
+        return _failure(name, what, available)
+    if front:
+        return None
+    what = (f"EKRAN YAKALAMA HATASI: hedef pencere «{win.title[:50]}» önde değil; arkadaki pencerenin "
+            "pikselleri hedef görüntüsü sayılamaz. UIA yerel ağaçla devam edilebilir.")
+    return _failure(name, what, available)
+
+
 def capture(name, args, raw, available) -> dict:
     """read_text / screenshot / see. The MCP captures only the PRIMARY screen ("the capture region is outside the
     screen" for anything else). `window=` selects a window on any monitor: read_text answers from its UIA text first
@@ -975,10 +1023,22 @@ def capture(name, args, raw, available) -> dict:
                 src = "belge/metin alanı değeri" if any(d[2].strip() for d in snap.get("docs", ())) else "metin etiketleri"
                 return _reply(f"READ (UIA {src}, {len(text)} kar.; pencere {win.label()}; OCR gerekmedi)\n{text}")
         if on_primary:
+            refused = _capture_gate_refusal(name, available)
+            if refused is not None:
+                return refused
+            refused = _capture_target_refusal(win, name, available)
+            if refused is not None:
+                return refused
             if region is not None:
                 args.update(x=region[0], y=region[1], width=region[2], height=region[3])
             return _capture_raw(name, args, raw, available, win)
         if name == "read_text":
+            refused = _capture_gate_refusal(name, available)
+            if refused is not None:
+                return refused
+            refused = _capture_target_refusal(win, name, available)
+            if refused is not None:
+                return refused
             res = screen_text.ocr_region(*region, lang=str(args.get("lang") or ""))
             return _reply(screen_text.ocr_text(res, region), "error" in res)
         return _failure(name, f"{name} yalnız ana monitörü yakalar; istenen bölge {region} ana monitörün dışında. "

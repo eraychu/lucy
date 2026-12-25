@@ -1,10 +1,12 @@
 """12-16 long jobs: Lucy carries a long GUI job through a crash to the end, and a model outage waits instead of failing.
 
 - E2E: a 6-step fake window job (each step's hands add one part to a fake "Blender" window; each step is checked by the
-  `ekranda` screen judge on that window's tree) runs in a CHILD process through the real hooks/engine/step loop. The
-  child is hard-killed (TerminateProcess, like a crash) while step 4's hands are mid-way. A fresh process (this one)
-  starts as "right after a crash" (quiet start): no review at the greeting, then the stable-process review resumes the
-  job; step 4 is judged on the screen (not done) and re-run, steps 1-3 are never re-run, the job finishes verified.
+  `ekranda` screen judge on that window's tree) is started in a CHILD process through the real brain tool dispatch chain
+  (`ToolExecutorMixin._dispatch_tool("start_background_task", ...)` -> `core.arac` registry -> `_dispatch_legacy` ->
+  `hooks.start`) and runs through the real hooks/engine/step loop. The child is hard-killed (TerminateProcess, like a
+  crash) while step 4's hands are mid-way. A fresh process (this one) starts as "right after a crash" (quiet start): no
+  review at the greeting, then the stable-process review resumes the job; step 4 is judged on the screen (not done) and
+  re-run, steps 1-3 are never re-run, the job finishes verified.
 - A transient model outage (network, then credit) parks the worker's call and retries it; the job finishes. Eray is
   reached once for the credit block: away -> absence record + his phone (in her words, fake), the record shows the wait.
 - Units: outage classification, the scope's stop, executor long mode, `liveness.busy_here`, the screen judge (tree first,
@@ -120,18 +122,30 @@ def _reader(screen: Path):
     return read
 
 
-class _Jarvis:
+from core.brain_exec import ToolExecutorMixin   # noqa: E402 - project root/env flags are set above
+
+
+class _Jarvis(ToolExecutorMixin):
     def __init__(self):
         self.tool_definitions = [{"type": "function", "function": {"name": n, "parameters": {}}}
                                  for n in ("web_search", "start_background_task", "run_powershell")]
-        self.dispatched = []
-
-    def _dispatch_tool(self, name, args, question=""):
-        self.dispatched.append(name)
-        return f"ok:{name}"
+        self._agent_task_id = ""
+        self._turn_plan = None
+        self._turn_cancel = None
 
     def _execute_tool(self, *a, **k):
         raise AssertionError("a mission reached the live turn's gated _execute_tool")
+
+
+def _start_via_dispatch(jarvis, goal: str, title: str = "") -> tuple[str, str]:
+    """Start a mission through the real brain tool path and return its tool result and mission id."""
+    out = jarvis._dispatch_tool("start_background_task", {"task_prompt": goal, "title": title})
+    if not str(out).startswith("Arka plan görevi başlatıldı -> ID: "):
+        raise AssertionError(f"the engine did not start the mission through dispatch: {out!r}")
+    match = re.search(r"ID: (\S+)", str(out))
+    if not match:
+        raise AssertionError(f"start response carries no mission id: {out!r}")
+    return out, match.group(1)
 
 
 def _paths(d: Path) -> dict:
@@ -141,6 +155,7 @@ def _paths(d: Path) -> dict:
 
 # ---------------------------------------------------------------- child process (phase 1: runs until killed)
 def _child(base: str) -> None:
+    from core.arac import kayit
     from core.loop_fuse import Fuse
     from core.mind import commitments, pending
     from core.task_engine import hooks, model_wait, screen_judge
@@ -152,17 +167,22 @@ def _child(base: str) -> None:
     screen_judge.read = _reader(p["screen"])
     model_wait.create = _judge_model(p["screen"])
     calls: list = []
-    hooks.build(_Jarvis(), store=MissionStore(str(p["store"])), planner_llm=lambda msgs: _plan_json(),
+    arac = kayit.get("start_background_task")
+    if (arac is None or not (arac.kanallar & kayit.BEYIN_KANALLARI)
+            or kayit.modul("start_background_task") != "gorev"):
+        raise AssertionError("start_background_task is not the real core/arac brain tool")
+    jarvis = _Jarvis()
+    hooks.build(jarvis, store=MissionStore(str(p["store"])), planner_llm=lambda msgs: _plan_json(),
                 worker=_worker(), hands=_hands(p["screen"], p["marker"], calls, die_at=CUT_AT),
                 ws_base=str(p["ws"]), env_text="- Windows", progress_judge=lambda m: "surdur", fuse_root=Fuse("test"))
-    out = hooks.start("Blender'da modeli bitir, ben gelene kadar", None, title="Blender modeli")
-    mid = re.search(r"ID: (\S+)", out).group(1)
+    _out, mid = _start_via_dispatch(jarvis, "Blender'da modeli bitir, ben gelene kadar", "Blender modeli")
     p["mid"].write_text(mid, encoding="utf-8")
     time.sleep(600)   # killed long before this
 
 
 # ---------------------------------------------------------------- tests
-def long_gui_job_survives_crash():
+def long_gui_job_via_real_dispatch_survives_crash():
+    """A long GUI job started in the child through the real brain dispatch -> registry -> hooks chain survives a crash."""
     from core.loop_fuse import Fuse
     from core.mind import commitments, pending
     from core.task_engine import hooks, model_wait, screen_judge
@@ -682,7 +702,8 @@ if __name__ == "__main__":
     tests = [classify_and_scope, llm_gateway_billing_retry, executor_long_mode, busy_here_marks_own_loop,
              screen_judge_unit, desk_blocked_route, phone_only_on_the_real_lucy, hands_crash_is_a_result,
              planner_reasks_with_low_thinking,
-             gui_step_has_no_outer_gate, model_outage_waits_and_reaches_eray, long_gui_job_survives_crash,
+             gui_step_has_no_outer_gate, model_outage_waits_and_reaches_eray,
+             long_gui_job_via_real_dispatch_survives_crash,
              alt_path_reported_and_planner_rule, hooks_start_and_review_deduplicated, mission_load_follows_a_concurrent_retirement]
     for fn in tests:
         fn()

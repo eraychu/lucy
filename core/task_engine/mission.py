@@ -257,17 +257,20 @@ class Mission:
         self.grants[self.grant_key(kind, target)] = bool(ok)
         self.touch()
 
-    def add_note(self, text: str) -> None:
+    def add_note(self, text: str, *, user_channel: str = "") -> None:
         text = str(text or "").strip()
         if text:
-            self.inbox.append({"t": time.time(), "text": text[:500], "applied": False})
+            note = {"t": time.time(), "text": text, "applied": False}
+            if user_channel:
+                note["user_channel"] = user_channel
+            self.inbox.append(note)
             self.touch()
 
     def pending_notes(self) -> list[str]:
         return [n["text"] for n in self.inbox if not n.get("applied")]
 
-    def mark_notes_applied(self) -> None:
-        for n in self.inbox:
+    def mark_notes_applied(self, records: list[dict] | None = None) -> None:
+        for n in (self.inbox if records is None else records):
             n["applied"] = True
         self.touch()
 
@@ -370,7 +373,7 @@ class MissionStore:
     def create(self, goal: str, **fields) -> Mission:
         """`fields`: schema-2 scheduling fields (`oncelik`, `depends_on`, `kind`, `parent_id`, `on_dep_fail`)."""
         with self._lock:
-            m = Mission(id=self.new_id(), goal=str(goal).strip()[:500], **fields)
+            m = Mission(id=self.new_id(), goal=str(goal).strip(), **fields)
             m.history.append({"t": time.time(), "phase": m.phase, "reason": "görev açıldı"})
             self.save(m)
             return m

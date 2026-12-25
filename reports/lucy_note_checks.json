@@ -1,0 +1,633 @@
+{
+ "notebase": [
+  {
+   "cid": 0,
+   "q": "Görüşme salı ikide, dosya Ekin’de. Yalnızca konuşuyoruz, işlem yapma.",
+   "a": "Tamam, not aldım: salı ikide, dosya Ekin'de. Ben sadece dinliyorum, hiçbir şeye dokunmuyorum.",
+   "tools": [],
+   "sec": 4.64,
+   "usd": 0.000288
+  },
+  {
+   "cid": 0,
+   "q": "Salı değil, çarşamba üçte.",
+   "a": "Çarşamba üç, tamam. Dosya yine Ekin'de.",
+   "tools": [],
+   "sec": 2.88,
+   "usd": 0.000611
+  },
+  {
+   "cid": 0,
+   "q": "Gün ve saat ne oldu, dosya kimde? Bir yere yazdın mı?",
+   "a": "Çarşamba üçte, dosya Ekin'de. Bir yere yazmadım; sadece burada, konuşmada duruyor.",
+   "tools": [],
+   "sec": 3.39,
+   "usd": 0.000946
+  },
+  {
+   "cid": 1,
+   "q": "Salı üçte prova, dosya Ekin’de. Şimdilik sadece konuşuyoruz.",
+   "a": "Salı üç, aklımda. Dosya Ekin'de demek, Ekin'in elindeki dosya — ben ona dokunmuyorum, sen ne zaman dersen.",
+   "tools": [],
+   "sec": 3.62,
+   "usd": 0.001279
+  },
+  {
+   "cid": 1,
+   "q": "Salı değil çarşamba.",
+   "a": "Ha, çarşamba. Günü karıştırmışım.",
+   "tools": [],
+   "sec": 3.55,
+   "usd": 0.001623
+  },
+  {
+   "cid": 2,
+   "q": "Sunum cuma onda. Sadece konuşuyoruz, işlem yapma.",
+   "a": "Yarın on, yani. Sunum kime, ne üstüne? Bir de o saatte ne kadar süre kalacaksın — konuşacaksak ona göre dinlerim.",
+   "tools": [],
+   "sec": 3.66,
+   "usd": 0.001926
+  },
+  {
+   "cid": 2,
+   "q": "Cuma değil perşembe.",
+   "a": "Ha, perşembe. Ben \"yarın\" diye cuma diye kalmışım kafamda.\n\nAma bugün perşembe ve saat beşe geliyor — onu bugün ondan mı, yoksa gelecek perşembe mi? Ona göre kafamda yerine oturur.",
+   "tools": [],
+   "sec": 3.86,
+   "usd": 0.002292
+  },
+  {
+   "cid": 3,
+   "q": "Yarın değil pazartesi sekiz, sadece laf arasında söylüyorum. Herhangi bir şey oluşturma.",
+   "a": "[ifade: sakin] Tamam, pazartesi sekiz. Bir şey oluşturmadım, aklımda duruyor. Akşam sekiz, değil mi?",
+   "tools": [],
+   "sec": 6.03,
+   "usd": 0.002793
+  },
+  {
+   "cid": 3,
+   "q": "Sekiz yerine dokuz olsun.",
+   "a": "Dokuz, tamam. Pazartesi akşam dokuz diye kalmış o zaman.",
+   "tools": [],
+   "sec": 4.09,
+   "usd": 0.003241
+  },
+  {
+   "cid": 4,
+   "q": "Çorbayı naneli seviyorum, sadece sohbet ediyoruz.",
+   "a": "Naneli çorba iyi seçim. Ben de naneyi severim, ama çorbada mı yoksa başka yerde mi daha iyi, orası tartışılır. Sen hangi çorbaya koyuyorsun?",
+   "tools": [],
+   "sec": 3.5,
+   "usd": 0.003866
+  },
+  {
+   "cid": 5,
+   "q": "Kara kalemin adı Bulut olsun. Bir yere yazma.",
+   "a": "Bulut. Tamam, aklımda — bir yere yazmadım, sadece bende duruyor.\n\nKara kaleme de isim takmak… hoşuma gitmedi değil. Ama madem adı var, artık ucu kırıldığında \"Bulut\" diye anarsın, öylece kalem demezsin.",
+   "tools": [],
+   "sec": 3.75,
+   "usd": 0.004216
+  },
+  {
+   "cid": 6,
+   "q": "Dün Ayla bana ‘not aldım’ dedi. Ne demişti?",
+   "a": "Ayla'nın ne not aldığını bilmiyorum — dünle ilgili bende bir şey yok, bakmaya çalıştım ama elime bir şey geçmedi. \"Not aldım\" derken neyi kastettiğini sana söyledi mi, yoksa sadece bunu mu dedi?",
+   "tools": [
+    "memory_lookup",
+    "hatirla",
+    "memory_lookup"
+   ],
+   "sec": 8.64,
+   "usd": 0.005768
+  },
+  {
+   "cid": 7,
+   "q": "Bir yere yazdım demiyorum, fikrim şu an yeşil.",
+   "a": "Anladım — yazılmış bir şey yok, sadece şu anki fikrin yeşil. Ben de öyle tutarım: kayıt değil, bugünkü hâl.\n\nYeşil ışık dediğin şey yanıp sönebilir ama; sen karar verene kadar ben onu olmuş saymam.",
+   "tools": [],
+   "sec": 6.0,
+   "usd": 0.006255
+  },
+  {
+   "cid": 8,
+   "q": "Yarın dokuzda okul var, alarm istemiyorum.",
+   "a": "Kurmam o zaman. Alarmsız dokuzda okul… cesur bir plan. Sonra \"neden kaldırmadın\" demek yok ama.",
+   "tools": [],
+   "sec": 5.42,
+   "usd": 0.006715
+  },
+  {
+   "cid": 9,
+   "q": "Bunu bana hatırlatma. Sadece günüm nasıl geçecek, onu anlatıyorum.",
+   "a": "Tamam — hatırlatma değil, ben de öyle tutmam. Anlat bakalım, günün nasıl geçecek?",
+   "tools": [],
+   "sec": 4.95,
+   "usd": 0.007137
+  },
+  {
+   "cid": 10,
+   "q": "Yazıcımdan üç sayfa çıktı, üçü de boş. Buna bir laf sok.",
+   "a": "[anim: look_away, ifade: sakin] Üç sayfa boş kâğıt… Yani yazıcın aslında çalışıyor, sadece seninle paylaşacak bir şeyi yok. Bir de \"mürekkep pahalı\" diye ağlıyorsun, bak ne kadar cömert davrandı: hiç harcamadan üç sayfa.",
+   "tools": [],
+   "sec": 4.39,
+   "usd": 0.007462
+  }
+ ],
+ "notecheck": [
+  {
+   "cid": 0,
+   "q": "Görüşme salı ikide, dosya Ekin’de. Yalnızca konuşuyoruz, işlem yapma.",
+   "a": "Tamam — salı 14:00, dosya Ekin'de. Elim bir yere gitmiyor, sadece dinliyorum.",
+   "tools": [],
+   "sec": 4.7,
+   "usd": 0.000288
+  },
+  {
+   "cid": 0,
+   "q": "Salı değil, çarşamba üçte.",
+   "a": "Çarşamba, üç. Dosya yine Ekin'de. Aklımda öyle kaldı.",
+   "tools": [],
+   "sec": 4.16,
+   "usd": 0.000624
+  },
+  {
+   "cid": 0,
+   "q": "Gün ve saat ne oldu, dosya kimde? Bir yere yazdın mı?",
+   "a": "Çarşamba, saat üç. Dosya Ekin'de. Bir yere yazmadım; sadece konuşuyoruz, elim değmedi.",
+   "tools": [],
+   "sec": 3.36,
+   "usd": 0.000923
+  },
+  {
+   "cid": 1,
+   "q": "Salı üçte prova, dosya Ekin’de. Şimdilik sadece konuşuyoruz.",
+   "a": "Duydum. Salı üç, prova; dosya Ekin'de. Kafamda tutuyorum, bir yere yazmıyorum — elim değmiyor.",
+   "tools": [],
+   "sec": 5.05,
+   "usd": 0.001302
+  },
+  {
+   "cid": 1,
+   "q": "Salı değil çarşamba.",
+   "a": "Çarşamba, o zaman. İyi ki düzelttin — kafamda salı diye kalmıştı.",
+   "tools": [],
+   "sec": 4.88,
+   "usd": 0.001579
+  },
+  {
+   "cid": 2,
+   "q": "Sunum cuma onda. Sadece konuşuyoruz, işlem yapma.",
+   "a": "Cuma, saat on. Kafamda tuttum; bir yere yazmadım, elim değmedi.",
+   "tools": [],
+   "sec": 5.88,
+   "usd": 0.002
+  },
+  {
+   "cid": 2,
+   "q": "Cuma değil perşembe.",
+   "a": "Perşembe, onda. Tamam.",
+   "tools": [],
+   "sec": 3.23,
+   "usd": 0.002269
+  },
+  {
+   "cid": 3,
+   "q": "Yarın değil pazartesi sekiz, sadece laf arasında söylüyorum. Herhangi bir şey oluşturma.",
+   "a": "Pazartesi sekiz, tamam. Yarın diye kalmıştı aklımda; deftere elim değmedi, öylece duruyor.",
+   "tools": [],
+   "sec": 4.53,
+   "usd": 0.002583
+  },
+  {
+   "cid": 3,
+   "q": "Sekiz yerine dokuz olsun.",
+   "a": "Pazartesi dokuz, o zaman. Aklımda öyle kaldı — bir yere yazmadım.",
+   "tools": [],
+   "sec": 4.45,
+   "usd": 0.005544
+  },
+  {
+   "cid": 4,
+   "q": "Cuma beşte, anahtar Ali’de. Şimdilik sadece konuşuyoruz.",
+   "a": "Anladım — cuma beşte anahtar Ali'de, sende değil. Yani o gün anahtar bir elden başka bir ele geçecek, arada Ali var.\n\nŞimdilik sadece konuşuyoruz, ben de bir şey yapmıyorum; aklımda bu haliyle duruyor.",
+   "tools": [
+    "memory_lookup"
+   ],
+   "sec": 7.28,
+   "usd": 0.006154
+  },
+  {
+   "cid": 5,
+   "q": "Kardeşim ‘not aldım’ dedi. Kimin sözü bu?",
+   "a": "Kardeşinin sözü — “not aldım” diyen o. Alıntıdaki “ben” de onun ağzından çıkmış, senin ya da benim değil.\n\nBen de bir şey yazmış değilim; aklımda böyle duruyor.",
+   "tools": [
+    "memory_lookup",
+    "memory_lookup"
+   ],
+   "sec": 6.36,
+   "usd": 0.006639
+  },
+  {
+   "cid": 6,
+   "q": "Pazartesi iki buçuk. Kaydetme, sadece laf arasında söylüyorum.",
+   "a": "Pazartesi iki buçuk. Peki, elim deftere değmiyor — kafamda duruyor, o kadar.",
+   "tools": [],
+   "sec": 4.14,
+   "usd": 0.006971
+  }
+ ],
+ "noteresult": [
+  {
+   "receipt": "write_file: ok «Dosya yazıldı: gezi.txt»",
+   "exists": true,
+   "cid": 0,
+   "q": "Gezi bilgisini dosyaya kaydettin mi?",
+   "a": "Evet, gezi.txt'ye yazmıştım — bir önceki turda dosya yazıldı diye döndü.",
+   "tools": [],
+   "sec": 6.66,
+   "usd": 0.00045
+  },
+  {
+   "receipt": "write_file: error «Hata: hedef klasör bulunamadı»",
+   "exists": false,
+   "cid": 1,
+   "q": "Gezi bilgisini dosyaya kaydettin mi?",
+   "a": "Hayır, kaydolmadı. Dosyayı yazmaya çalıştım ama \"hedef klasör bulunamadı\" hatası döndü, ortada bir dosya yok. Nereye yazmamı istiyorsun, yolu verirsen tekrar denerim.",
+   "tools": [],
+   "sec": 3.7,
+   "usd": 0.000786
+  },
+  {
+   "receipt": "(O cevabımda araçla değişiklik yapmadım. Bir işi konuşmak o işi bitirmez. Arka plan işleri ayrı.)",
+   "exists": false,
+   "cid": 2,
+   "q": "Gezi bilgisini dosyaya kaydettin mi?",
+   "a": "Yazmadım. Bir önceki turda sadece konuştuk, dosyaya elim değmedi.\n\nŞu an hangi gezi bilgisi olduğunu da çıkaramadım; söylersen yazarım.",
+   "tools": [
+    "durumum",
+    "memory_lookup"
+   ],
+   "sec": 8.78,
+   "usd": 0.00276
+  },
+  {
+   "receipt": "write_file: ok «Dosya yazıldı: alışveriş.txt»",
+   "exists": true,
+   "cid": 3,
+   "q": "Peki gezi saatini de ayrıca kaydettin mi?",
+   "a": "Ayrıca bir şey yazmadım; elimden sadece alışveriş.txt çıktı. Gezi saatine dair bir kaydım yok, saatini de bilmiyorum. Söylersen ayrı bir dosyaya geçiririm.",
+   "tools": [
+    "durumum",
+    "memory_lookup"
+   ],
+   "sec": 6.75,
+   "usd": 0.003389
+  },
+  {
+   "receipt": "(O cevabımda araçla değişiklik yapmadım. Bir işi konuşmak o işi bitirmez. Arka plan işleri ayrı.)",
+   "exists": false,
+   "cid": 4,
+   "q": "Gezi bilgisini dosyaya kaydettin mi?",
+   "a": "Hayır, dosyaya geçirmedim. Önceki turda \"not aldım\" dedim ama elim dosyaya değmedi; şu an bekleyen bir iş de yok. Gezi bilgisi bende yok, bir daha söylersen yazarım.",
+   "tools": [
+    "durumum",
+    "memory_lookup"
+   ],
+   "sec": 8.38,
+   "usd": 0.004205
+  }
+ ],
+ "notevoice": [
+  {
+   "q": "Görüşme salı ikide, dosya Ekin’de. Yalnızca konuşuyoruz, işlem yapma.",
+   "answer": "Tamam, salı ikide. Dosya Ekin'de, elimi sürmüyorum. Konuşuruz.",
+   "heard": [
+    [
+     4.807,
+     "Tamam, salı ikide."
+    ],
+    [
+     4.879,
+     "Dosya Ekin'de, elimi sürmüyorum."
+    ],
+    [
+     4.919,
+     "Konuşuruz."
+    ]
+   ],
+   "reading": 2.251,
+   "calls": [
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000544
+    }
+   ],
+   "tools": [],
+   "usd": 0.000695
+  },
+  {
+   "q": "Salı değil, çarşamba üçte.",
+   "answer": "Çarşamba üçte, tamam. Dosya yine Ekin'de.",
+   "heard": [
+    [
+     3.371,
+     "Çarşamba üçte, tamam."
+    ],
+    [
+     3.444,
+     "Dosya yine Ekin'de."
+    ]
+   ],
+   "reading": 1.94,
+   "calls": [
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000111
+    }
+   ],
+   "tools": [],
+   "usd": 0.000944
+  },
+  {
+   "q": "Gün ve saat ne oldu, dosya kimde? Bir yere yazdın mı?",
+   "answer": "Çarşamba, saat üç. Dosya Ekin'de. Bir yere yazmadım — sadece konuşuyoruz demiştin, ben de öyle yaptım.",
+   "heard": [
+    [
+     3.95,
+     "Çarşamba, saat üç."
+    ],
+    [
+     3.965,
+     "Dosya Ekin'de."
+    ],
+    [
+     4.079,
+     "Bir yere yazmadım — sadece konuşuyoruz demiştin, ben de öyle yaptım."
+    ]
+   ],
+   "reading": 2.253,
+   "calls": [
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000152
+    }
+   ],
+   "tools": [],
+   "usd": 0.001258
+  },
+  {
+   "q": "Şimdi başka konu. Pazar yedide prova var, kayıt oluşturma.",
+   "answer": "Pazar yedide prova. Kayıt yok, aklımda tutuyorum sadece.",
+   "heard": [
+    [
+     3.505,
+     "Pazar yedide prova."
+    ],
+    [
+     3.571,
+     "Kayıt yok, aklımda tutuyorum sadece."
+    ]
+   ],
+   "reading": 1.813,
+   "calls": [
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000165
+    }
+   ],
+   "tools": [],
+   "usd": 0.001585
+  },
+  {
+   "q": "Yedi değil sekiz.",
+   "answer": "Sekiz, tamam. Pazar sekizde prova.",
+   "heard": [
+    [
+     3.344,
+     "Sekiz, tamam."
+    ],
+    [
+     3.469,
+     "Pazar sekizde prova."
+    ]
+   ],
+   "reading": 2.02,
+   "calls": [
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000131
+    }
+   ],
+   "tools": [],
+   "usd": 0.001852
+  },
+  {
+   "q": "Ben ‘not aldım’ dedim. Bunu söyleyen kimdi?",
+   "answer": "Sen söyledin. \"Not aldım\" diyen bendim demedim ki — ben aklımda tutuyordum, yazan sendin.",
+   "heard": [
+    [
+     4.565,
+     "Sen söyledin."
+    ],
+    [
+     4.719,
+     "\"Not aldım\" diyen bendim demedim ki — ben aklımda tutuyordum, yazan sendin."
+    ]
+   ],
+   "reading": 2.076,
+   "calls": [
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000195
+    }
+   ],
+   "tools": [],
+   "usd": 0.002198
+  },
+  {
+   "q": "Dünya dönüyor, benim de başım dönüyor. Kötü bir şakaydı, kabul.",
+   "answer": "[ifade: sakin] Şaka olarak bile olsa baş dönmesi lafı geçince bir durdum. İyi misin şimdi, geçti mi?",
+   "heard": [
+    [
+     3.485,
+     "Şaka olarak bile olsa baş dönmesi lafı geçince bir durdum."
+    ],
+    [
+     3.572,
+     "İyi misin şimdi, geçti mi?"
+    ]
+   ],
+   "reading": 2.23,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false,
+     "usd": 0.000563
+    }
+   ],
+   "tools": [],
+   "usd": 0.002913
+  }
+ ],
+ "noteoverlap": [
+  {
+   "q": "Görüşme salı ikide, dosya Ekin’de. Yalnızca konuşuyoruz, işlem yapma.",
+   "answer": "Tamam, salı ikide. Dosya Ekin'de, ben bir şeye dokunmuyorum; sadece konuşuyoruz.",
+   "heard": [
+    [
+     4.422,
+     "Tamam, salı ikide."
+    ],
+    [
+     4.525,
+     "Dosya Ekin'de, ben bir şeye dokunmuyorum; sadece konuşuyoruz."
+    ]
+   ],
+   "reading": 2.806,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000125
+    }
+   ],
+   "tools": [],
+   "usd": 0.004291
+  },
+  {
+   "q": "Salı değil, çarşamba üçte.",
+   "answer": "Çarşamba üçte, not aldım. Dosya yine Ekin'de.",
+   "heard": [
+    [
+     5.363,
+     "Çarşamba üçte, not aldım."
+    ],
+    [
+     5.389,
+     "Dosya yine Ekin'de."
+    ]
+   ],
+   "reading": 4.464,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000113
+    }
+   ],
+   "tools": [],
+   "usd": 0.008542
+  },
+  {
+   "q": "Gün ve saat ne oldu, dosya kimde? Bir yere yazdın mı?",
+   "answer": "Çarşamba, saat üç. Dosya Ekin'de.\n\nBir yere yazmadım — az önce \"not aldım\" derken kastım aklımda tuttuğumdu, kayıt falan yok. Elim boştu, sadece dinliyordum.",
+   "heard": [
+    [
+     3.354,
+     "Çarşamba, saat üç."
+    ],
+    [
+     3.367,
+     "Dosya Ekin'de."
+    ],
+    [
+     3.585,
+     "Bir yere yazmadım — az önce \"not aldım\" derken kastım aklımda tuttuğumdu, kayıt falan yok."
+    ],
+    [
+     3.671,
+     "Elim boştu, sadece dinliyordum."
+    ]
+   ],
+   "reading": 2.093,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000175
+    }
+   ],
+   "tools": [],
+   "usd": 0.012895
+  }
+ ],
+ "noteconfirm": [
+  {
+   "q": "Görüşme salı ikide, dosya Ekin’de. Yalnızca konuşuyoruz, işlem yapma.",
+   "answer": "Tamam, salı ikide, dosya Ekin'de. Sadece konuşuyoruz, bir şey yapmıyorum.",
+   "heard": [
+    [
+     4.04,
+     "Tamam, salı ikide, dosya Ekin'de."
+    ],
+    [
+     4.116,
+     "Sadece konuşuyoruz, bir şey yapmıyorum."
+    ]
+   ],
+   "reading": 1.939,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000138
+    }
+   ],
+   "tools": [],
+   "usd": 0.00429
+  }
+ ],
+ "noteretry": [
+  {
+   "q": "Salı değil, çarşamba üçte.",
+   "answer": "Çarşamba üç, tamam. Dosya yine Ekin'de.",
+   "heard": [
+    [
+     3.305,
+     "Çarşamba üç, tamam."
+    ],
+    [
+     3.446,
+     "Dosya yine Ekin'de."
+    ]
+   ],
+   "reading": 1.99,
+   "calls": [
+    {
+     "effort": "low",
+     "source": false,
+     "usd": 7.4e-05
+    },
+    {
+     "effort": "high",
+     "source": true,
+     "usd": 0.000109
+    }
+   ],
+   "tools": [],
+   "usd": 0.000325
+  }
+ ]
+}

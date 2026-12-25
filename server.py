@@ -155,6 +155,64 @@ _TOUCH_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lucy-touch")
 
 # Telefon/uzak istemciden gelen komutlar burada birikir; main.py ses döngüsü bunu tüketir.
 remote_queue: "queue.Queue[dict]" = queue.Queue()
+remote_command_effect_lock = threading.RLock()
+# Aynı istemci komutunun (özellikle yeniden bağlanma/yeniden gönderimde) iki kez etki etmesini engelle:
+# komut kimliği -> (son kullanma, sonuç). Sınırlı boy ve TTL bellek şişmesini önler.
+_COMMAND_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_COMMAND_DEDUP_TTL = 300.0
+_COMMAND_DEDUP_MAX = 512
+_command_dedup: "dict[str, tuple[float, dict]]" = {}
+_command_dedup_lock = threading.RLock()
+
+
+def _valid_command_id(value) -> bool:
+    return isinstance(value, str) and bool(_COMMAND_ID_RE.fullmatch(value))
+
+
+def _command_dedup_lookup_locked(cmd_id: str, now: float):
+    expired = [key for key, (expires, _outcome) in _command_dedup.items() if expires <= now]
+    for key in expired:
+        _command_dedup.pop(key, None)
+    item = _command_dedup.pop(cmd_id, None)
+    if item is None:
+        return None
+    expires, outcome = item
+    if expires <= now:
+        return None
+    # Son kullanılan sona gelsin: sınır aşımında en eski kayıt düşer.
+    _command_dedup[cmd_id] = (expires, outcome)
+    return outcome
+
+
+def _command_dedup_store_locked(cmd_id: str, now: float, outcome: dict) -> None:
+    expired = [key for key, (expires, _outcome) in _command_dedup.items() if expires <= now]
+    for key in expired:
+        _command_dedup.pop(key, None)
+    if _COMMAND_DEDUP_MAX <= 0:
+        _command_dedup.clear()
+        return
+    while len(_command_dedup) >= _COMMAND_DEDUP_MAX:
+        oldest = next(iter(_command_dedup))
+        del _command_dedup[oldest]
+    _command_dedup[cmd_id] = (now + _COMMAND_DEDUP_TTL, outcome)
+
+
+def _run_command_once(cmd_id, fn):
+    """Komut kimliği varsa kontrol + etki + kayıt tek kilidin altında, en fazla bir kez çalışır.
+
+    `fn` senkron olmalı (içinde await yok); WS döngüsü ack'i bunun dışında gönderir. Kimliksiz eski istemciler
+    `fn`'i aynen bir kez çalıştırır; böylece eski protokolde ack/tekrar davranışı değişmez.
+    """
+    if cmd_id is None:
+        return fn(), True
+    with _command_dedup_lock:
+        now = time.monotonic()
+        cached = _command_dedup_lookup_locked(cmd_id, now)
+        if cached is not None:
+            return cached, False
+        outcome = fn()
+        _command_dedup_store_locked(cmd_id, time.monotonic(), outcome)
+        return outcome, True
 # Yeni bağlanan istemciye (telefon) son durumu göstermek için.
 last_state = {"state": "idle", "emotion": "neutral"}
 # Son komut nereden geldi? "phone" (yazı/ses/dosya) ya da "desktop" (PC mikrofonu).
@@ -365,16 +423,18 @@ class CommandPayload(BaseModel):
 
 
 _CHAT_SEQ = [0]
+_CHAT_LOCK = threading.RLock()
 
 
 def remember_chat(role: str, text: str) -> dict | None:
     """Sohbet günlüğüne ekler (WebSocket yayını jarvis_bridge tarafından ayrıca yapılır)."""
     if not text:
         return None
-    _CHAT_SEQ[0] += 1
-    entry = {"id": _CHAT_SEQ[0], "role": role, "text": text, "at": time.time()}
-    chat_log.append(entry)
-    del chat_log[:-_CHAT_MAX]
+    with _CHAT_LOCK:
+        _CHAT_SEQ[0] += 1
+        entry = {"id": _CHAT_SEQ[0], "role": role, "text": text, "at": time.time()}
+        chat_log.append(entry)
+        del chat_log[:-_CHAT_MAX]
     if role == "assistant":   # a Telegram message of Eray's waiting for its answer gets this line (no-op otherwise)
         try:
             from core.kanal import telegram as _telegram
@@ -590,15 +650,16 @@ def _accept_command(text: str, source: str = "remote", test: bool = False, remot
     if not text:
         return False
     import time as _time
-    remote_queue.put({"text": text, "source": source, "test": bool(test), "remote": bool(remote),
-                      "driver": bool(driver), "qt": bool(qt), "at": _time.time()})
-    remember_chat("user", text)
+    with remote_command_effect_lock:
+        remember_chat("user", text)
+        remote_queue.put({"text": text, "source": source, "test": bool(test), "remote": bool(remote),
+                          "driver": bool(driver), "qt": bool(qt), "at": _time.time()})
+        if callable(on_remote_command):
+            try:
+                on_remote_command(text)
+            except Exception as exc:
+                print(f"[server] remote command hatası: {exc}")
     _phone_log.info(f"[TELEFON] komut ({source}): {text[:100]}")
-    if callable(on_remote_command):
-        try:
-            on_remote_command(text)
-        except Exception as exc:
-            print(f"[server] remote command hatası: {exc}")
     return True
 
 
@@ -1798,14 +1859,15 @@ async def upload_file(request: Request, file: UploadFile = File(...), note: str 
         "Henüz ne yapmamı istediğini söylemedi. Kısaca dosyayı aldığını söyle "
         "ve ne yapmamı istediğini sor. Dosyayı okuman gerekirse read_file veya PowerShell kullanabilirsin."
     )
-    remote_queue.put({"text": prompt, "source": "upload", "files": [str(target)],
-                      "remote": _phone_req(request.client.host if request.client else "", request.headers,
-                                           request.query_params), "at": time.time()})
-    if callable(on_remote_command):
-        try:
-            on_remote_command(prompt)
-        except Exception:
-            _swallowed()
+    with remote_command_effect_lock:
+        remote_queue.put({"text": prompt, "source": "upload", "files": [str(target)],
+                          "remote": _phone_req(request.client.host if request.client else "", request.headers,
+                                               request.query_params), "at": time.time()})
+        if callable(on_remote_command):
+            try:
+                on_remote_command(prompt)
+            except Exception:
+                _swallowed()
 
     return JSONResponse(
         {
@@ -2166,30 +2228,64 @@ async def websocket_endpoint(ws: WebSocket):
                 _phone_log.warning("[GÜVENLİK] token'sız WS command reddedildi (yerel de olsa Eray'ın sözü sayılmaz)")
                 continue
             if data.get("type") == "command":
-                text_in = str(data.get("text", "") or "")
-                if phone and text_in.strip():
-                    # 6l: while a phone question is open, a typed chat message from his phone IS the answer to it (one
-                    # understanding path with the card: "dur", "vazgeç", "ne için?" all work; approval only if it is
-                    # understood as approval for THIS question).
-                    from core.mind import pending as _pq
-                    took, _why = _pq.submit_remote_open(text_in)
-                    if took:
-                        try:
-                            from core import presence
-                            presence.note_remote()
-                        except (ImportError, AttributeError, RuntimeError, OSError, ValueError, TypeError):
-                            _swallowed()
-                        remember_chat("user", " ".join(text_in.split())[:600])
-                        _phone_log.info("[TELEFON] sohbet metni açık telefon sorusunun cevabı sayıldı")
-                        continue
-                # 6m: "typed in Lucy's own window" = the page proved the per-process secret only that window holds. A
-                # browser page / driver / anything with just the API token cannot: its text is chat, never an approval.
-                qt = bool(verified and not phone and text_in.strip()) and local_session.proves(data.get("qt"))
-                if _accept_command(text_in, "ws", remote=phone, qt=qt) and not qt and _pc_approval_open():
-                    try:   # tell him plainly instead of letting his answer vanish into the chat
-                        await ws.send_json({"type": "approval_note", "text": APPROVAL_NOT_HERE})
+                has_id = "id" in data
+                cmd_id = data.get("id")
+                if has_id and not _valid_command_id(cmd_id):
+                    # Doğrulanmış ama bozuk kimlik: komutu işleme alma, ham değeri geri yansıtma.
+                    try:
+                        await ws.send_json({"type": "command_ack", "accepted": False, "reason": "invalid_id"})
                     except Exception:  # noqa: BLE001 — a dead socket is cleaned by its own handler
                         _swallowed()
+                    continue
+
+                def _apply_ws_command(text_in: str) -> dict:
+                    if phone and text_in.strip():
+                        # 6l: while a phone question is open, a typed chat message from his phone IS the answer to it
+                        # (one understanding path with the card: "dur", "vazgeç", "ne için?" all work; approval only
+                        # if it is understood as approval for THIS question).
+                        from core.mind import pending as _pq
+                        took, _why = _pq.submit_remote_open(text_in)
+                        if took:
+                            try:
+                                from core import presence
+                                presence.note_remote()
+                            except (ImportError, AttributeError, RuntimeError, OSError, ValueError, TypeError):
+                                _swallowed()
+                            remember_chat("user", " ".join(text_in.split())[:600])
+                            _phone_log.info("[TELEFON] sohbet metni açık telefon sorusunun cevabı sayıldı")
+                            return {"accepted": True}
+                    # 6m: "typed in Lucy's own window" = the page proved the per-process secret only that window holds.
+                    # A browser page / driver / anything with just the API token cannot: its text is chat, never an
+                    # approval.
+                    qt = bool(verified and not phone and text_in.strip()) and local_session.proves(data.get("qt"))
+                    if not _accept_command(text_in, "ws", remote=phone, qt=qt):
+                        reason = "empty" if not text_in.strip() else "rejected"
+                        return {"accepted": False, "reason": reason}
+                    approval_note = bool(not qt and _pc_approval_open())
+                    return {"accepted": True, "approval_note": approval_note}
+
+                text_in = str(data.get("text", "") or "")
+                if has_id:
+                    outcome, fresh = _run_command_once(cmd_id, lambda: _apply_ws_command(text_in))
+                    ack = {"type": "command_ack", "id": cmd_id, "accepted": bool(outcome.get("accepted"))}
+                    if not ack["accepted"]:
+                        ack["reason"] = outcome.get("reason") or "rejected"
+                    try:
+                        await ws.send_json(ack)
+                    except Exception:  # noqa: BLE001
+                        _swallowed()
+                    if fresh and outcome.get("approval_note"):
+                        try:   # tell him plainly instead of letting his answer vanish into the chat
+                            await ws.send_json({"type": "approval_note", "text": APPROVAL_NOT_HERE})
+                        except Exception:  # noqa: BLE001 — a dead socket is cleaned by its own handler
+                            _swallowed()
+                else:
+                    outcome = _apply_ws_command(text_in)
+                    if outcome.get("approval_note"):
+                        try:   # tell him plainly instead of letting his answer vanish into the chat
+                            await ws.send_json({"type": "approval_note", "text": APPROVAL_NOT_HERE})
+                        except Exception:  # noqa: BLE001 — a dead socket is cleaned by its own handler
+                            _swallowed()
             elif data.get("type") == "audio":
                 # Telefon cevap sesini kendi hoparlöründe çalmak istiyor / istemiyor.
                 if data.get("on"):

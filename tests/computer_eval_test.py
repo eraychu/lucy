@@ -257,40 +257,42 @@ def typed_turn_paths_and_provenance():
     before_yetki = provenance.current()
     RI.reset_channels_for_tests()
     try:
-        # Doğrudan (thin) typed kutu: `direct` girdisi turn_path'i thin_typed yapar.
-        direct_box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": [],
-                      "direct": lambda: None}
-        direct_box["ev"].set()
+        # Typed HTTP/QT turu doğrudan thin-core kısayolunu kullanmaz; standart anlama + plan kutusu döner.
+        standard_box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": []}
+        standard_box["ev"].set()
         with patch.object(tc, "_take_understanding", wraps=tc._take_understanding) as take, \
-             patch.object(thin_core, "start_direct_turn", return_value=direct_box) as direct_turn, \
-             patch.object(tc, "_start_understanding",
-                          side_effect=AssertionError("doğrudan yolda çağrılmamalı")), \
+             patch.object(thin_core, "start_direct_turn",
+                          side_effect=AssertionError("typed yolda doğrudan thin-core çağrılmamalı")) as direct_turn, \
+             patch.object(tc, "_start_understanding", return_value=standard_box) as start, \
              patch.object(lean_context, "enabled", return_value=False), \
              patch("perception.remote_input.channel_of", return_value="http") as channel_spy:
-            check(real_channel_of(text) == "ses", "doğrudan: önceki kanal durumu temiz olmalı")
+            check(real_channel_of(text) == "ses", "typed: önceki kanal durumu temiz olmalı")
             fj = FakeJarvis()
             out = E._ask(fj, text, None, [])
-            check(out.get("turn_path") == "thin_typed", f"doğrudan: turn_path thin_typed olmalı: {out}")
-            check(fj.box is direct_box, f"doğrudan: jarvis.ask aynı kutu nesnesini almalı: {out}")
+            check(out.get("turn_path") == "standard_typed", f"typed: turn_path standard_typed olmalı: {out}")
+            check(fj.box is standard_box, f"typed: jarvis.ask aynı standart kutu nesnesini almalı: {out}")
             check(take.call_count == 1 and take.call_args.args == ({}, text)
                   and take.call_args.kwargs == {"typed": True},
-                  f"doğrudan: gerçek `_take_understanding({{}}, text, typed=True)` çağrılmalı: {take.call_args}")
-            check(direct_turn.call_count == 1 and direct_turn.call_args.args == (text,),
-                  f"doğrudan: thin_core.start_direct_turn metinle çağrılmalı: {direct_turn.call_args}")
+                  f"typed: gerçek `_take_understanding({{}}, text, typed=True)` çağrılmalı: {take.call_args}")
+            check(direct_turn.call_count == 0,
+                  f"typed: thin_core.start_direct_turn çağrılmamalı: {direct_turn.call_args}")
+            check(start.call_count == 1 and start.call_args.args == (text,),
+                  f"typed: _start_understanding metinle çağrılmalı: {start.call_args}")
             check(channel_spy.call_count >= 1
                   and all(c.args == (text,) for c in channel_spy.call_args_list),
-                  f"doğrudan: channel_of(text) çağrılmalı: {channel_spy.call_args_list}")
-            check(real_channel_of(text) == "http", "doğrudan: http kanalı kaydedilmeli")
-            check_provenance(fj, out, "doğrudan")
+                  f"typed: channel_of(text) çağrılmalı: {channel_spy.call_args_list}")
+            check(real_channel_of(text) == "http", "typed: http kanalı kaydedilmeli")
+            check_provenance(fj, out, "typed")
             check(provenance.box() is before_box and provenance.current() is before_yetki,
-                  "doğrudan: provenance staged durumu ana iş parçacığına sızmamalı")
+                  "typed: provenance staged durumu ana iş parçacığına sızmamalı")
 
         # Standart typed kutu: `direct` yoksa turn_path standard_typed olur.
         RI.reset_channels_for_tests()
         standard_box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": []}
         standard_box["ev"].set()
         with patch.object(tc, "_take_understanding", wraps=tc._take_understanding) as take, \
-             patch.object(thin_core, "start_direct_turn", return_value=None) as direct_turn, \
+             patch.object(thin_core, "start_direct_turn",
+                          side_effect=AssertionError("typed yolda doğrudan thin-core çağrılmamalı")) as direct_turn, \
              patch.object(tc, "_start_understanding", return_value=standard_box) as start, \
              patch.object(lean_context, "enabled", return_value=False), \
              patch("perception.remote_input.channel_of", return_value="http") as channel_spy:
@@ -302,8 +304,8 @@ def typed_turn_paths_and_provenance():
             check(take.call_count == 1 and take.call_args.args == ({}, text)
                   and take.call_args.kwargs == {"typed": True},
                   f"standart: gerçek `_take_understanding({{}}, text, typed=True)` çağrılmalı: {take.call_args}")
-            check(direct_turn.call_count == 1 and direct_turn.call_args.args == (text,),
-                  f"standart: thin_core.start_direct_turn metinle çağrılmalı: {direct_turn.call_args}")
+            check(direct_turn.call_count == 0,
+                  f"standart: thin_core.start_direct_turn çağrılmamalı: {direct_turn.call_args}")
             check(start.call_count == 1 and start.call_args.args == (text,),
                   f"standart: _start_understanding metinle çağrılmalı: {start.call_args}")
             check(channel_spy.call_count >= 1

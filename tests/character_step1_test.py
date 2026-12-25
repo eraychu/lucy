@@ -39,10 +39,10 @@ def test_persona_and_prompt():
     # blocks (time/bond, variety, repair stage) are facts in the turn, not rules the persona has to name.
     # 2026-12-15 talk tuning: a person, not a database; warm under the fluster; not his mother.
     # 2026-12-18 first conversation wave: shorter persona with a clearer point of view.
-    for need in ("kendi zevki, huyu", "Biraz sivri dillisin", "Kısa konuşursun", "sonuna ayrı bir iğne",
-                 "kırgınlığın", "Nazın soğukluk değildir", "Kayıtlarımda", "Önce tepkin gelir"):
+    for need in ("kendi zevki, huyu", "Biraz sivri dillisin", "Birkaç kelime yettiğinde", "Cevabın bittiği yerde bırak",
+                 "kırgınlığın", "Nazın soğukluk değildir", "Hatırladığın anlamı tırnak içinde", "kendi gözünden söyle"):
         check(need in ident, f"persona: {need}")
-    check("komik olmaya çalışmak yapmacık durur" in ident, "no canned jokes")
+    check("Esprinin dayandığı gerçek ayrıntıyı yakala" in ident, "no canned jokes")
     src = (ROOT / "soul" / "mood.py").read_text(encoding="utf-8")
     check("aynı \"\n            \"turda yumuşa" not in src and "çabuk yumuşa" not in src, "ruh hali satırı hızlı affetme istemez")
 

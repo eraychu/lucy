@@ -38,9 +38,9 @@ from core.hands import executor as EX  # noqa: E402
 from core.hands import lean as L  # noqa: E402
 from core.hands import preread as P  # noqa: E402
 from core.turn import eyes  # noqa: E402
-from tests.hands_cua_test import FakeDrv, _setup, fresh_driver  # noqa: E402
+from tests.hands_cua_test import FakeDrv, _setup  # noqa: E402
 from tests.hands_lean_test import (  # noqa: E402
-    CanvasDrv, _GFILE, _quiet_gate, _restore_gate, _text_model,
+    CanvasDrv, _GFILE, _quiet_gate, _fake_desktop, _text_model,
 )
 
 os.environ["JARVIS_HANDS_BACKEND"] = "cua"
@@ -536,11 +536,7 @@ def test_brain_guard_only_reads_preread_for_tool_turns():
 
 
 def test_direct_adimlar_skips_model_and_runs_steps():
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         model = _text_model("done shouldn't be called")
         with eyes.collecting() as pics:
@@ -552,10 +548,6 @@ def test_direct_adimlar_skips_model_and_runs_steps():
         check("Çizildi" in res and len(pics) == 1, f"returns drew + final_picture: {res} ({len(pics)})")
         check(any(name == "run_steps" for name, _ in fake.calls), f"run_steps executed: {fake.calls}")
         check(len(fake.drags) == 1, f"drag ran: {fake.drags}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 if __name__ == "__main__":

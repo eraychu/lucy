@@ -863,7 +863,9 @@ def _text_mode_run(scenario, tool_sec=3.0):
     j.ask = ask
     heard = []
 
-    def start_und(text, hints=None, running=None):
+    def start_und(text, hints=None, running=None, *, typed=False):
+        if text == "YouTube'u aç":
+            assert typed, "the initial keyboard input must retain its channel"
         heard.append(text)
         if text == "Çık":   # "o sayfadan çık" mı, "programı kapat" mı — emin değil
             anlam = A(anlam="sayfadan çıkmasını istiyor olabilir", guven=0.5,

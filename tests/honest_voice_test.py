@@ -1,5 +1,5 @@
 """6c honesty, canned lines: where a turn has something to say, she says it through the one speech path from the FACT
-(`core/live_voice`); where the model gave nothing, she says nothing; a cancel result is a mark, not her sentence; a
+(`core/live_voice`); two empty replies give a delivery notice; a cancel result is a mark, not her sentence; a
 stale budget text is replaced by the true reason (ADR-069).
 
 No keyword/regex decisions (ADR-043), no counters or caps (ADR-044).
@@ -35,15 +35,16 @@ def _turn(j, msg, extra=(), **kw):
     return patched(lambda: j._ask_impl(msg, route_info=tool_route(msg), **kw), extra=extra)
 
 
-def empty_model_answer_is_silence_not_a_canned_line():
+def empty_model_answer_reports_delivery_failure():
     from core import brain as B
 
     j, reqs, _ran = fake_jarvis(lambda kw, n: Msg(""))
     with patch.object(B, "remember_reply") as rem, patch.object(B, "_after_lucy_reply") as after:
         (out, _skill) = _turn(j, "naber", skip_critic=False)
-    check(out == "", f"the model gave no words twice -> she says nothing, not a made-up line: {out!r}")
-    check(len(reqs) == 2, f"one retry, then silence: {len(reqs)} requests")
-    check(not rem.called and not after.called, "a silent turn is not saved or remembered as something she said")
+    from core.turn import pull
+    check(out == pull._UNABLE, f"an explicit delivery failure: {out!r}")
+    check(len(reqs) == 2, f"one retry, then notice: {len(reqs)} requests")
+    check(rem.call_count == after.call_count == 1, "only the delivered notice is remembered")
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     check("Buradayım, seni dinliyorum" not in src, "the canned fallback line is gone from brain.py")
 
@@ -91,7 +92,29 @@ def background_cancel_has_no_canned_sentence():
     check(out == "", f"cancelled background job: no sentence ({out!r})")
     j, _reqs, _ran = fake_jarvis(lambda kw, n: Msg(""))
     (out, _s) = patched(lambda: j.run_background_task("bir şey yap"))
-    check("tamamlandı" not in out.lower() and out, f"an empty result is stated as a fact, not as success: {out!r}")
+    check(out.detail == "Görev sonuç metni vermeden sona erdi.",
+          f"an empty result carries explicit incomplete status, not a success sentence: {out!r}")
+
+
+def background_read_outcomes():
+    from core.tasks import BackgroundTaskFailure
+
+    def case(results):
+        def script(kw, n):
+            if n > len(results):
+                return Msg("İşçi raporu")
+            return Msg("", [H.Call(str(n), "read_file", {"path": f"{n}.txt"})])
+
+        values = iter(results)
+        j, _, ran = fake_jarvis(script, tool_fn=lambda name, args: next(values))
+        out, _ = patched(lambda: j.run_background_task("Dosyadan oku"))
+        check(len(ran) == len(results), "the worker actually tried the reads")
+        return out
+
+    check(isinstance(case(["Hata: erişilemedi"]), BackgroundTaskFailure), "failed read with text is not completed")
+    check(isinstance(case(["HATA: x", "Araç hatası: y"]), BackgroundTaskFailure), "all attempts failed")
+    check(case(["Hata: x", "34"]) == "İşçi raporu", "a successful alternative still works")
+    check(case([]) == "İşçi raporu", "a text-only task needs no tool")
 
 
 def own_work_budget_reason_is_true():
@@ -118,10 +141,11 @@ def own_work_budget_reason_is_true():
 
 
 def main():
-    empty_model_answer_is_silence_not_a_canned_line()
+    empty_model_answer_reports_delivery_failure()
     esc_stop_is_worded_from_the_fact()
     cancel_result_is_a_mark()
     background_cancel_has_no_canned_sentence()
+    background_read_outcomes()
     own_work_budget_reason_is_true()
     print(f"HONEST VOICE TESTI GECTI ({PASS} kontrol)")
 

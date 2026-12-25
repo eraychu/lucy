@@ -245,6 +245,40 @@ class BrowserBackgroundTest(unittest.TestCase):
         self.assertIsNone(actor._engine)
         self.assertEqual(actor._engine_mode, "")
 
+    def test_close_reports_verified_teardown(self):
+        ctx = _FakeContext()
+        chromium = _FakeChromium(persistent_result=ctx)
+        actor = self._actor(chromium)
+        self._background_launch(actor)
+
+        result = actor._handle("close", {})
+
+        self.assertEqual(result, "Tarayıcı kapatıldı (doğrulandı).")
+        self.assertIsNone(actor._context)
+        self.assertIsNone(actor._page)
+
+    def test_close_reports_unverified_teardown_failure(self):
+        ctx = _FakeContext(close_error=RuntimeError("close failed"))
+        chromium = _FakeChromium(persistent_result=ctx)
+        actor = self._actor(chromium)
+        self._background_launch(actor)
+
+        result = actor._handle("close", {})
+
+        self.assertTrue(result.startswith("DOĞRULANAMADI:"), result)
+        from core import tool_result
+        self.assertEqual(tool_result.classify(result, "browser_close").status, "unverified")
+
+    def test_browser_close_is_action_and_verify_contract_tool(self):
+        from core.agents import action_scope, critic
+
+        self.assertTrue(action_scope.is_action_tool("browser_close"))
+        self.assertIn("browser_close", critic.VERIFY_CONTRACT_TOOLS)
+        self.assertTrue(critic.verified_turn(
+            [{"name": "browser_close", "ok": True, "preview": "Tarayıcı kapatıldı (doğrulandı)."}],
+            {}, goals=1, used=("browser_close",),
+        ))
+
     def test_external_temp_profile_is_never_deleted(self):
         external = tempfile.mkdtemp(prefix="lucy-external-profile-")
         self.addCleanup(shutil.rmtree, external, True)

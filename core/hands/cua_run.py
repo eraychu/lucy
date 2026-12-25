@@ -73,14 +73,17 @@ def front_title() -> str:
         return ""
 
 
-def _sensitive(title: str) -> bool:
+def _sensitive(title: str) -> bool | None:
     try:
-        from core.hands import computer_tool
-
-        return bool(title) and computer_tool._sensitive(title)
+        text = title.strip() if isinstance(title, str) else ""
+        if not text:
+            return None
+        from core.brain_policy import SENSITIVE_WINDOW_KEYWORDS
+        low = text.casefold()
+        return any(k in low for k in SENSITIVE_WINDOW_KEYWORDS)
     except Exception:  # noqa: BLE001
         _swallowed()
-        return False
+        return None
 
 
 def target_window(tool: str, a: dict):
@@ -99,6 +102,53 @@ def target_window(tool: str, a: dict):
     return None
 
 
+def _target_windows(a: dict) -> list:
+    """Every window id a call names: its own, target's and each step's (args, target or step level)."""
+    out = []
+
+    def add(w):
+        if w is not None:
+            out.append(w)
+
+    def add_target(t):
+        if isinstance(t, dict):
+            add(t.get("window_id"))
+
+    add(a.get("window_id"))
+    t = a.get("target")
+    add_target(t)
+    for st in a.get("steps") or ():
+        if isinstance(st, dict):
+            add(st.get("window_id"))
+            sa = st.get("args") if isinstance(st.get("args"), dict) else None
+            if sa is not None:
+                add(sa.get("window_id"))
+                add_target(sa.get("target"))
+            add_target(st.get("target"))
+    return out
+
+
+_SENSITIVE_MSG = ("GİZLİLİK KALKANI AKTİF: hedef pencere hassas olabilir ya da başlığı okunamadığı veya güvenle "
+                  "sınıflandırılamadığı için hassasiyeti doğrulanamadı; içerik buluta gönderilmedi; "
+                  "bu pencerede iş yapma, Eray'a söyle.")
+
+
+def _refused(title) -> bool:
+    try:
+        return _sensitive(title) is not False
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return True
+
+
+def _title_of(fn, *args) -> str:
+    try:
+        return fn(*args)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return ""
+
+
 SESSION = "lucy-hands"     # one driver session for every call of the hands: a picture / snapshot is bound to its session
                            # (a run_script after a get_window_state of another session: "belongs to another session")
 
@@ -115,7 +165,7 @@ def _with_session(drv, tool: str, inner: dict) -> dict:
     return inner
 
 
-def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
+def execute(args: dict, drv: "cua.Driver | None" = None, cancel_event=None) -> str:
     tool = str(args.get("tool") or "").strip()
     inner = args.get("args") if isinstance(args.get("args"), dict) else {}
     if tool not in cua.CURATED and tool not in cua.ACTIONS:
@@ -126,14 +176,15 @@ def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
     from core.turn import eyes
 
     wid = target_window(tool, inner)
-    title = window_title(wid) if wid is not None else (front_title() if tool == "get_desktop_state" else "")
-    if title and _sensitive(title) and tool in ("get_window_state", "get_desktop_state", "zoom"):
-        return (f"GİZLİLİK KALKANI AKTİF: hassas bir pencere ('{title.casefold()[:80]}') olduğu için içeriği buluta "
-                "gönderilmedi; bu pencerede iş yapma, Eray'a söyle.")
+    if tool in ("get_window_state", "get_desktop_state", "zoom", "run_steps"):
+        wids = _target_windows(inner) if tool == "run_steps" else ([wid] if wid is not None else [])
+        titles = [_title_of(window_title, w) for w in wids] if wids else [_title_of(front_title)]
+        if any(_refused(t) for t in titles):
+            return _SENSITIVE_MSG
     inner = _with_session(drv, tool, inner)
     t0 = time.monotonic()
     with busy_scope():
-        r = drv.call(tool, inner)
+        r = drv.call(tool, inner, cancel_event=cancel_event)
     with _SLOCK:
         _STATS["sec"] += time.monotonic() - t0
         _STATS["calls"] += 1

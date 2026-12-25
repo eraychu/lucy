@@ -450,6 +450,7 @@ if __name__ == "__main__":
         _self_knowledge.open_run()
     except Exception:  # noqa: BLE001 - a record never stops a start
         _swallowed()
+    qt_app = QApplication(sys.argv)
     threading.Thread(target=start_fastapi, daemon=True).start()
     threading.Thread(target=log_phone_urls, daemon=True).start()
     threading.Thread(target=start_jarvis, daemon=True).start()
@@ -462,7 +463,6 @@ if __name__ == "__main__":
     except Exception:  # noqa: BLE001 - an optional channel never stops her from starting
         _swallowed()
 
-    qt_app = QApplication(sys.argv)
     from core import liveness as _liveness
     _liveness.beat("qt")
     _liveness.watch_thread("life", "tek-zihin")   # her inner loop is event-driven: judged by its thread's stack, not by stamps

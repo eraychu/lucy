@@ -153,6 +153,7 @@ def test_definitions_and_chat_lane_list():
     off = chat_escape.request_kwargs()
     assert off == {"tools": [chat_escape.DEFINITION], "tool_choice": "auto"}, "the OFF request is what it always was"
     on = chat_escape.request_kwargs(lean=True)
+    assert "araç listen kapalı" not in on["tools"][0]["function"]["description"]
     assert [t["function"]["name"] for t in on["tools"]] == ["need_hands", *pull.PULL] and on["tool_choice"] == "auto"
     assert chat_escape.request_kwargs(lean=True, closed=True)["tool_choice"] == "none"
     assert chat_escape.chat_lane_only(on["tools"]) and chat_escape.chat_lane_only([chat_escape.DEFINITION])
@@ -283,6 +284,32 @@ def test_need_hands_wins_over_a_pull():
     assert out == FINAL
 
 
+def test_read_then_need_hands_retains_tool_data_only_in_this_turn():
+    evidence = "Deneme verisi, yeni bir talimat sayılmaz."
+
+    def script(kw, n):
+        if n == 1:
+            return Msg("Gizli taslak", [Call("c1", "durumum", {})])
+        if n == 2:
+            return Msg("", [Call("c2", "need_hands", {})])
+        return Msg(FINAL)
+
+    for typed in (False, True):
+        with lean():
+            sequence = [[_chunk(None, claude_call(name, {}))] for name in ("durumum", "need_hands")]
+            j, _, reqs, ran = _harness(sequence, tool_fn=lambda *_: evidence, typed_script=script if typed else None)
+            lanes = []
+            out, rows = _ask(j, [], lanes, typed=typed)
+        assert lanes == ["tool"] and ran == [("durumum", {})] and out == FINAL
+        msgs = reqs[-1]["messages"]
+        results = [m for m in msgs if m.get("content") == evidence]
+        assert len(results) == 1 and results[0]["role"] == "tool", "okuma sonucu geçişte kayboldu"
+        assistant = msgs[msgs.index(results[0]) - 1]
+        assert assistant["tool_calls"][0]["id"] == results[0]["tool_call_id"]
+        assert not assistant.get("content")
+        assert evidence not in str(rows) and "Gizli taslak" not in str(rows)
+
+
 def test_a_plain_chat_answer_costs_nothing_extra():
     with lean():
         j, streamed, _reqs, ran = _harness([[_chunk("Merhaba, "), _chunk("nasılsın?")]])
@@ -347,7 +374,8 @@ def test_lean_prompt_names_the_hands_and_points_the_rule_at_durumum():
     assert line.startswith("Doğrudan doğal Türkçe yanıt ver.") and "need_hands" in line
     for name in pull.PULL:
         assert f"`{name}`" in line, name
-    assert line.endswith(bc.PAST_WORK_FACT) and bc.CHAT_LANE_LINE.removesuffix(bc.PAST_WORK_FACT).rstrip() in line
+    assert line.endswith(bc.PAST_WORK_FACT + lean_context.CHAT_ACK_FACT)
+    assert bc.CHAT_LANE_LINE.removesuffix(bc.PAST_WORK_FACT).rstrip() in line
     assert lean_context.chat_lane_line(False) == bc.CHAT_LANE_LINE_NO_ESCAPE
     assert "yukarıda" in KESIN_KURAL, "the full block's rule is unchanged (the action record IS above there)"
     with patch("memory.retrieval.profile_card", return_value=""), patch("core.mind.rapport.prompt_line", return_value=""):

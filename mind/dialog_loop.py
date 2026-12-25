@@ -11,7 +11,7 @@ from core.worker_agent import bind_worker_speaker
 from core.jarvis_log import swallowed as _swallowed
 from core.live_voice import speak_live_event
 from core.nervous_system.frontend_bridge import set_state, publish_screen_change, set_chat_hold, send_chat, set_floor
-from perception.remote_input import pop_remote_command
+from perception.remote_input import QueuedText, pop_remote_command
 import warnings
 warnings.filterwarnings("ignore")
 import os
@@ -44,7 +44,7 @@ from mind.console_io import (
 )
 from mind.turn_control import (
     _add_to_turn, _addressed_understood, _after_stop, _ask_clarification, _interruption_change_reply, _leftover_addenda,
-    _note_unread, _queue_next, _queue_unclear, _reply_if_only_change, _start_understanding, _stop_task, _take_understanding, _text_turn_control, _turn_running,
+    _keep_in_history, _note_unread, _queue_next, _queue_unclear, _reply_if_only_change, _start_understanding, _stop_task, _take_understanding, _text_turn_control, _turn_running,
     _unanswered_notes, _understand_interruption, _unclear_repeat,
 )
 
@@ -53,6 +53,24 @@ from mind.turn_control import (
 ANSWER_WINDOW_SEC = 180.0
 # A work turn's next line waits at most this long for the line she is saying (a stream never cuts her own line).
 LINE_QUEUE_SEC = 12.0
+
+
+def _remote_interruption_callback(hold, wake, pending, pending_lock, previous=None):
+    """Seal the active dispatch gate before waking its listener for a queued typed command."""
+    def notify(text):
+        with pending_lock:
+            pending.set()
+            if hold:
+                hold.begin()
+            wake.set()
+        if text is not None and callable(previous):
+            previous(text)
+    return notify
+
+
+def _release_dispatch_hold(hold, pending):
+    if hold and not pending.is_set():
+        hold.release()
 
 
 def _hearing_fact(confidence, hint):
@@ -396,6 +414,8 @@ def run_text_mode(jarvis):
                 told.append({"key": _tell_job(box_i, said, live_text),   # the running job must know what he said and what she said
                              "text": said, "aloud": bool((live_text or "").strip()), "box": box_i})
                 _commit_live(live_text)   # printed now: only now it counts as said
+                if live_text:
+                    _keep_in_history(said, live_text, box_i.get("anlam"))
                 print(f"\nLUCY (CANLI DURUM) > {live_text}")
 
         active.pop("task", None)
@@ -458,7 +478,7 @@ def run_text_mode(jarvis):
                     continue
 
                 # ADR-043: söz bir kez anlaşılır; davranış değişiklikleri uygulanır, şerit ve araçlar da bu anlamdan.
-                anlam_box = _take_understanding(carried, user_msg)
+                anlam_box = _take_understanding(carried, user_msg, typed=src == "kbd")
                 anlam_box["ev"].wait(8.0)
                 _ctl, _applied = _text_turn_control(anlam_box["anlam"], anlam_box.get("applied"), mic_active)
                 if _ctl == "exit":
@@ -835,6 +855,7 @@ def run_voice_mode(jarvis):
             if line:
                 print(f"\nLUCY > {line}")
                 send_chat("assistant", line)
+                _keep_in_history(text, line, anlam)
                 _say(speaker, line, "hızlı iş")
             return "continue"
         if kind == "hizli_gec":
@@ -868,6 +889,7 @@ def run_voice_mode(jarvis):
         if line:
             print(f"\nLUCY > {line}")
             send_chat("assistant", line)
+            _keep_in_history("", line, anlam, his_row=False)
             _say(speaker, line, "geç hızlı iş", interrupt=False)
         return "continue"
 
@@ -882,7 +904,7 @@ def run_voice_mode(jarvis):
         said = " ".join(str(answer or "").split())
         _ask_clarification(anlam, text, speaker, note=f"Bu turda zaten şunu söyledin: «{said}»" if said else "", said=said)
 
-    def run_task_with_live_voice(user_text, anlam_box=None, gate_turn=True):
+    def run_task_with_live_voice(user_text, anlam_box=None, gate_turn=True, *, fresh_remote=False):
         turn_decision["kind"] = None
         turn_decision["late"] = False   # set by `_gate` when the understanding missed its wait (chat went on provisionally)
         turn_decision["unclear"] = None   # the understanding, when the finished turn must still ask (`_late_unclear`)
@@ -964,9 +986,10 @@ def run_voice_mode(jarvis):
                     # (A `beden` / `git` item is her tags' since `beden.anlama_oynatir` is off: `decide_turn` answers "cevap" for
                     # it, so this special case serves reflex items and the rollback only. Remove with beden.anlama_oynatir.)
                     _typed = decide_turn(anlam_box["anlam"])
-                    if _typed in ("netlestir", "hizli"):
+                    # Fresh Qt/HTTP input has a normal reading now. Never replay a carried control.
+                    if _typed in ("netlestir", "hizli") or (fresh_remote and _typed in ("uyu", "kapan")):
                         turn_decision["kind"] = _typed
-                if turn_decision["kind"] in ("netlestir", "hizli"):
+                if turn_decision["kind"] in ("netlestir", "hizli", "uyu", "kapan"):
                     cancel_event.set()
                     return False
                 return True
@@ -1031,7 +1054,7 @@ def run_voice_mode(jarvis):
                 from core.understanding.turn import decide_turn
                 kind = decide_turn(anlam)
             if kind in ("uyu", "kapan"):
-                return kind if late else None
+                return kind if late or (fresh_remote and not cancel_event.is_set()) else None
             if kind == "hizli" and quick_ran["anlam"] is not anlam and any(h.ad != "tekrarla" for h in anlam.hizli_eylem):
                 return "hizli_gec"
             return None
@@ -1256,14 +1279,31 @@ def run_voice_mode(jarvis):
         if hold is None and anlam_box is not None:
             from core.turn.voice_draft import SpeechHold
             hold = anlam_box["dispatch_hold"] = SpeechHold()
+        remote_pending = threading.Event()
+        remote_pending_lock = threading.Lock()
+        remote_callback = None
+        previous_remote_callback = None
+        try:
+            import server as _server
+
+            previous_remote_callback = _server.on_remote_command
+
+            remote_callback = _remote_interruption_callback(
+                hold, remote_pending, remote_pending, remote_pending_lock, previous_remote_callback,
+            )
+            with _server.remote_command_effect_lock:
+                _server.on_remote_command = remote_callback
+                if not _server.remote_queue.empty():
+                    remote_callback(None)
+        except (ImportError, AttributeError):
+            _swallowed()
         active_task["voice_hold"] = hold
         t = threading.Thread(target=worker, daemon=True)
         t.start()
         active_task["task"] = (cancel_event, t, approval_q)   # Ctrl+C bu döngünün içinde gelirse iş durur (R9-2)
 
         while not task_done.is_set():
-            if hold:
-                hold.release()   # previous interruption fully handled, including any addendum
+            _release_dispatch_hold(hold, remote_pending)   # previous interruption fully handled, including any addendum
             try:
                 tool_name, arguments, resp_event, box = approval_q.get_nowait()
                 approval_pending.clear()
@@ -1318,6 +1358,14 @@ def run_voice_mode(jarvis):
             # path), not a message queued behind the turn. The mic wait wakes every _ARA_YOKLAMA_SN to look.
             remote_i = pop_remote_command()
             if remote_i:
+                try:
+                    import server as _server
+
+                    with remote_pending_lock:
+                        if _server.remote_queue.empty():
+                            remote_pending.clear()
+                except (ImportError, AttributeError):
+                    remote_pending.clear()
                 if hold:
                     hold.begin()
                 interruption = remote_i
@@ -1331,7 +1379,7 @@ def run_voice_mode(jarvis):
                     barge_in_multiplier=barge_mult,
                     **_hint_kw,
                     abort_event=task_done,
-                    wake_event=approval_pending,
+                    wake_event=remote_pending,
                     smart_endpoint=False,
                     drain_keep=drain_keep,
                 )
@@ -1340,7 +1388,7 @@ def run_voice_mode(jarvis):
                     # nothing resumes here (a halted answer after "bekle" must not restart every poll).
                     continue
 
-            if not interruption or not _is_valid_speech(interruption):
+            if not interruption or (not remote_i and not _is_valid_speech(interruption)):
                 _resume_from_barge()
                 continue
 
@@ -1353,7 +1401,8 @@ def run_voice_mode(jarvis):
             hearing = None if remote_i else _hearing_fact(getattr(listener, "last_confidence", None),
                                                          getattr(listener, "last_hearing_hint", None))
             box_i, act = _understand_interruption(interruption, user_text, task_status["text"], pause_event.is_set(),
-                                                  worker=t, hearing=hearing)
+                                                  worker=t, hearing=hearing, voice_level=None if remote_i else
+                                                  getattr(listener, "last_voice_level", None))
             anlam_i = box_i["anlam"]
             if barge_state.halted:   # her line stands cut: what he said is a fact for her choice at the resume
                 state["cut"] = state["cut"] or speaker.get_last_interrupt()
@@ -1474,9 +1523,17 @@ def run_voice_mode(jarvis):
                 state["spoke_live"] = True
                 barge_state.clear("durdur/yeni komut")
                 send_chat("assistant", live_reply, tur="canlı durum")
+                _keep_in_history(interruption, live_reply, anlam_i)
                 _say(speaker, live_reply, "canlı durum")
 
         active_task.pop("voice_hold", None)
+        try:
+            import server as _server
+
+            if remote_callback is not None and _server.on_remote_command is remote_callback:
+                _server.on_remote_command = previous_remote_callback
+        except (ImportError, AttributeError):
+            _swallowed()
         if hold:
             hold.release()
         active_task.pop("task", None)
@@ -1610,6 +1667,7 @@ def run_voice_mode(jarvis):
                     _probe, sleep_probe = sleep_probe, None
                     text = _probe["text"] if _probe else listener.listen_once(
                         timeout=POLL_SEC,
+                        wake_event=QueuedText,
                         silence_duration=_end_of_speech_sec(),
                         is_speaking_fn=speaker.is_speaking,
                         on_speech_start=_stop_speaking_on_user_voice,
@@ -1646,7 +1704,7 @@ def run_voice_mode(jarvis):
                     continue
 
                 last_activity = time.monotonic()
-                if not text or not _is_valid_speech(text):
+                if not text or (not from_pending and not _is_valid_speech(text)):
                     _resume_if_halted()
                     continue
                 # kullanıcı konuştu: Eray'ın sözü, sıra Lucy'de
@@ -1658,7 +1716,7 @@ def run_voice_mode(jarvis):
                 norm_t = _norm(text)
 
                 # Yalnızca dolgu sesi ("hmm", "ııı", "eee") ise LLM turu açma; boşa konuşup sohbeti bölmesin.
-                if _FILLER_RE.match(norm_t.strip(" .!?…,")):
+                if not from_pending and _FILLER_RE.match(norm_t.strip(" .!?…,")):
                     if _probe:   # a filler sound is no reason to leave idle sleep
                         active_chat, sleep_reason, last_activity = False, _sleep_hearing.SLEEP_IDLE, _probe["prev"]
                     _resume_if_halted()
@@ -1672,6 +1730,10 @@ def run_voice_mode(jarvis):
                 # kelime listesiydi.
                 hearing = None if from_pending else _hearing_fact(heard_conf, heard_hint)
                 _hints = {"duyma": hearing} if hearing else None
+                if not from_pending:
+                    level = _probe.get("level") if _probe else getattr(listener, "last_voice_level", None)
+                    if level:
+                        _hints = {**(_hints or {}), "ses_duzeyi": level}
                 if barge_state.halted and not from_pending:
                     _hints = {**(_hints or {}), "lucy_su_an": "Lucy konuşurken Eray araya girdi. Ses kesildi."}
                 if _probe:   # idle-asleep sentence: the same understanding call plus one context fact (no prompt change)
@@ -1727,7 +1789,7 @@ def run_voice_mode(jarvis):
                 set_state("thinking")
                 # Telefon/klavye komutu Lucy'ye yazılmıştır: hitap kararı uygulanmaz; şerit ve araçlar yine anlamdan.
                 answer, already_streamed, next_text = run_task_with_live_voice(
-                    text, anlam_box, gate_turn=(not from_pending) or carry_gated)
+                    text, anlam_box, gate_turn=(not from_pending) or carry_gated, fresh_remote=bool(remote_cmd))
                 if answer == "" and anlam_box.get("request_control"):
                     # No tool or history row yet. Reuse the normal control gate, including barge-in.
                     anlam_box = _start_understanding(text)
@@ -1782,6 +1844,7 @@ def run_voice_mode(jarvis):
                 # Uyku modunda bile Lucy bir bildirim okurken sen konuşmaya başlarsan sussun.
                 text = listener.listen_once(
                     timeout=POLL_SEC,
+                    wake_event=QueuedText,
                     silence_duration=_end_of_speech_sec(),
                     is_speaking_fn=speaker.is_speaking,
                     on_speech_start=_stop_speaking_on_user_voice,
@@ -1803,6 +1866,7 @@ def run_voice_mode(jarvis):
                         "text": text, "prev": last_activity,
                         "conf": getattr(listener, "last_confidence", None),
                         "hint": getattr(listener, "last_hearing_hint", None),
+                        "level": getattr(listener, "last_voice_level", None),
                         "fact": _sleep_hearing.dinleme_fact(
                             _quiet, (time.monotonic() - lucy_spoke_at) if lucy_spoke_at else None,
                             _video_watching()),
@@ -1824,7 +1888,8 @@ def run_voice_mode(jarvis):
                 if command:
                     # ADR-043 A3a: uyandıran sözcük (ad) açık etkinleştirmedir; ardından gelen komutun kararı ANLAMDAN
                     # (eskiden programı kapatma alt dizesi burada da vardı).
-                    anlam_box = _start_understanding(command)
+                    level = getattr(listener, "last_voice_level", None)
+                    anlam_box = _start_understanding(command, hints={"ses_duzeyi": level} if level else None)
                     set_floor("lucy")   # uyanma komutu → Lucy'nin sırası (döngü başı boşaltır)
                     answer, already_streamed, next_text = run_task_with_live_voice(command, anlam_box)
                     last_activity = time.monotonic()

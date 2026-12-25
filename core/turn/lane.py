@@ -55,7 +55,7 @@ class LaneGate:
                  plan_fn: Callable, on_final: Callable[[str], bool] | None = None):
         self._inner = inner
         self._box = anlam_box
-        self._deadline = deadline
+        self._deadline = self.source_deadline = deadline
         self._plan_fn = plan_fn
         self._on_final = on_final
         self.decided = False
@@ -73,6 +73,13 @@ class LaneGate:
         self._verdict = _verdict.of(anlam_box)   # lean: the turn's one verdict (core/turn/verdict.py); None = today's waits
         self.effort = ""       # level the running stream was asked for (core/turn/effort.py); "" = unknown
         self._rethink: str | None = None   # chat lane, understanding wants more thought: redo the unspoken stream at this level
+        self.provider = None
+        self.same_effort = False
+        self.view = None
+        self.stop_event = None
+        self.source_context: str | None = None
+        self.refresh = ""
+        self._source_refresh = False   # refresh came from a real source reading (not only a late hearing correction)
         self._late = False   # the deadline passed with no understanding: chat was only PROVISIONAL (see _resolve)
 
     def _answering(self) -> bool:
@@ -91,6 +98,8 @@ class LaneGate:
         return _verdict.needs_hands(self.plan, self._answering())
 
     def _resolve(self, wait: bool) -> None:
+        if self.stop_event is not None and self.stop_event.is_set():
+            return
         late = self._late
         if self.decided and not late:
             return
@@ -98,7 +107,14 @@ class LaneGate:
         if not ev.is_set():
             if not wait or late:
                 return
-            ev.wait(max(0.0, self._deadline - time.monotonic()))
+            while not ev.is_set():
+                if self.stop_event is not None and self.stop_event.is_set():
+                    return
+                deadline = self.source_deadline if self.source_context is not None else self._deadline
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                ev.wait(min(left, 0.05) if self.stop_event is not None else left)
         anlam = self._box.get("anlam") if ev.is_set() else None
         self.plan = self._plan_fn(anlam) if anlam is not None else None
         self.lane = self.plan.lane if self.plan is not None else "chat"
@@ -126,9 +142,34 @@ class LaneGate:
         if self._on_final is not None and self._on_final("chat") is False:
             self.cancelled = True
             return
-        if self.effort and anlam is not None and self.passed == 0:
+        if (self.source_context is not None and not self._answering() and not self.hands_requested
+                and ev.is_set() and getattr(anlam, "kime", "") == "lucy"):
+            from core.understanding import turn_facts
+
+            source = turn_facts.source_reading(anlam)
+            # A similar quote in old memory does not prove this turn used the new source.
+            provisional = self.view is not None and not self.view.settled
+            fresh = bool(source and (provisional or source not in self.source_context))
+            refresh = turn_facts.meaning_line(anlam) if fresh else ""
+            self._source_refresh = bool(refresh)
+            update = self._box.get("job_update")
+            if update and (provisional or update not in self.source_context):
+                refresh = "\n".join(part for part in (refresh, update) if part)
+            hearing = self._box.get("hearing_line")
+            if isinstance(hearing, str) and hearing and self._box.get("input_source") != "yazi" and (
+                    provisional or hearing not in self.source_context):
+                refresh = "\n".join(part for part in (refresh, hearing) if part)
+            if refresh:
+                self.refresh = refresh
+        if self.effort and anlam is not None and not self._answering() and not self.hands_requested:
             from core.turn import effort as _effort
             self._rethink = _effort.rethink(anlam, self.effort)
+            if self._rethink and not self.refresh and self.provider is not None:
+                from core.llm_gateway import same_chat_effort
+
+                if same_chat_effort(self.provider.provider, self.effort, self._rethink):
+                    self.same_effort = True
+                    self._rethink = None
 
     def _prefetch(self, sentence: str) -> None:
         """Latency only (ADR-043 intact): the first sentence waits here for the understanding's verdict; its clip is
@@ -156,9 +197,19 @@ class LaneGate:
         must not end as a chat answer. Costs nothing on the usual turn (already decided by the first sentence)."""
         if self.decided and not self._late:
             return
+        if self.stop_event is not None and self.stop_event.is_set():
+            return
         ev = self._box["ev"]
         if not ev.is_set():
-            if self._verdict is not None:
+            if self.source_context is not None:
+                while not ev.is_set():
+                    if self.stop_event is not None and self.stop_event.is_set():
+                        return
+                    left = self.source_deadline - time.monotonic()
+                    if left <= 0:
+                        break
+                    ev.wait(min(left, 0.05) if self.stop_event is not None else left)
+            elif self._verdict is not None:
                 self._verdict.wait_settle(timeout)   # lean: what is left of the turn's one settle horizon, not a fresh timer
             else:
                 ev.wait(timeout)
@@ -168,9 +219,11 @@ class LaneGate:
     @property
     def tripped(self) -> bool:
         """Akış kesilmeli mi? (`_stream_completion` her parçada bakar.) Anlam geldiyse hemen karar verilir."""
+        if self.stop_event is not None and self.stop_event.is_set():
+            return True
         if (not self.decided or self._late) and self._box["ev"].is_set():
             self._resolve(wait=False)
-        return self.escalate or self.cancelled or bool(self._rethink) \
+        return self.escalate or self.cancelled or bool(self._rethink or self.refresh) \
             or bool(getattr(self._inner, "tripped", False))
 
     def __call__(self, sentence: str) -> None:
@@ -179,12 +232,71 @@ class LaneGate:
         if not self.decided and not self._box["ev"].is_set():
             self._prefetch(sentence)   # held for the verdict: its voice is bought meanwhile (played only if released)
         self._resolve(wait=True)
-        if self.escalate or self.cancelled or self._rethink:
+        if self.stop_event is not None and self.stop_event.is_set():
+            return
+        if self.escalate or self.cancelled or self._rethink or self.refresh:
             return
         self._inner(sentence)
         if not getattr(self._inner, "tripped", False):
             self.passed += 1
             self.said.append(sentence)
+
+
+def spoken_chat(brain, messages, idx, gate, cancel_event, cancelled, question, *, lean, drafting, view=None):
+    """Refresh a still-unspoken draft once when its source arrived after context assembly."""
+    from core.brain_prompt import _put_dynamic, _set_effort
+    from core.llm_gateway import observe_chat_provider
+    from core.turn import effort, pull, telemetry, voice_draft
+
+    def stream():
+        if drafting:
+            with telemetry.span("voice_draft"):
+                return voice_draft.stream(brain, messages, gate, cancel_event)
+        if lean:
+            return pull.stream(brain, messages, gate, cancel_event, question), None
+        return brain._stream_completion(messages, gate, cancel_event), None
+
+    with observe_chat_provider() as provider:
+        if isinstance(gate, (OpenGate, LaneGate)):
+            gate.view = view
+            gate.dynamic_index = idx
+        if isinstance(gate, LaneGate):
+            gate.source_context = messages[idx].get("content", "")
+            gate.stop_event = cancel_event
+            gate.provider = provider
+        answer, draft = stream()
+    if isinstance(gate, LaneGate) and not gate.decided and not cancelled():
+        gate.settle()
+    level = gate.take_rethink() if hasattr(gate, "take_rethink") else None
+    refresh = getattr(gate, "refresh", "")
+    refused = (draft is not None and pull.refused(draft)) or getattr(gate, "refused", False)
+    if refused:
+        gate.refused = True
+    if view is not None and isinstance(gate, LaneGate):
+        reason = ("cancel" if cancelled() or gate.cancelled else "refused" if refused else "tool" if gate.escalate
+                  or gate.hands_requested else "job_update" if refresh and gate._box.get("job_update")
+                  else "source" if gate._source_refresh else "hearing" if refresh
+                  else "effort" if level else "same_effort" if gate.same_effort else "keep")
+        view.resolution(reason)
+    if ((level or refresh) and not refused and not cancelled() and not gate.cancelled and not gate.escalate
+            and not (draft is not None and gate.hands_requested)):
+        # A discarded stream cannot send its proposed call into the fresh one.
+        gate.hands_requested = False
+        content = view.sync("refresh") if view is not None else gate.source_context
+        if refresh:
+            level = effort.at_least(level or messages[idx].get(effort.MARK, "low"), "high")
+            gate.refresh = ""
+            if view is None:
+                content += "\n\n" + refresh
+            if lean and getattr(gate, "_source_refresh", False) and not gate._box.get("job_update"):
+                content += "\nBu cevapta henüz bir yazma işlemi olmadı. Konuşmadaki düzeltme yalnızca anlamı değiştirir. İşlem sorulmadıkça konunun kendisinde kal."
+        _put_dynamic(messages, idx, content)
+        if level:
+            _set_effort(messages, idx, level)
+        answer, draft = stream()
+        if draft is not None and pull.refused(draft):
+            gate.refused = True
+    return answer, draft
 
 
 def said_text(gate) -> str:
@@ -195,6 +307,26 @@ def said_text(gate) -> str:
 
 SPEAK_WAIT_SEC = 3.0   # sesli tur: ilk cümle anlamı en fazla bu kadar bekler (ses döngüsünün kapısıyla aynı)
 TEXT_WAIT_SEC = 4.0    # akışsız yol (yazılı/telefon): şerit kararı için anlam en fazla bu kadar beklenir
+
+
+def preparation_wait(box, *, streaming):
+    """The desktop streams to a sentence callback even for text. Use the input door, not playback.
+
+    The desktop's first sentence already waits for source resolution. Spend the same
+    interval before dispatch so that a late reading need not discard a paid draft.
+    A caller without the shared verdict keeps the original text window.
+    """
+    if not streaming:
+        return TEXT_WAIT_SEC
+    if not box or box.get("input_source") != "yazi":
+        return 0.0
+    start = box.get("started_at")
+    now = time.monotonic()
+    elapsed = max(0.0, now - start) if isinstance(start, (int, float)) else 0.0
+    one = box.get("verdict")
+    if one is not None:
+        return max(0.0, min(SETTLE_WAIT_SEC - elapsed, one.settle_deadline - now))
+    return max(0.0, TEXT_WAIT_SEC - elapsed)
 
 
 def _asked_for_work(anlam) -> bool:
@@ -305,9 +437,12 @@ def wrap_speculative(gate, plan, anlam_box, on_lane):
     t0 = time.monotonic() - float(getattr(plan, "secs", 0.0) or 0.0)
     from core.turn import verdict as _verdict
 
-    one = _verdict.of(anlam_box)   # lean: the turn's one speak deadline (started with the understanding), not a second clock
+    one = _verdict.of(anlam_box)   # the horizon starts with understanding
+    # Wait inside the existing settle window, never start a second clock for a late first sentence.
     deadline = one.speak_deadline if one is not None else t0 + SPEAK_WAIT_SEC
-    return LaneGate(gate, anlam_box, deadline=deadline, plan_fn=_peek_plan, on_final=on_lane)
+    wrapped = LaneGate(gate, anlam_box, deadline=deadline, plan_fn=_peek_plan, on_final=on_lane)
+    wrapped.source_deadline = one.settle_deadline if one is not None else t0 + SETTLE_WAIT_SEC
+    return wrapped
 
 
 def escalated_plan(plan, gate):
@@ -372,10 +507,10 @@ CANCEL_MARK = "[turn-cancelled]"
 def tags_only(answer) -> bool:
     """Cevap yalnız etiketlerden mi oluşuyor ("[ifade: sakin]", "[SESSIZ]")? Lucy susmayı seçti: boş söz (D-3).
     Biçim işi (etiket temizliği), anlam yorumu değil."""
-    from core.mind.repeat_guard import strip_tags
+    from core.turn.display import visible
 
     text = str(answer or "")
-    return bool(text.strip()) and not strip_tags(text)
+    return bool(text.strip()) and not visible(text)
 
 
 def tool_policy(message: str, capability, anlam_box) -> tuple[dict | None, bool]:

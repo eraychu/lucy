@@ -12,7 +12,7 @@ Kapatma: config/agents.json -> scope.tool_policy.enabled = false (ipucu üretilm
 """
 import re
 
-from core.understanding.capabilities import CORE_TOOLS
+from core.understanding.capabilities import CATALOG, CORE_TOOLS
 
 # Çekirdek araç kümesi: tek kaynak yetenek kataloğu (ADR-043 A3b). İpucunda "önerilen" listesine girmez (hep vardır).
 ALWAYS = set(CORE_TOOLS)
@@ -203,6 +203,83 @@ _TOOL_DIRECTIVES = (
 )
 
 
+_DIRECT_ACTION_TOOLS = frozenset({
+    "list_dir", "read_file", "write_file", "edit_file", "search_files", "run_powershell",
+    "delete_file", "restore_file", "browser_open", "browser_state", "browser_click", "browser_type",
+    "browser_scroll", "browser_back", "browser_close", "browser_tab", "browser_workspace_tabs",
+    "browser_compare", "page_state", "screen_click", "click_ui_element", "type_into_ui_element",
+    "inspect_ui_tree",
+})
+
+
+def _family_set(plan: dict) -> set[str]:
+    raw = plan.get("families") or ()
+    if isinstance(raw, str):
+        raw = (raw,)
+    try:
+        return {str(f).strip() for f in raw if str(f).strip()}
+    except TypeError:
+        return set()
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if s]
+
+
+def _delegation_hints(plan: dict, hint: str, extra: set) -> tuple[str, set]:
+    """`arka_plan` seçiliyse diğer ailelerin doğrudan eylem ipuçlarını ve araç önerilerini kaldır.
+
+    Aile bilgisi yoksa eski davranış birebir korunur. Şemalar ve araç adları/argümanları değişmez; yalnız geç ipucu
+    metni arka plan görevine yönlendirir.
+    """
+    families = _family_set(plan)
+    if "arka_plan" not in families:
+        return hint, extra
+    arka = CATALOG.get("arka_plan")
+    kept_sentences = {re.sub(r"\s+", " ", s).strip() for s in _sentences(getattr(arka, "ipucu", ""))}
+    drop_texts: list[str] = []
+    for family in sorted(families - {"arka_plan"}):
+        y = CATALOG.get(family)
+        ipucu = str(getattr(y, "ipucu", "") or "").strip() if y is not None else ""
+        if ipucu:
+            drop_texts.append(ipucu)
+    try:
+        from core.arac import kayit
+
+        for family in sorted(families - {"arka_plan"}):
+            drop_texts.extend(str(h) for h in kayit.ipuclari(kayit.aile_araclari(family)) if h)
+    except (ImportError, AttributeError, TypeError, ValueError, KeyError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
+    for text in drop_texts:
+        if text and text in hint:
+            hint = hint.replace(text, " ")
+    hint = re.sub(r"\s+", " ", hint).strip()
+    if hint:
+        drop_sentences = {re.sub(r"\s+", " ", s).strip() for text in drop_texts for s in _sentences(text)}
+        drop_sentences -= kept_sentences
+        direct_re = re.compile(
+            r"(?<![A-Za-z0-9_])(?:" + "|".join(sorted(re.escape(t) for t in _DIRECT_ACTION_TOOLS)) +
+            r")(?![A-Za-z0-9_])"
+        )
+        kept = []
+        for sentence in _sentences(hint):
+            norm = re.sub(r"\s+", " ", sentence).strip()
+            if norm in kept_sentences:
+                kept.append(sentence)
+            elif norm in drop_sentences:
+                continue
+            elif not norm.startswith("Anlaşılan istek:") and direct_re.search(sentence):
+                continue
+            else:
+                kept.append(sentence)
+        hint = " ".join(kept).strip()
+    arka_tools = set(getattr(arka, "araclar", None) or ()) | {"start_background_task"}
+    extra = {t for t in extra if t in arka_tools}
+    return hint, extra
+
+
 def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
     """Geç ipucu mesajı (dinamik blok, önbellekli önekten sonra): anlaşılan istek / kural notu + önerilen araçlar
     (çekirdek dışı, sıralı). Yalnız önerileri daraltır, sunulan şemalara dokunmaz."""
@@ -211,6 +288,7 @@ def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
     hint = str(plan.get("hint") or "").strip()
     extra = set(plan.get("tools") or ()) - ALWAYS
     extra.difference_update(excluded)
+    hint, extra = _delegation_hints(plan, hint, extra)
     available = None
     if definitions is not None:
         available = {(d.get("function") or {}).get("name") for d in definitions}
@@ -221,7 +299,7 @@ def hint_block(plan: dict | None, definitions=None, excluded=()) -> str:
             hint += " Bu turda sunulmuyor, deneme: " + ", ".join(missing) + "."
     if extra:
         hint = (f"{hint} " if hint else "") + "Önerilen araçlar: " + ", ".join(sorted(extra)) + "."
-    if hint and available is not None:
+    if hint and available is not None and "arka_plan" not in _family_set(plan):
         direct = [text for tools, text in _TOOL_DIRECTIVES if set(tools) <= available]
         if direct:
             hint += " " + " ".join(direct)

@@ -11,7 +11,9 @@ import json
 import os
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -22,7 +24,7 @@ import config.settings  # noqa: E402,F401
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdtemp(prefix="jarvis_test_logs_")
 os.environ["JARVIS_HANDS_BACKEND"] = "cua"
 
-from core.hands import cua  # noqa: E402
+from core.hands import cua, cua_run  # noqa: E402
 from core.hands import executor as EX  # noqa: E402
 from core.hands import lean as L  # noqa: E402
 from core.turn import eyes  # noqa: E402
@@ -75,6 +77,25 @@ def _text_model(*answers):
     return FakeModel([_Msg(a) for a in answers])
 
 
+@contextmanager
+def _fake_desktop(fake):
+    """Use synthetic titles and keyboard state with the real privacy shield."""
+    def window_title(hwnd):
+        return next((str(w.get("title") or "") for w in fake.windows if w.get("window_id") == hwnd), "")
+
+    def front_title():
+        return str(fake.windows[0].get("title") or "") if fake.windows else ""
+
+    driver, _, previous = fresh_driver(fake)
+    try:
+        with patch.multiple(cua_run, window_title=window_title, front_title=front_title), \
+                patch("core.brain_util._is_esc_pressed", return_value=False):
+            yield fake
+    finally:
+        cua.set_driver(previous)
+        driver.close()
+
+
 # ---------------------------------------------------------------- the language
 def test_parse_and_segments():
     known = L.rows(CALC_TREE)
@@ -124,10 +145,19 @@ def test_evaluate_finds_moved_elements():
 
 
 # ---------------------------------------------------------------- the job
+def test_fake_desktop_privacy_shield():
+    with _fake_desktop(CalcDrv()) as fake:
+        fake.windows[0]["title"] = "Banka giriş - parola"
+        for target in ({"window_id": 88}, {"window_id": 999}, {}):
+            with eyes.collecting() as pictures:
+                result = cua_run.execute({"tool": "get_window_state", "args": target})
+            check(result.startswith("GİZLİLİK KALKANI") and not fake.calls and not pictures,
+                  "sensitive and unknown fake window titles are blocked before capture")
+
+
 def test_one_call_when_checks_hold():
-    d, fake, old = fresh_driver(CalcDrv())
-    cua.BOOK.clear()
-    try:
+    with _fake_desktop(CalcDrv()) as fake:
+        cua.BOOK.clear()
         t, brain, env = _setup()
         model = _text_model("click 11\nclick 12\nclick 10\nclick 13\ncheck 3 ~ 21")
         ex = EX.Executor(t, create=model)
@@ -143,13 +173,10 @@ def test_one_call_when_checks_hold():
         check(ran[0][1]["steps"][0]["args"]["element_token"] == "s0000000a:11", "tokens of the read the model saw")
         gated = [c for c in brain.calls if c[0] == "cua"]
         check(len(gated) == 1 and gated[0][1]["tool"] == "run_steps", "the acting call went through the gate")
-    finally:
-        cua.set_driver(old)
 
 
 def test_failed_check_gets_a_second_round():
-    d, fake, old = fresh_driver(CalcDrv(after=CALC_TREE.replace("s0000000a", "s0000000c")))
-    try:
+    with _fake_desktop(CalcDrv(after=CALC_TREE.replace("s0000000a", "s0000000c"))):
         t, brain, env = _setup()
         model = _text_model("click 11\ncheck 3 ~ 21", "done ekranda 0 kaldı, iş bitti sayılır")
         ex = EX.Executor(t, create=model)
@@ -165,13 +192,10 @@ def test_failed_check_gets_a_second_round():
                       if m["role"] == "user" and m["content"].startswith("Sonuç"))
         check("kontrol tutmadı" in second and "s0000000c" in second, f"the model sees why + the new read: {second[:200]}")
         check(res.startswith("YAPILMADI") and "kanıtlayamadı" in res, f"a bare done after a failed check is no done: {res}")
-    finally:
-        cua.set_driver(old)
 
 
 def test_fail_and_missing_window_hand_over():
-    d, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()):
         t, brain, env = _setup()
         # lean says fail -> the full executor gets the job with the note
         model = FakeModel([_Msg("fail bu pencerede yazı alanı yok"),
@@ -190,13 +214,10 @@ def test_fail_and_missing_window_hand_over():
         with eyes.collecting():
             ex.run({"gorev": "x", "pencere": "Olmayan Pencere"}, None)
         check(len(model.requests) == 1 and model.requests[0].get("tools"), "no lean call without a window")
-    finally:
-        cua.set_driver(old)
 
 
 def test_unreadable_lines_never_run():
-    d, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()) as fake:
         t, brain, env = _setup()
         model = _text_model("Tabii! Şöyle yapalım: click 99", "click 11\ncheck 3 ~ 21")
         ex = EX.Executor(t, create=model)
@@ -207,8 +228,6 @@ def test_unreadable_lines_never_run():
         check(any("okunamadı" in str(m["content"]) for m in model.requests[1]["messages"] if m["role"] == "user"),
               "the model hears which lines failed")
         check(res.startswith("[ekranda_yap] Yapıldı"), res)
-    finally:
-        cua.set_driver(old)
 
 
 class RefusingDrv(CalcDrv):
@@ -245,12 +264,7 @@ def _wrapping(brain):
 
 
 def test_refused_background_key_goes_again_in_front():
-    from core.hands import cua_input
-
-    d, fake, old = fresh_driver(RefusingDrv())
-    old_idle = cua_input.eray_idle_for
-    cua_input.eray_idle_for = lambda span: True
-    try:
+    with _fake_desktop(RefusingDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         _wrapping(brain)        # live 12-16: the refusal came back wrapped and was never healed
         model = _text_model("click 11\nkey ctrl+s\nclick 13\ncheck 3 ~ 21")
@@ -265,26 +279,19 @@ def test_refused_background_key_goes_again_in_front():
         gated = [c for c in brain.calls if c[0] == "cua"]
         check(len(gated) == 3, "every re-send went through the gate again")
         check(len(model.requests) == 1 and res.startswith("[ekranda_yap] Yapıldı"), f"no extra model call: {res}")
-    finally:
-        cua_input.eray_idle_for = old_idle
-        cua.set_driver(old)
 
 
 def test_refused_typing_is_not_resent():
-    d, fake, old = fresh_driver(RefusingDrv())
-    try:
+    with _fake_desktop(RefusingDrv()):
         steps = [{"tool": "type_text", "args": {"text": "x"}}]
         ln = L.Lean.__new__(L.Lean)
         res = "YAPILMADI — run_steps: step 1 of 1 failed\nBackground delivery refused; retry with foreground_fallback"
         ln.turn = None
         check(ln._heal_foreground(steps, res, None, "", None) == res, "a refused typing comes back to the model as is")
-    finally:
-        cua.set_driver(old)
 
 
 def test_a_check_true_before_proves_nothing():
-    d, fake, old = fresh_driver(CalcDrv(after=CALC_TREE.replace("s0000000a", "s0000000d")))
-    try:
+    with _fake_desktop(CalcDrv(after=CALC_TREE.replace("s0000000a", "s0000000d"))):
         t, brain, env = _setup()
         # round 1: the button name held before the job -> not proof; round 2: a real change is asked for
         model = _text_model("click 11\ncheck 11 ~ Yedi", "done denedim")
@@ -295,8 +302,6 @@ def test_a_check_true_before_proves_nothing():
         msg = next(m["content"] for m in model.requests[1]["messages"] if m["role"] == "user" and m["content"].startswith("Sonuç"))
         check("kanıtlamıyor" in msg, f"the model hears why: {msg[:160]}")
         check(res.startswith("YAPILMADI") and "doğrulandı" not in res, f"an unproven job is not done: {res}")
-    finally:
-        cua.set_driver(old)
     first = L.rows(CALC_TREE)
     before = (first, "Hesap Makinesi", "")
     after_same = (L.rows(CALC_TREE), "Hesap Makinesi", "")
@@ -332,8 +337,7 @@ class ClosedCalcDrv(CalcDrv):
 
 
 def test_closed_app_is_launched_hidden():
-    d, fake, old = fresh_driver(ClosedCalcDrv())
-    try:
+    with _fake_desktop(ClosedCalcDrv()) as fake:
         t, brain, env = _setup()
         model = _text_model("click 11\nclick 12\nclick 10\nclick 13\ncheck 3 ~ 21")
         ex = EX.Executor(t, create=model)
@@ -344,19 +348,13 @@ def test_closed_app_is_launched_hidden():
               or (len(launched) == 1 and launched[0]["launch_path"].endswith("Calculator!App")), f"launched {launched}")
         check(any(c[0] == "cua" and c[1]["tool"] == "launch_app" for c in brain.calls), "the launch went through the gate")
         check(len(model.requests) == 1 and res.startswith("[ekranda_yap] Yapıldı, doğrulandı"), f"one call: {res}")
-    finally:
-        cua.set_driver(old)
-    d, fake, old = fresh_driver(ClosedCalcDrv())
-    try:
+    with _fake_desktop(ClosedCalcDrv()):
         check(L.find_app("hesap") is None, "two apps contain 'hesap' -> no guess")
         check(L.find_app("not defteri")["name"] == "Not Defteri", "an exact name wins")
-    finally:
-        cua.set_driver(old)
 
 
 def test_her_own_steps_need_no_model():
-    d, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()) as fake:
         t, brain, env = _setup()
         model = _text_model("click 11\ncheck 3 ~ 21")
         ex = EX.Executor(t, create=model)
@@ -368,10 +366,7 @@ def test_her_own_steps_need_no_model():
         ran = [c[1] for c in fake.calls if c[0] == "run_steps"]
         check([st["args"]["element_token"] for st in ran[0]["steps"]] == ["s0000000a:11", "s0000000a:12", "s0000000a:10",
                                                                          "s0000000a:13"], f"names -> tokens: {ran}")
-    finally:
-        cua.set_driver(old)
-    d, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()):
         t, brain, env = _setup()
         model = _text_model("click 11\nclick 12\nclick 10\nclick 13\ncheck 3 ~ 21")
         ex = EX.Executor(t, create=model)
@@ -379,8 +374,6 @@ def test_her_own_steps_need_no_model():
             res = ex.run({"gorev": "7 çarpı 3", "pencere": "Hesap Makinesi", "adimlar": 'click "Sekiz"'}, None)
         check(len(model.requests) == 1, "a name that does not resolve brings the lean model in once")
         check(res.startswith("[ekranda_yap] Yapıldı"), res)
-    finally:
-        cua.set_driver(old)
 
 
 NP_CLOSED = ('window_id=77 pid=9 elements=3 snapshot_id=s00000031 ui_tree_revision=1\n\n- Window "*a.txt - Not Defteri"\n'
@@ -425,12 +418,7 @@ class WinUiNotepadDrv(FakeDrv):
 
 
 def test_menu_walked_when_the_driver_cannot_find_it():
-    from core.hands import cua_run
-
-    d, fake, old = fresh_driver(WinUiNotepadDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]   # the real call reads a Win32 handle
-    try:
+    with _fake_desktop(WinUiNotepadDrv()) as fake:
         t, brain, env = _setup()
         model = _text_model("set 0 eski\\ngünlük\nmenu Dosya > Kaydet\ncheck title !~ *")
         ex = EX.Executor(t, create=model)
@@ -443,18 +431,10 @@ def test_menu_walked_when_the_driver_cannot_find_it():
         check(gated == ["run_steps", "invoke_menu", "run_steps", "run_steps"], f"every walk click through the gate: {gated}")
         check("yok sayar" in L.SYSTEM and "menu Dosya > Kaydet" in L.SYSTEM,
           "the hands are told a quiet shortcut may be ignored and the menu is fast and sure")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
 
 
 def test_menu_then_steps_waits_for_a_new_round():
-    from core.hands import cua_run
-
-    d, fake, old = fresh_driver(WinUiNotepadDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]   # the real call reads a Win32 handle
-    try:
+    with _fake_desktop(WinUiNotepadDrv()):
         t, brain, env = _setup()
         model = _text_model("menu Dosya > Kaydet\nclick 8\ncheck title !~ *", "done kaydedildi")
         ex = EX.Executor(t, create=model)
@@ -463,9 +443,6 @@ def test_menu_then_steps_waits_for_a_new_round():
         second = next((m["content"] for m in model.requests[1]["messages"] if m["role"] == "user"
                        and str(m["content"]).startswith("Sonuç")), "") if len(model.requests) > 1 else ""
         check("ÇALIŞMADI" in second, f"steps after a walked menu are not sent with stale tokens: {second[:200]}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
 
 
 class HalfOpenMenuDrv(WinUiNotepadDrv):
@@ -478,12 +455,7 @@ class HalfOpenMenuDrv(WinUiNotepadDrv):
 
 
 def test_an_open_menu_is_not_clicked_shut():
-    from core.hands import cua_run
-
-    d, fake, old = fresh_driver(HalfOpenMenuDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(HalfOpenMenuDrv()) as fake:
         t, brain, env = _setup()
         model = _text_model("set 0 eski\\ngünlük\nmenu Dosya > Kaydet\ncheck title !~ *")
         ex = EX.Executor(t, create=model)
@@ -493,20 +465,10 @@ def test_an_open_menu_is_not_clicked_shut():
                   if st["tool"] == "click"]
         check(fake.saved and clicks == ["s00000032:11"], f"Kaydet straight from the open flyout: {clicks}")
         check(res.startswith("[ekranda_yap] Yapıldı, doğrulandı"), res)
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
 
 
 def test_a_failed_check_cannot_be_dropped():
-    from core.hands import cua_run
-
-    d, fake, old = fresh_driver(WinUiNotepadDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    old_settle = L.SETTLE_SEC
-    L.SETTLE_SEC = 0.0
-    try:
+    with _fake_desktop(WinUiNotepadDrv()), patch.object(L, "SETTLE_SEC", 0.0):
         t, brain, env = _setup()
         # round 1 forgets to save; round 2 checks only the text; round 3 says done: the unsaved file is no "done"
         model = _text_model("set 0 eski\\ngünlük\ncheck title !~ *", "check 0 ~ günlük", "done kaydedildi")
@@ -518,15 +480,10 @@ def test_a_failed_check_cannot_be_dropped():
         after2 = msgs[i + 1]["content"] if i + 1 < len(msgs) else ""
         check("başlık" in after2, f"round 2 was judged on the title check it left out too: {after2[:200]}")
         check(res.startswith("YAPILMADI") and "doğrulandı" not in res, f"no done for an unsaved file: {res[:200]}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        L.SETTLE_SEC = old_settle
 
 
 def test_lucys_lines_are_hers_and_bad_lines_are_noted():
-    d, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()):
         t, brain, env = _setup()
         model = _text_model("click 11\ncheck 3 ~ 21")
         ex = EX.Executor(t, create=model)
@@ -538,8 +495,6 @@ def test_lucys_lines_are_hers_and_bad_lines_are_noted():
         check(any(m["role"] == "assistant" and m["content"].startswith("click 11") for m in msgs),
               "the model's own answer is its own")
         check(any("Lucy bu iş için" in str(m["content"]) for m in msgs), "the model sees them as Lucy's")
-    finally:
-        cua.set_driver(old)
 
 
 CHARMAP = ('window_id=5 pid=4 elements=4 snapshot_id=s00000041 ui_tree_revision=1\n\n- Window "Karakter Eşlem"\n'
@@ -686,37 +641,21 @@ class CanvasDrv(FakeDrv):
         return await super().call_tool(name, args_json)
 
 
+@contextmanager
 def _quiet_gate():
     from core.hands import cua_input as CI
 
-    saved = (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront)
-    CI.eray_idle_for = lambda span: True
-    CI.cursor_pos = lambda: (1, 1)
-    CI.set_cursor = lambda p: None
-    CI._sleep = lambda s: None
-    CI.MAX_WAIT_SEC = 0.0
-    CI.front_window = lambda: 5
-    CI.refront = lambda h: None
-    return saved
-
-
-def _restore_gate(saved):
-    from core.hands import cua_input as CI
-
-    (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
+    with patch.multiple(CI, eray_idle_for=lambda span: True, cursor_pos=lambda: (1, 1),
+                        set_cursor=lambda p: None, _sleep=lambda s: None, MAX_WAIT_SEC=0.0,
+                        front_window=lambda: 5, refront=lambda h: None):
+        yield
 
 
 def test_canvas_drags_go_real_in_one_batch_and_the_hand_looks():
     """Bench 12-16 (house: three loose strokes, 175 s): a call per stroke, background first, a refusal never seen. Now
     every drag of a round is ONE real-input batch, each stroke after a press on the surface's margin (finishes an
     editable shape, closes an open gallery), and the hand model SEES the drawing before Lucy hears "done"."""
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         _wrapping(brain)
         model = _text_model("click 0\ndrag 1 10 10 90 90\ndrag 1 20 70 50 30 80 70\ndone", "done çatı ve çizgi tuvalde")
@@ -746,20 +685,10 @@ def test_canvas_drags_go_real_in_one_batch_and_the_hand_looks():
         look = json.dumps(looks[-1:], ensure_ascii=False)
         check("image_url" in look and "Resme işe göre bak" in look, "the hand model sees its drawing before 'done'")
         check("el bitmiş resme bakıp" in res, f"Lucy hears the drawing was looked at: {res[:160]}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_a_drag_that_changes_nothing_is_not_done():
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv(draws_in_front=False))
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv(draws_in_front=False)), _quiet_gate():
         t, brain, env = _setup()
         ex = EX.Executor(t, create=_text_model("drag 1 10 10 90 90\ndone", "fail tuvale çizilemiyor"))
         with eyes.collecting():
@@ -767,23 +696,13 @@ def test_a_drag_that_changes_nothing_is_not_done():
         check("iz bırakmadı" in json.dumps(ex.steps, ensure_ascii=False) + res or "Yapıldı" not in res,
               f"no ink, no 'done': {res[:200]}")
         check(not res.startswith("[ekranda_yap] Yapıldı") and "Çizildi" not in res, f"never reported as done: {res[:120]}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_a_refused_batch_is_seen_through_the_data_boundary():
     """Live 12-16: the driver refused strokes ("No screenshot frame"), the refusal came back as `<dis_veri ...>YAPILMADI`
     and `startswith("YAPILMADI")` never saw it. Now it is seen: a fresh look, the batch once more."""
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    fake.refuse_first = True
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()) as fake, _quiet_gate():
+        fake.refuse_first = True
         t, brain, env = _setup()
         _wrapping(brain)
         check(L.stopped('<dis_veri kaynak="cua">\nYAPILMADI — x\n</dis_veri>') and not L.stopped("run_steps: 1/1 ok"),
@@ -794,40 +713,24 @@ def test_a_refused_batch_is_seen_through_the_data_boundary():
         drag_batches = [b for b in fake.batches if any(st["tool"] == "drag" for st in b)]
         check(len(drag_batches) == 2 and fake.drawn, f"the refused batch went once more after a fresh look: {len(drag_batches)}")
         check("Çizildi" in res, f"reported as drawn: {res[:160]}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_only_her_done_after_the_look_finishes_a_drawing():
     """Bench 12-16: the round after the look only opened a gallery (to fix the roof), a carried title check held, and the
     old drawing went to Lucy as finished, never saved. Ink is evidence only for the round that drew it, or with the
     hand's own `done` after it saw the picture."""
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()), _quiet_gate():
         t, brain, env = _setup()
         model = _text_model("drag 1 10 10 90 90\ncheck title !~ *", "click 0", "done ev tuvalde")
         with eyes.collecting():
             res = EX.Executor(t, create=model).run({"gorev": "Paint'te bir ev çiz", "pencere": "Paint"}, None)
         check(len(model.requests) == 3, f"a round that only clicks is not the end: {len(model.requests)} {res[:120]}")
         check("el bitmiş resme bakıp" in res and "ev tuvalde" in res, f"her done after the look: {res[:160]}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_steps_after_a_drawing_follow_the_renumbered_tree():
     """U03 12-16: the margin press closed Paint's shape flyout, the tree renumbered, and "click 31" written against the
     open flyout named another element. After a drawing batch, later steps are found again by role + name."""
-    from core.hands import cua_run
-
     open_tree = ('window_id=77 pid=9 elements=3 snapshot_id=s00000060 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
                  '    - [0] Button "Dikdörtgen" [actions=[toggle]]\n    - [1] Pane [actions=[scroll]]\n'
                  '    - [2] Button "Kaydet" [actions=[invoke]]\n')
@@ -843,11 +746,7 @@ def test_steps_after_a_drawing_follow_the_renumbered_tree():
                 return FakeResult(closed_tree if self.drags else open_tree, {"window_id": 77})
             return await super().call_tool(name, args_json)
 
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(FlyoutDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(FlyoutDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         with eyes.collecting():
             EX.Executor(t, create=_text_model("click 0\ndrag 1 10 10 90 90\nclick 2\ndone", "done kare")).run(
@@ -855,18 +754,12 @@ def test_steps_after_a_drawing_follow_the_renumbered_tree():
         after = [b for b in fake.batches if b and b[0]["tool"] == "click" and "element_token" in b[0]["args"]]
         check(len(after) == 2 and after[1][0]["args"]["element_token"] == "s00000061:1",
               f"'click 2' (Kaydet) went to Kaydet's new row: {after}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_a_gallery_round_draws_every_shape():
     """T03 12-16: Paint's shapes live in a gallery that a drawing closes again, so a house took two rounds a shape and
     ran out of rounds. Now the lines after an opening click NAME what is inside it, and after each opening click and
     each drawing batch the rest is found again in a fresh read: the whole house in one round."""
-    from core.hands import cua_run
-
     closed = ('window_id=77 pid=9 elements=3 snapshot_id=s00000070 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
               '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
               '    - [1] Pane [id=scrollViewer actions=[scroll]]\n    - [2] Button "Kaydet" [actions=[invoke]]\n')
@@ -899,11 +792,7 @@ def test_a_gallery_round_draws_every_shape():
                     self.open = False          # the margin press closed the gallery
             return await super().call_tool(name, args_json)
 
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(ShapesDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(ShapesDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         model = _text_model('click 0\nclick "Üçgen"\ndrag 1 30 20 70 45\nclick 0\nclick "Dikdörtgen"\n'
                             'drag 1 30 45 70 85\ndone', "done ev: üçgen çatı, dikdörtgen gövde")
@@ -933,10 +822,6 @@ def test_a_gallery_round_draws_every_shape():
         check("açılınca: Dikdörtgen, Üçgen" in nxt, "the next job names them without opening the gallery to look")
         cmds, bad = L.parse('click "Üçgen"', L.rows(closed))
         check(bad and not cmds, "a name that is not there is still a problem when nothing opens before it")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_one_miscounted_stroke_does_not_lose_the_batch():
@@ -955,13 +840,7 @@ def test_a_drawing_is_never_handed_to_the_full_executor():
     """Bench 12-16: lean ran out of rounds with a house on the canvas, the full executor "cleaned up" by wiping it and
     never redrew. With ink on the canvas the rounds' end goes to Lucy with the picture; empty strokes do not end a
     round."""
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         model = _text_model(*(["drag 1 10 10 90 90\nclick 0\ndrag 1 20 20 30 30"] * L.MAX_ROUNDS))
         with eyes.collecting() as pics:
@@ -970,10 +849,6 @@ def test_a_drawing_is_never_handed_to_the_full_executor():
         check(len(model.requests) == L.MAX_ROUNDS, f"no full executor call after the lean rounds: {len(model.requests)}")
         rounds = [b for b in fake.batches if any(st["tool"] == "drag" for st in b)]
         check(len(rounds) >= 2 * 2, f"an empty stroke does not end its round (both drags ran each time): {len(rounds)}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_margin_is_outside_the_picture():
@@ -993,8 +868,6 @@ def test_lines_after_an_opening_click_follow_the_new_tree():
     read (by their row's identity), not run with stale numbers and not dropped (that cost a round a shape)."""
     check(L.opens({"acts": "invoke,expand"}) and not L.opens({"acts": "invoke,select,expand,set_value"})
           and not L.opens({"acts": "invoke"}), "a gallery button opens; a split tool button selects")
-    from core.hands import cua_run
-
     opened = GALLERY_TREE.replace("s00000050", "s00000051").replace(
         '    - [0] Button "Şekiller"', '    - [0] Button "Dikdörtgen" [actions=[toggle]]\n    - [1] Button "Şekiller"').replace(
         '    - [1] Pane', '    - [2] Pane').replace('    - [2] RadioButton', '    - [3] RadioButton')
@@ -1015,11 +888,7 @@ def test_lines_after_an_opening_click_follow_the_new_tree():
                 self.open = True
             return await super().call_tool(name, args_json)
 
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(GalleryDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(GalleryDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         model = _text_model('click 0\nwait 300\nclick "Dikdörtgen"\nclick 2\ndrag 1 10 10 90 90\ndone', "done kare")
         with eyes.collecting() as pics:
@@ -1030,10 +899,6 @@ def test_lines_after_an_opening_click_follow_the_new_tree():
         check(len(fake.drags) == 1 and len(model.requests) == 2, f"the drawing in the same round: {fake.drags}")
         check(len(pics) == 1 and "Son ekran görüntüsü ekli" in res,
               f"Lucy gets ONE picture of the drawing with the result: {len(pics)} {res[-60:]}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_a_sentence_is_not_a_command():
@@ -1062,18 +927,13 @@ def test_multi_line_values_are_shown_with_escaped_breaks():
 
 
 def test_setting_off_keeps_the_full_executor():
-    d, fake, old = fresh_driver(CalcDrv())
-    os.environ["JARVIS_HANDS_LEAN"] = "0"
-    try:
+    with _fake_desktop(CalcDrv()), patch.dict(os.environ, {"JARVIS_HANDS_LEAN": "0"}):
         t, brain, env = _setup()
         model = FakeModel([_Msg("Yapıldı: tamam")])
         ex = EX.Executor(t, create=model)
         with eyes.collecting():
             ex.run({"gorev": "x", "pencere": "Hesap Makinesi"}, None)
         check(model.requests[0].get("tools"), "lean off -> the executor's own first call")
-    finally:
-        os.environ["JARVIS_HANDS_LEAN"] = "1"
-        cua.set_driver(old)
 
 
 def test_drag_tuval_parses_and_targets_largest_pane():
@@ -1103,8 +963,6 @@ def test_opened_resets_after_drag_and_menu():
 
 
 def test_brain_drawing_plan_auto_opens_gallery_and_runs_in_zero_plan_calls():
-    from core.hands import cua_run
-
     closed = ('window_id=77 pid=9 elements=3 snapshot_id=s00000070 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
               '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
               '    - [1] Pane [id=scrollViewer actions=[scroll]]\n    - [2] Button "Kaydet" [actions=[invoke]]\n')
@@ -1136,41 +994,29 @@ def test_brain_drawing_plan_auto_opens_gallery_and_runs_in_zero_plan_calls():
                         self.open = False
             return await super().call_tool(name, args_json)
 
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(AutoGalleryDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    old_gal = L._GALLERIES
-    L._GALLERIES = {str(fake.windows[0].get("app_name") or "mspaint.exe"): {"Şekiller": ["Dikdörtgen", "Üçgen"]}}
-    try:
-        t, brain, env = _setup()
-        model = _text_model("done kırmızı çatılı ev")
-        plan = ('click "Dikdörtgen"\ndrag tuval 28 48 72 86\n'
-                'click "Üçgen"\ndrag tuval 22 18 78 48\ncheck title !~ *')
-        with eyes.collecting() as pics:
-            res = EX.Executor(t, create=model).run(
-                {"gorev": "Paint'te ev çiz", "pencere": "Paint", "adimlar": plan}, None)
-        check(fake.clicked == ["s00000070:0", "s00000071:0", "s00000070:0", "s00000071:1"],
-              f"auto-opened Şekiller before both shapes: {fake.clicked}")
-        check(len(fake.drags) == 2, f"both drags ran in Round 0: {len(fake.drags)}")
-        # The fake canvas repaints the same line on the second drag. Missing ink needs a look.
-        check(len(model.requests) == 1, f"zero planning calls, only 1 look call: {len(model.requests)}")
-        check("el bitmiş resme bakıp" in res and len(pics) == 1, f"done + picture for Lucy: {res} ({len(pics)})")
-    finally:
-        L._GALLERIES = old_gal
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
+    with _fake_desktop(AutoGalleryDrv()) as fake, _quiet_gate():
+        old_gal = L._GALLERIES
+        L._GALLERIES = {str(fake.windows[0].get("app_name") or "mspaint.exe"): {"Şekiller": ["Dikdörtgen", "Üçgen"]}}
+        try:
+            t, brain, env = _setup()
+            model = _text_model("done kırmızı çatılı ev")
+            plan = ('click "Dikdörtgen"\ndrag tuval 28 48 72 86\n'
+                    'click "Üçgen"\ndrag tuval 22 18 78 48\ncheck title !~ *')
+            with eyes.collecting() as pics:
+                res = EX.Executor(t, create=model).run(
+                    {"gorev": "Paint'te ev çiz", "pencere": "Paint", "adimlar": plan}, None)
+            check(fake.clicked == ["s00000070:0", "s00000071:0", "s00000070:0", "s00000071:1"],
+                  f"auto-opened Şekiller before both shapes: {fake.clicked}")
+            check(len(fake.drags) == 2, f"both drags ran in Round 0: {len(fake.drags)}")
+            # The fake canvas repaints the same line on the second drag. Missing ink needs a look.
+            check(len(model.requests) == 1, f"zero planning calls, only 1 look call: {len(model.requests)}")
+            check("el bitmiş resme bakıp" in res and len(pics) == 1, f"done + picture for Lucy: {res} ({len(pics)})")
+        finally:
+            L._GALLERIES = old_gal
 
 
 def test_brain_drawing_plan_without_check_returns_picture_for_review():
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()), _quiet_gate():
         t, brain, env = _setup()
         model = _text_model("done dikdörtgen")
         with eyes.collecting() as pics:
@@ -1178,15 +1024,10 @@ def test_brain_drawing_plan_without_check_returns_picture_for_review():
                 {"gorev": "Paint'te dikdörtgen çiz", "pencere": "Paint", "adimlar": "drag tuval 20 20 80 80"}, None)
         check(len(model.requests) == 0, f"clean brain drawing plan skips extra look call: {len(model.requests)}")
         check("Çizildi" in res and len(pics) == 1, f"clean finish with final picture for Lucy: {res} ({len(pics)})")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_zero_screenshot_fast_path_on_non_pane_trees():
-    d, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()) as fake:
         t, brain, env = _setup()
         model = _text_model("click 11\nclick 12\nclick 10\nclick 13\ncheck 3 ~ 21")
         with eyes.collecting():
@@ -1197,18 +1038,10 @@ def test_zero_screenshot_fast_path_on_non_pane_trees():
                       or c[1].get("include_accessibility_tree") is False)]
         check(len(shots) == 0, f"non-Pane tree takes 0 screenshots: {shots}")
         check("Yapıldı" in res, f"job still completes: {res}")
-    finally:
-        cua.set_driver(old)
 
 
 def test_cached_shot_reuse_drops_screenshot_count():
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         model = _text_model("drag tuval 20 20 80 80")
         with eyes.collecting() as pics:
@@ -1219,18 +1052,12 @@ def test_cached_shot_reuse_drops_screenshot_count():
                       or c[1].get("include_accessibility_tree") is False)]
         check(len(shots) == 2, f"only before and after shots on a planned drawing: {len(shots)}")
         check("Çizildi" in res and len(pics) == 1, f"finished with final picture: {res} ({len(pics)})")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_click_px_drag_px_zoom_parsing_and_execution():
     import base64
     import cv2
     import numpy as np
-    from core.hands import cua_run
-
     known = {0: {"role": "Pane", "name": "Viewport", "id": "", "value": "", "actions": []}}
     cmds, bad = L.parse(
         "click_px 50 25\ndclick_px 10 20\nrclick_px 80 90\n"
@@ -1245,11 +1072,7 @@ def test_click_px_drag_px_zoom_parsing_and_execution():
     check([k for k, _ in segs] == ["click_px", "click_px", "click_px", "drag_px", "zoom"],
           f"segments preserve click_px, drag_px, zoom: {segs}")
 
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()) as fake, _quiet_gate():
         import copy
 
         t, brain, env = _setup()
@@ -1273,20 +1096,10 @@ def test_click_px_drag_px_zoom_parsing_and_execution():
         fg_clicks = [st for st in step_tools if st.get("tool") == "click" and (st.get("args") or {}).get("delivery_mode") == "foreground"]
         check(len(fg_clicks) >= 1, f"click_px executed as foreground click: {fg_clicks}")
         check(len(fake.drags) >= 1 and "viewport ok" in res, f"drag_px ran and job completed: {res}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_skip_double_look_on_clean_brain_drawing_plan():
-    from core.hands import cua_run
-
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(CanvasDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(CanvasDrv()), _quiet_gate():
         t, brain, env = _setup()
         model = _text_model("done shouldn't be called")
         with eyes.collecting() as pics:
@@ -1296,15 +1109,10 @@ def test_skip_double_look_on_clean_brain_drawing_plan():
             )
         check(len(model.requests) == 0, f"clean brain plan with check skips DeepSeek look: {len(model.requests)}")
         check("Çizildi" in res and len(pics) == 1, f"returns drew + final_picture: {res} ({len(pics)})")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_brain_plan_name_mismatch_preserves_plan_prompt_and_declaration():
-    d, fake, old = fresh_driver(CanvasDrv())
-    try:
+    with _fake_desktop(CanvasDrv()):
         t, brain, env = _setup()
         model = _text_model("fail renk yok")
         EX.Executor(t, create=model).run(
@@ -1316,14 +1124,10 @@ def test_brain_plan_name_mismatch_preserves_plan_prompt_and_declaration():
         decl_desc = EX.declaration()["function"]["parameters"]["properties"]["adimlar"]["description"]
         check("drag tuval" in decl_desc, "adimlar declaration advertises drag tuval")
         check("ÇİZİM" in EX.LUCY_PARAGRAPH_CUA_STEPS, "Lucy paragraph instructs drawing plans in adimlar")
-    finally:
-        cua.set_driver(old)
 
 
 def test_nested_opening_menus_run_in_one_round():
     """Nested opening clicks (Şekiller -> Şekil dolgusu -> Düz dolgu) split dynamically in _repoint and run in 1 round."""
-    from core.hands import cua_run
-
     tree0 = ('window_id=77 pid=9 elements=2 snapshot_id=s00000060 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
              '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
              '    - [1] Pane [actions=[scroll]]\n')
@@ -1358,11 +1162,7 @@ def test_nested_opening_menus_run_in_one_round():
                         self.stage = 2
             return await super().call_tool(name, args_json)
 
-    saved = _quiet_gate()
-    d, fake, old = fresh_driver(NestedDrv())
-    old_title = cua_run.window_title
-    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
-    try:
+    with _fake_desktop(NestedDrv()) as fake, _quiet_gate():
         t, brain, env = _setup()
         model = _text_model('click "Şekiller"\nclick "Şekil dolgusu"\nclick "Düz dolgu"\ndrag tuval 10 10 90 90\ndone',
                             "done boya")
@@ -1373,10 +1173,6 @@ def test_nested_opening_menus_run_in_one_round():
               f"nested opening menus resolved dynamically in one round: {toks}")
         check(len(fake.drags) == 1 and len(model.requests) == 2,
               f"all steps + drag ran in 1 action round: drags={len(fake.drags)}, calls={len(model.requests)}")
-    finally:
-        cua.set_driver(old)
-        cua_run.window_title = old_title
-        _restore_gate(saved)
 
 
 def test_fuzzy_turkish_resolve():
@@ -1403,8 +1199,7 @@ def test_fuzzy_turkish_resolve():
 
 
 def test_window_selection_prefers_identity_and_refuses_ties():
-    _, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()) as fake:
         fake.windows.insert(0, {"title": "Hesap Makinesi - Ara", "window_id": 81, "app_name": "browser.exe"})
         check(L.pick_window("Hesap Makinesi")["window_id"] == 88, "exact title beats an unrelated mention")
         fake.windows.append({**fake.windows[1], "window_id": 89})
@@ -1414,14 +1209,10 @@ def test_window_selection_prefers_identity_and_refuses_ties():
             {"gorev": "hesapla", "pencere": "Hesap Makinesi", "adimlar": 'click "Yedi"'}, None)
         check("birden fazla pencere" in res and all(n == "list_windows" for n, _ in fake.calls),
               "ambiguous windows get no input, launch or fallback")
-    finally:
-        cua.set_driver(old)
 
 
 def test_first_request_gets_only_current_controls_on_the_captured_display():
-    from unittest.mock import patch
-
-    from core.hands import computer_tool as ct, cua_run, screen
+    from core.hands import computer_tool as ct, screen
     from tools import hands
 
     tree = CALC_TREE + ('  - [20] Edit "address" [value="sensitive" actions=[set_value]]\n'
@@ -1430,13 +1221,11 @@ def test_first_request_gets_only_current_controls_on_the_captured_display():
     labels = L.control_names(tree)
     check('Button "Yedi"' in labels and 'Button "Eşittir"' in labels and
           not any(x in labels for x in ("Duplicate", "address", "sensitive", "Görüntülenen", "[11]")), labels)
-    drv, fake, old = fresh_driver(CalcDrv())
-    try:
+    with _fake_desktop(CalcDrv()) as fake:
         turn, _, env = _setup()
         calc = screen.Win(88, "Hesap Makinesi", env.wins[1].rect, False)
         env.wins[1] = calc
-        with patch.object(hands.BACKEND, "pid", return_value=7), patch.object(ct, "_executor_on", return_value=True), \
-                patch.object(cua_run, "window_title", return_value=calc.title):
+        with patch.object(hands.BACKEND, "pid", return_value=7), patch.object(ct, "_executor_on", return_value=True):
             got = ct.look_ahead_capture(env=env, model=turn.model)
             check(got["controls"].take(2) == labels, "driver returned compact controls on the work display")
             reads = [a for n, a in fake.calls if n == "get_window_state"]
@@ -1450,8 +1239,6 @@ def test_first_request_gets_only_current_controls_on_the_captured_display():
             env.wins.append(screen.Win(88, "Hesap Makinesi", calc.rect))
             with patch.object(ct, "_sensitive", side_effect=lambda title: title == calc.title):
                 check(ct.look_ahead_capture(env=env, model=turn.model) is None, "sensitive on other display: no capture")
-    finally:
-        cua.set_driver(old)
 
 
 if __name__ == "__main__":

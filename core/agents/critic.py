@@ -197,7 +197,7 @@ def _evidence(observation: dict | None, tool_log: list[dict] | None, limit: int 
 
 # Doğrulama sözleşmesi olan araçlar: başarı sonucu kendi "(doğrulandı)" damgasını taşır (damga denetimi tek kaynakta:
 # `tool_result.verified`; CT1 B8).
-VERIFY_CONTRACT_TOOLS = frozenset({"close_app", "delete_file", "restore_file", "write_file"})
+VERIFY_CONTRACT_TOOLS = frozenset({"browser_close", "close_app", "delete_file", "restore_file", "write_file"})
 
 
 def _side_effect(name) -> bool:

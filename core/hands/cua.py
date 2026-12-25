@@ -49,9 +49,29 @@ STEP_TOOLS = ACTIONS | {"invoke_menu"}
 CALL_TIMEOUT = 60.0
 INIT_TIMEOUT = 30.0
 RETRY_COOLDOWN = 1.0
+POLL_SEC = 0.05
 DESC_CHARS = 300          # engineering: a tool description's share of every executor request (the schema carries the rest)
 PROP_DESC_CHARS = 60
 FULL_DESC = frozenset({"run_script"})   # its description IS the script API (the model has no other source for it)
+
+_STOPPED = object()
+_STOPPED_TEXT = (
+    "{why}; çalışan çağrının durdurulması istendi. Fiziksel veya kısmi etki belirsiz olabilir; "
+    "tekrar etmeden önce pencerenin/ekranın durumunu kontrol et."
+)
+_DRAINING_TEXT = (
+    "sürücü hâlâ önceki iptal/timeout çağrısını boşaltıyor; bu çağrı gönderilmedi. "
+    "Önceki çağrının fiziksel veya kısmi etkisi belirsiz olabilir; sürücü boşaldıktan sonra durumu kontrol edip yeniden dene."
+)
+
+
+class _CallStopped(Exception):
+    """A started call was interrupted (cancel/timeout); `future` is done only when the coroutine really ends."""
+
+    def __init__(self, future: concurrent.futures.Future, timed_out: bool):
+        super().__init__("timeout" if timed_out else "cancelled")
+        self.future = future
+        self.timed_out = timed_out
 
 
 @dataclass
@@ -73,6 +93,7 @@ class Driver:
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()
         self._call_lock = threading.Lock()
+        self._draining: concurrent.futures.Future | None = None
         self._tools: list | None = None
         self._ensure_fail_at = 0.0
         self._tools_fail_at = 0.0
@@ -96,14 +117,93 @@ class Driver:
         self._loop = loop
         return loop
 
-    def _run(self, coro, timeout: float):
+    def _run(self, coro, timeout: float, cancel_event=None, for_call: bool = False):
         loop = self._start_loop()
-        fut = asyncio.run_coroutine_threadsafe(coro, loop)
+        done: concurrent.futures.Future = concurrent.futures.Future()
+        state: dict[str, Any] = {"task": None, "cancelled": False}
+        guard = threading.Lock()
+
+        async def tracked():
+            return await coro
+
+        def finish(task: asyncio.Task) -> None:
+            if done.done():
+                return
+            if task.cancelled():
+                done.set_result(_STOPPED)
+                return
+            exc = task.exception()
+            if exc is not None:
+                done.set_exception(exc)
+            else:
+                done.set_result(task.result())
+
+        def start() -> None:
+            task = loop.create_task(tracked())
+            with guard:
+                state["task"] = task
+                cancelled_now = state["cancelled"]
+            task.add_done_callback(finish)
+            if cancelled_now:
+                task.cancel()
+
+        def request_cancel() -> None:
+            with guard:
+                state["cancelled"] = True
+                task = state["task"]
+            if task is not None:
+                try:
+                    loop.call_soon_threadsafe(task.cancel)
+                except RuntimeError:
+                    _swallowed()
+
+        def interrupted(timed_out: bool):
+            request_cancel()
+            try:
+                settled = done.result(timeout=0)
+            except concurrent.futures.TimeoutError:
+                if for_call:
+                    raise _CallStopped(done, timed_out) from None
+                raise
+            if settled is _STOPPED:
+                if for_call:
+                    raise _CallStopped(done, timed_out)
+                raise concurrent.futures.TimeoutError()
+            return settled
+
         try:
-            return fut.result(timeout)
-        except concurrent.futures.TimeoutError:
-            fut.cancel()
+            loop.call_soon_threadsafe(start)
+        except RuntimeError:
+            coro.close()
             raise
+        from core.hands import cua_input
+
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                settled = done.result(timeout=0)
+            except concurrent.futures.TimeoutError:
+                pass
+            else:
+                if settled is _STOPPED:
+                    if for_call:
+                        raise _CallStopped(done, False)
+                    raise concurrent.futures.TimeoutError()
+                return settled
+            if cua_input.is_cancelled(cancel_event):
+                return interrupted(False)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return interrupted(True)
+            try:
+                settled = done.result(timeout=min(POLL_SEC, remaining))
+            except concurrent.futures.TimeoutError:
+                continue
+            if settled is _STOPPED:
+                if for_call:
+                    raise _CallStopped(done, False)
+                raise concurrent.futures.TimeoutError()
+            return settled
 
     async def _create(self):
         if self._factory is not None:
@@ -155,17 +255,40 @@ class Driver:
 
     # ------------------------------------------------------------------ calls
     def call(self, name: str, args: dict | None = None, timeout: float = CALL_TIMEOUT,
-             nonblocking_lock: bool = False) -> Result:
+             nonblocking_lock: bool = False, cancel_event=None) -> Result:
         """One driver call, serialized per driver. `nonblocking_lock` lets a background read skip a busy driver."""
-        if not self._call_lock.acquire(blocking=not nonblocking_lock):
-            return Result(text=f"cua {name}: sürücü meşgul, çağrı atlandı", is_error=True)
+        from core.hands import cua_input
+
+        if cua_input.is_cancelled(cancel_event):
+            return Result(text=cua_input.CANCELLED, is_error=True)
+        if nonblocking_lock:
+            if not self._call_lock.acquire(blocking=False):
+                return Result(text=f"cua {name}: sürücü meşgul, çağrı atlandı", is_error=True)
+        elif cancel_event is None:
+            self._call_lock.acquire()
+        else:
+            while not self._call_lock.acquire(timeout=POLL_SEC):
+                if cua_input.is_cancelled(cancel_event):
+                    return Result(text=cua_input.CANCELLED, is_error=True)
         try:
-            return self._call_impl(name, args, timeout)
+            if cua_input.is_cancelled(cancel_event):
+                return Result(text=cua_input.CANCELLED, is_error=True)
+            if self._draining is not None:
+                if self._draining.done():
+                    self._draining = None
+                else:
+                    return Result(text=f"cua {name}: {_DRAINING_TEXT}", is_error=True)
+            return self._call_impl(name, args, timeout, cancel_event)
         finally:
             self._call_lock.release()
 
-    def _call_impl(self, name: str, args: dict | None = None, timeout: float = CALL_TIMEOUT) -> Result:
+    def _call_impl(self, name: str, args: dict | None = None, timeout: float = CALL_TIMEOUT,
+                   cancel_event=None) -> Result:
         """One driver call. Never raises: a failure is `Result(is_error=True)` with the reason as text."""
+        from core.hands import cua_input      # the input gate: real input allowed, never into Eray's moving hands
+
+        if cua_input.is_cancelled(cancel_event):
+            return Result(text=cua_input.CANCELLED, is_error=True)
         from core.hands import screen
 
         monitor = screen.capture_monitor()
@@ -180,13 +303,21 @@ class Driver:
                 return Result(text="Hedef pencere izin verilen monitörün dışında.", is_error=True)
         if not self.ensure():
             return Result(text=f"cua sürücüsü yok ({self.error or 'başlatılamadı'})", is_error=True)
-        from core.hands import cua_input      # the input gate: real input allowed, never into Eray's moving hands
 
-        plan = cua_input.before(name, args)
+        plan = cua_input.before(name, args, cancel_event)
         if plan.refusal:
             return Result(text=plan.refusal, is_error=True)
+        if cua_input.is_cancelled(cancel_event):
+            return Result(text=cua_input.CANCELLED, is_error=True)
         try:
-            r = self._run(self._drv.call_tool(name, json.dumps(plan.args, ensure_ascii=False)), timeout)
+            r = self._run(self._drv.call_tool(name, json.dumps(plan.args, ensure_ascii=False)), timeout,
+                          cancel_event=cancel_event, for_call=True)
+        except _CallStopped as stop:
+            _swallowed()
+            self._draining = stop.future
+            cua_input.after(plan, name, "")
+            why = "cua çağrısı zaman aşımına uğradı" if stop.timed_out else "iş durduruldu"
+            return Result(text=_STOPPED_TEXT.format(why=why), is_error=True)
         except Exception as exc:  # noqa: BLE001
             _swallowed()
             cua_input.after(plan, name, "")

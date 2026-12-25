@@ -354,7 +354,9 @@ def pieces():
     snap = ns.ConsciousnessSnapshot(pose="sitting", emotion_label="happy", mood_line=MOOD, raw={"emotion": "happy"})
     lines = snap.lean_lines()
     check(lines[0].startswith("- Beden: duruş=yerde oturuyor") and any(ln.startswith("- Genel") for ln in lines)
-          and not any("KURAL" in ln or "Kırgınlık" in ln or "tonu" in ln for ln in lines), lines)
+          and not any("KURAL" in ln or "Kırgınlık" in ln for ln in lines)
+          and any("izlenimin: neşeli." in ln for ln in lines)
+          and any("izlenimin: oyun oynuyor." in ln for ln in lines), lines)
     # reading line
     r = turn_facts.meaning_line(SimpleNamespace(kime="kendi", anlam="Eray kendi kendine konuşuyor", guven=0.8), lean=True)
     check("kendi kendine" in r and "0.80" in r, r)
@@ -366,6 +368,7 @@ def tool_lane_rebuild():
     """A lean chat turn that escalates is rebuilt as the tool lane's lean block (+ what the caller added after the build)."""
     from core import brain_context as bc
     from core.turn import lean_context
+    from core.turn.reply_context import ReplyContext
 
     box = {"ev": threading.Event(), "anlam": SimpleNamespace(kime="lucy", anlam="Eray ekranı soruyor", guven=0.9)}
     box["ev"].set()
@@ -376,14 +379,22 @@ def tool_lane_rebuild():
             _fake_lean_sources(st)
             jar = jarvis_stub()
             jar._build_context = lambda message, **k: bc.ContextMixin._build_context(jar, message, **k)
-            parts, dyn = bc.ContextMixin._build_context(jar, "selam naber", needs_tools=False, manage_only=False,
-                                                       chat_escape=True, lean=True, anlam_box=box, **kw)
-            built = len(dyn)
+            tools = False
+            def build():
+                return jar._build_context("selam naber", needs_tools=tools, manage_only=False, anlam_box=box, **kw)
+            view = ReplyContext(build, box, voice_mode=False, lean=True, test=False, plan=None)
+            parts, dyn = view.assemble()
             dyn.append("[VETO]")
-            lean_context.to_tool_lane(jar, "selam naber", parts, dyn, built, box, **kw)
+            tools = True
+            view.enter_tools(parts, None)
             check(parts[1] == bc.TOOL_SYSTEM_ADDON.strip() and parts[:1] == golden["tool"]["parts"][:1], "escalation: the static prompt is the tool lane's")
             check("LUCY BİLİNÇ ANLIK" not in "\n".join(dyn) and "[SİSTEM DURUMU" in "\n".join(dyn), "escalation: the lean tool-lane block")
             check(dyn[-2].startswith("[ANLAMA]") and dyn[-1] == "[VETO]", f"escalation: the reading and the caller's lines follow: {dyn[-3:]}")
+            line = lean_context.chat_lane_line(True)
+            check(line.count(lean_context.CHAT_ACK_FACT) == 1 and bc.PAST_WORK_FACT in line,
+                  "chat lane line: chat ack fact once, past-work evidence still present")
+            check(lean_context.CHAT_ACK_FACT not in lean_context.chat_lane_line(False),
+                  "chat lane line without escape: no chat ack fact")
     finally:
         os.environ.pop("JARVIS_PROMPT_LEAN", None)
 
@@ -437,12 +448,12 @@ def tool_lane_lean():
 
 
 def brain_wiring():
-    """The brain's lean wiring: no re-stream, the guard line count."""
+    """Both speculative paths honour a real change in requested reasoning."""
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     check(len(src.splitlines()) <= 1600, f"core/brain.py stays under its 1600-line guardrail: {len(src.splitlines())}")
-    check('hasattr(gate, "take_rethink") and not _lean_turn' in src, "lean: the gate is never given an effort to rethink at")
-    check("_lean_context.to_tool_lane" in src and "if not _lean_turn:" in src and "lean=_lean_turn or None" in src,
-          "lean: tool-lane rebuild + reading handled once + the tool lane decides its own block")
+    check("gate.effort = messages[_dyn_idx]" in src and "view=view" in src, "the gate uses the actual initial effort and context")
+    check("view.enter_tools(parts, cap_plan)" in src and "lean=_lean_turn or None" in src,
+          "lean: tool-lane rebuild + the tool lane decides its own block")
     # the gate cannot trip on a rethink without an effort level (lane.py: `_rethink` is set only for a known effort)
     from core.turn import lane
     gate = lane.LaneGate.__new__(lane.LaneGate)

@@ -146,7 +146,7 @@ def b3_carried_box():
         got = D._take_understanding(carried, "onu bırak, YouTube'u aç")
     check(got is box and not carried, "araya giren sözün kutusu yeni tura taşınır (ikinci anlama yok)")
     started = []
-    with patch.object(D, "_start_understanding", side_effect=lambda t, hints=None: started.append(t) or {"x": 1}):
+    with patch.object(D, "_start_understanding", side_effect=lambda t, hints=None, typed=False: started.append(t) or {"x": 1}):
         got = D._take_understanding({"text": "başka", "box": box}, "yeni söz")
     check(started == ["yeni söz"] and got == {"x": 1}, "farklı söz yeniden anlaşılır")
     src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")

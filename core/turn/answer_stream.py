@@ -22,10 +22,21 @@ from typing import Any, Callable
 from core.jarvis_log import swallowed as _swallowed
 
 
+class DraftSentences:
+    """Collect complete sentences locally while a draft's tool calls are still unknown."""
+
+    def __init__(self):
+        self.parts: list[str] = []
+
+    def __call__(self, part: str) -> bool:
+        self.parts.append(part)
+        return False   # no sentence reached the speaker
+
+
 def create(client: Any, request: dict, sink: Callable[[str], Any] | None = None, cancel_event=None,
            stop: Callable[[], bool] | None = None) -> tuple[Any, list]:
-    """One tool-loop request -> (response, sentences voiced). `sink` None -> the plain call, nothing voiced. `stop`: an
-    emergency stop (ESC) asked while the stream is read; reading ends at once, like a cancel."""
+    """Return the response and delivered sentences. A plain call has no sink. A draft returns no response when interrupted
+    or incomplete, so its caller can check the current verdict before retrying. `stop` ends reading like cancellation."""
     if sink is None:
         return client.chat.completions.create(**request), []
     stream = client.chat.completions.create(**request, stream=True)
@@ -40,8 +51,11 @@ def create(client: Any, request: dict, sink: Callable[[str], Any] | None = None,
         resp, finished, was_halted = _consume(stream, voice, halted)
     finally:
         _close(stream)
-    if finished and resp.choices[0].finish_reason == "content_filter":
-        return resp, []   # a refusal has no words: the loop's own retry answers, and that answer is voiced by its path
+    if isinstance(sink, DraftSentences):
+        complete = finished and not was_halted
+        if not complete or resp.choices[0].finish_reason == "content_filter":
+            sink.parts.clear()
+        return (resp if complete else None), []
     if finished or was_halted:
         return resp, voice.said
     # The stream broke before its end (the gateway does not retry a stream that already gave words): the plain call keeps
@@ -64,6 +78,9 @@ def _go_on(client: Any, request: dict, voice: "_Voice") -> tuple[Any, list]:
         f"[AKIŞ KESİLDİ] Bu cevabının şu kısmını Eray zaten duydu: «{heard}». Onu tekrar yazma; kaldığın yerden "
         "devam et (araç gerekiyorsa çağır).")}
     resp = client.chat.completions.create(**dict(request, messages=list(request["messages"]) + [note]))
+    from core.turn.pull import refused
+    if refused(resp):
+        return resp, voice.said
     msg = resp.choices[0].message
     before = set(voice.said)
     new = " ".join(p.strip() for p in _SENTENCE_SPLIT_RE.split(msg.content or "")
@@ -93,11 +110,12 @@ class _Voice:
             self.open = False
             return
         self.size += len(clean)
-        self.sink(clean)
-        self.said.append(clean)
+        if self.sink(clean) is not False:
+            self.said.append(clean)
 
 
 def _consume(stream, voice: _Voice, halted: Callable[[], bool]) -> tuple[Any, bool, bool]:
+    from core.turn.pull import refused_choice
     from core.brain import _PARTIAL_DSML_TAIL_RE, _SENTENCE_SPLIT_RE
     from core.brain_util import tool_markup_start
 
@@ -117,6 +135,10 @@ def _consume(stream, voice: _Voice, halted: Callable[[], bool]) -> tuple[Any, bo
         if not chunk.choices:
             continue
         choice = chunk.choices[0]
+        if refused_choice(choice):
+            finish, buf = "content_filter", ""
+            calls.clear()
+            break
         finish = getattr(choice, "finish_reason", None) or finish
         delta = getattr(choice, "delta", None)
         if delta is None:

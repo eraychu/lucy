@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import time
+from types import SimpleNamespace
 
 from core.jarvis_log import swallowed as _swallowed
 from core.turn import chat_escape
@@ -109,6 +110,7 @@ class Calls:
 
     def __init__(self, closed: bool = False):
         self.closed = bool(closed)
+        self.refused = False
         self.reasoning = ""
         self._slots: list[dict] = []
         self._index: dict = {}
@@ -175,7 +177,7 @@ def _parse(arguments: str) -> dict:
 
 
 # ---------------------------------------------------------------- running them
-def _run_one(jarvis, call: dict, question: str) -> str:
+def _run_one(jarvis, call: dict, question: str, view=None) -> str:
     """One call's result text: executed through the gated path when it is a pure read, a plain fact when it is not."""
     name, args = call["name"], _parse(call["arguments"])
     if not runnable(name, args):
@@ -197,9 +199,13 @@ def _run_one(jarvis, call: dict, question: str) -> str:
         except Exception:  # noqa: BLE001
             _swallowed()
         try:
+            from core import tool_result
             from core.jarvis_log import log_event
 
-            log_event("tool", name=name, sec=round(dt, 2), len=len(res), ok=True, preview=" ".join(res.split())[:140], pull=True)
+            result = tool_result.classify(res, name)
+            if view is not None and hasattr(view, "lookups"):
+                view.lookups.append((name, result.status))
+            log_event("tool", name=name, sec=round(dt, 2), len=len(res), ok=result.ok, status=result.status, pull=True)
         except Exception:  # noqa: BLE001
             _swallowed()
     from core.redline import icerik
@@ -207,19 +213,31 @@ def _run_one(jarvis, call: dict, question: str) -> str:
     return icerik.kisalt(res, RESULT_MAX) or "Boş sonuç döndü."
 
 
-_CLOSED = ("Bu turda arama bitti, artık araç çağrısı yok. Şimdi elindeki sonuçlarla kendi sözlerinle cevap ver. "
-           "Aramada çıkmaması olayın yaşanmadığını göstermez. Eksik kalan kısmı açık bırak.")
+_CLOSED = ("Bu turda arama bitti, artık araç çağrısı yok. Elindeki sonuçlarla kendi sözlerinle cevap ver. "
+           "Kanıtı olan kısmı ayır. Yalnız eski sözün veya boş arama varsa olayın kendisi hâlâ belirsiz. "
+           "O sözü neden söylediğini de bundan çıkaramazsın.")
+_EMPTY_RETRY = "Araç çağırmadan, elindeki bilgilerle doğrudan doğal Türkçe cevap ver."
+_UNABLE = "Bu sefer yanıt oluşturamadım."
 
 
 def _round_messages(jarvis, text: str, calls: list[dict], question: str, reasoning: str = "",
-                    *, closed=False) -> list[dict]:
+                    *, closed=False, view=None) -> list[dict]:
     """The assistant call and its results, as the next request carries them (this request chain only, never history)."""
-    assistant = {"role": "assistant", "content": text or None,
+    assistant: dict = {"role": "assistant", "content": text or None,
                  "tool_calls": [{"id": c["id"], "type": "function",
                                  "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for c in calls]}
     if reasoning:
         assistant["reasoning_content"] = reasoning   # a thinking backup brain wants its reasoning back beside its tool call
-    results = [{"role": "tool", "tool_call_id": c["id"], "content": _run_one(jarvis, c, question)} for c in calls]
+    results = [{"role": "tool", "tool_call_id": c["id"], "content": _run_one(jarvis, c, question, view)} for c in calls]
+    # If she subsequently opens the full tools, retain the actual read in its original
+    # tool role and with the same wrapping. No drafts, reasoning or unexecuted proposals.
+    if view is not None and hasattr(view, "lookup_messages"):
+        reads = [(tc, result) for tc, result in zip(assistant["tool_calls"], results, strict=True)
+                 if result["content"] != _NOT_RUN]
+        if reads:
+            view.lookup_messages.append({"role": "assistant", "content": None,
+                                         "tool_calls": [tc for tc, _ in reads]})
+            view.lookup_messages.extend(result for _, result in reads)
     if closed:
         results.append({"role": "system", "content": _CLOSED})
     return [assistant, *results]
@@ -237,7 +255,112 @@ def _note(gate, pull_calls="", pulled: int = 0) -> None:
 
 
 def _stopped(gate, cancel_event) -> bool:
-    return bool((cancel_event is not None and cancel_event.is_set()) or getattr(gate, "tripped", False))
+    return bool((cancel_event is not None and cancel_event.is_set())
+                or getattr(gate, "tripped", False) or getattr(gate, "cancelled", False))
+
+
+def _empty_text(text) -> bool:
+    return not str(text or "").strip()
+
+
+def _tags_only(text) -> bool:
+    try:
+        from core.turn.lane import tags_only
+        return tags_only(text)
+    except (ImportError, TypeError, ValueError):
+        _swallowed()
+        return False
+
+
+def _speech(text) -> bool:
+    return bool(str(text or "").strip()) and not _tags_only(text)
+
+
+def _said(gate) -> bool:
+    try:
+        return any(str(s).strip() for s in (getattr(gate, "said", None) or []))
+    except TypeError:
+        return False
+
+
+def _has_call_shape(msg) -> bool:
+    return bool(_field(msg, "tool_calls")) or bool(chat_escape.has_call(msg))
+
+
+def _retry_chain(sent: list[dict]) -> list[dict]:
+    return [*sent, {"role": "system", "content": _EMPTY_RETRY}]
+
+
+def may_recover(gate) -> bool:
+    """A delivery notice or retry needs an answerable turn, even after a late voice verdict."""
+    if hasattr(gate, "settle"):
+        gate.settle()
+    return not _stopped(gate, None) and chat_escape.verdict(getattr(gate, "recovery_box", None), wait=0.0) == "ok"
+
+
+def _say_unable(gate) -> None:
+    gate(_UNABLE)
+
+
+class _TypedMessage:
+    def __init__(self, content: str):
+        self.role = "assistant"
+        self.content = content
+        self.tool_calls = None
+        self.reasoning_content = ""
+
+    def model_dump(self, **_kwargs):
+        return {"role": self.role, "content": self.content}
+
+
+def _unable_response() -> SimpleNamespace:
+    return SimpleNamespace(choices=[SimpleNamespace(message=_TypedMessage(_UNABLE))])
+
+
+def refused_choice(choice) -> bool:
+    return (str(_field(choice, "finish_reason") or "").lower() in ("content_filter", "refusal")
+            or bool(_field(choice, "refusal") or _field(_field(choice, "delta"), "refusal")
+                    or _field(_field(choice, "message"), "refusal")))
+
+
+def refused(resp) -> bool:
+    """A provider's own refusal is not an empty answer to retry (checks optional metadata defensively)."""
+    choices = _field(resp, "choices") or []
+    choice = choices[0] if choices else None
+    return refused_choice(choice) or bool(_field(resp, "refusal"))
+
+
+def refusal_text(choice) -> str:
+    if _field(choice, "finish_reason") == "content_filter":
+        return ""
+    return _field(_field(choice, "message") or _field(choice, "delta"), "content") or ""
+
+
+def _typed_retry(jarvis, sent, cancelled, temperature):
+    retry = jarvis.client.chat.completions.create(
+        messages=_retry_chain(sent), temperature=temperature,
+        **chat_escape.request_kwargs(lean=True, closed=True))
+    if cancelled is not None and cancelled():
+        return retry
+    msg = retry.choices[0].message
+    if refused(retry):
+        return retry
+    if _has_call_shape(msg) or _empty_text(_field(msg, "content")):
+        return _unable_response()
+    return retry
+
+
+def _continue_lookup(sent, view, idx):
+    """An already needed follow-up can use the latest reading without redoing the read."""
+    if view is None or view.settled or idx is None:
+        return
+    from core.brain_prompt import _put_dynamic, _set_effort
+    from core.turn import effort
+
+    _put_dynamic(sent, idx, view.sync("lookup"))
+    level = effort.rethink(view.meaning, sent[idx].get(effort.MARK, "low"))
+    if level:
+        _set_effort(sent, idx, level)
 
 
 # ---------------------------------------------------------------- the spoken turn
@@ -251,32 +374,64 @@ def stream(jarvis, messages, gate, cancel_event=None, question: str = "") -> str
     for rnd in range(MAX_ROUNDS + 1):
         calls = Calls(closed=rnd >= MAX_ROUNDS)
         _note(gate, pull_calls=calls)   # the lane gate sees a look-up begin (a late verdict must not cut it, core/turn/verdict.py)
-        texts.append(jarvis._stream_completion(sent, gate, cancel_event, pull=calls) or "")
+        text = jarvis._stream_completion(sent, gate, cancel_event, pull=calls) or ""
+        texts.append(text)
+        if calls.refused:
+            gate.refused = True
+            break
         todo = calls.items()
         # her hands (`need_hands`) win over a look-up: the turn goes on in the tool lane, which has every hand
         if (not todo or calls.closed or _stopped(gate, cancel_event) or chat_escape.requested(gate)
                 or any(c["name"] == chat_escape.NAME for c in todo)):
+            if (not todo and not calls.started and _empty_text(text)
+                    and not _stopped(gate, cancel_event) and not chat_escape.requested(gate)
+                    and not _said(gate) and not any(_speech(t) for t in texts[:-1])
+                    and may_recover(gate) and not _stopped(gate, cancel_event)):
+                retry_calls = Calls(closed=True)
+                _note(gate, pull_calls=retry_calls)
+                retry_text = jarvis._stream_completion(_retry_chain(sent), gate, cancel_event, pull=retry_calls) or ""
+                if chat_escape.requested(gate):
+                    gate.hands_requested = False
+                texts[-1] = retry_text
+                if (_empty_text(retry_text) and not retry_calls.refused and not _stopped(gate, cancel_event)
+                        and not chat_escape.requested(gate)):
+                    _say_unable(gate)
+                    texts[-1] = _UNABLE
             break
         _note(gate, pulled=len(todo))
         sent = sent + _round_messages(jarvis, texts[-1], todo, question, calls.reasoning,
-                                      closed=rnd + 1 >= MAX_ROUNDS)
+                                      closed=rnd + 1 >= MAX_ROUNDS, view=getattr(gate, "view", None))
+        _continue_lookup(sent, getattr(gate, "view", None), getattr(gate, "dynamic_index", None))
     _note(gate, pull_calls=None)
     return " ".join(t.strip() for t in texts if t and t.strip()) if len(texts) > 1 else texts[0]
 
 
 # ---------------------------------------------------------------- the typed turn
-def typed(jarvis, messages, first_resp, cancelled=None, question: str = "", temperature: float = 0.75):
+def typed(jarvis, messages, first_resp, cancelled=None, question: str = "", temperature: float = 0.75, *, view=None, idx=None):
     """The typed / API chat turn's counterpart of `stream`: `first_resp` is the first (non-stream) response; while her message
     holds pull calls (and not `need_hands`), run them and ask again, at most `MAX_ROUNDS` times. Returns the last response
     (what the caller treats as the turn's one chat call)."""
     resp, sent = first_resp, list(messages)
-    for rnd in range(MAX_ROUNDS):
+    for rnd in range(MAX_ROUNDS + 1):
         msg = resp.choices[0].message
         todo = message_calls(msg)
-        if not todo or chat_escape.has_call(msg) or (cancelled is not None and cancelled()):
+        cancelled_now = cancelled is not None and cancelled()
+        if chat_escape.has_call(msg) or cancelled_now:
+            return resp
+        if refused(resp):
+            return resp
+        content = _field(msg, "content") or ""
+        if not todo:
+            if _empty_text(content) and not _has_call_shape(msg):
+                return _typed_retry(jarvis, sent, cancelled, temperature)
+            return resp
+        if rnd >= MAX_ROUNDS:
             return resp
         sent = sent + _round_messages(jarvis, _field(msg, "content") or "", todo, question,
-                                      str(_field(msg, "reasoning_content") or ""), closed=rnd + 1 >= MAX_ROUNDS)
+                                      str(_field(msg, "reasoning_content") or ""), closed=rnd + 1 >= MAX_ROUNDS, view=view)
+        if cancelled is not None and cancelled():
+            return resp
+        _continue_lookup(sent, view, idx)
         resp = jarvis.client.chat.completions.create(
             messages=sent, temperature=temperature, **chat_escape.request_kwargs(lean=True, closed=rnd + 1 >= MAX_ROUNDS))
     return resp

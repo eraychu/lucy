@@ -8,6 +8,8 @@
 - The picture is JPEG-encoded ONCE and the grid labels are drawn at their final size (the old path drew at 1920 px,
   decoded, shrank to 1280 and encoded again).
 - Text must stay readable: a quick-model look at ONE monitor goes out at 1280 px; a detail question keeps 1920 px.
+- A capture-excluded foreground window (or an unreadable capture-exclusion state) refuses the grab before ImageGrab:
+  no pixels, no model request, no picture.
 """
 import base64
 import io
@@ -55,6 +57,7 @@ def _look(question: str, monitor: int):
         return "tamam"
 
     with patch.object(vision, "get_monitors", lambda: [dict(m) for m in MONS]), \
+            patch.object(vision, "_foreground_capture_exclusion", lambda: False), \
             patch.object(vision.ImageGrab, "grab", fake_grab), \
             patch.object(vision, "_send_vision_request", fake_send), \
             patch.object(vision, "_mask_own_windows_on_shot", lambda *a, **k: None), \
@@ -127,6 +130,7 @@ def eyes_look_header_carries_all_monitors_and_the_note():
         return Image.new("RGB", (bbox[2] - bbox[0], bbox[3] - bbox[1]), (30, 30, 30))
 
     with patch.object(vision, "get_monitors", lambda: [dict(m) for m in MONS]), \
+            patch.object(vision, "_foreground_capture_exclusion", lambda: False), \
             patch.object(vision.ImageGrab, "grab", fake_grab), \
             patch.object(vision, "_mask_own_windows_on_shot", lambda *a, **k: None), \
             patch.object(vision, "_foreground_rect", lambda: (-1000, 100, -100, 1200)), \
@@ -139,11 +143,57 @@ def eyes_look_header_carries_all_monitors_and_the_note():
     check(look["others"] == [1] and look["monitor_given"] is False, f"{look['others']} {look['monitor_given']}")
     check(one["monitor_given"] is True and one["others"] == [2] and one["shown"] == [1], f"explicit monitor: {one}")
     with patch.object(vision, "get_monitors", lambda: [dict(MONS[0])]), \
+            patch.object(vision, "_foreground_capture_exclusion", lambda: False), \
             patch.object(vision.ImageGrab, "grab", fake_grab), \
             patch.object(vision, "_mask_own_windows_on_shot", lambda *a, **k: None), \
             patch.object(vision._ScreenOcr, "result", lambda self: ""):
         single = vision.capture_for_eyes("bak", 0, "claude-sonnet-5-5")
     check(single["others"] == [] and single["shown"] == [1], "one monitor: nothing to explain")
+
+
+def capture_exclusion_gate_refuses_before_pixels():
+    """Gate True (own window hidden from capture) and None (unreadable): no ImageGrab, no model request, no b64."""
+    for gate in (True, None):
+        grabs, sends = [], []
+
+        def fake_grab(**_kw):
+            grabs.append(_kw)
+            return Image.new("RGB", (10, 10), (30, 30, 30))
+
+        def fake_send(*a, **k):
+            sends.append((a, k))
+            return "çağrılmamalı"
+
+        with patch.object(vision, "get_monitors", lambda: [dict(m) for m in MONS]), \
+                patch.object(vision, "_foreground_capture_exclusion", lambda gate=gate: gate), \
+                patch.object(vision.ImageGrab, "grab", fake_grab), \
+                patch.object(vision, "_send_vision_request", fake_send):
+            analyzed = vision.capture_and_analyze_screen(question="Ekranda ne var?", monitor=1)
+            look = vision.capture_for_eyes("bak", 1, "claude-sonnet-5-5")
+        check(isinstance(analyzed, str) and analyzed.startswith("EKRAN YAKALAMA HATASI"),
+              f"gate {gate!r}: analyze returns a capture error: {analyzed!r}")
+        check(isinstance(look.get("error"), str) and look["error"].startswith("EKRAN YAKALAMA HATASI"),
+              f"gate {gate!r}: eyes returns a capture error: {look!r}")
+        check(look.get("b64") == "", f"gate {gate!r}: no picture encoded: {look!r}")
+        check(not grabs, f"gate {gate!r}: ImageGrab was never called: {grabs!r}")
+        check(not sends, f"gate {gate!r}: vision request was never called: {sends!r}")
+
+    from core.hands import screen as hands_screen
+
+    grabs = []
+
+    def broken_grab(**_kw):
+        grabs.append(_kw)
+        return Image.new("RGB", (10, 10), (30, 30, 30))
+
+    with patch.object(vision, "get_monitors", lambda: [dict(m) for m in MONS]), \
+            patch.object(hands_screen.Env, "foreground_capture_exclusion",
+                         side_effect=RuntimeError("win32 yok")), \
+            patch.object(vision.ImageGrab, "grab", broken_grab):
+        check(vision._foreground_capture_exclusion() is None, "helper: measurement error fails closed to None")
+        out = vision.capture_and_analyze_screen(question="Ekranda ne var?", monitor=1)
+    check(isinstance(out, str) and out.startswith("EKRAN YAKALAMA HATASI") and not grabs,
+          f"measurement error refuses capture before ImageGrab: {out!r} grabs={grabs!r}")
 
 
 def encoded_once_with_grid_at_final_size():
@@ -164,7 +214,8 @@ def main() -> int:
     for fn in (primary_look_grabs_only_the_primary_display, detail_question_keeps_full_width,
                other_monitor_asks_for_the_virtual_desktop, words_in_the_question_never_pick_the_monitor,
                default_monitor_is_the_one_with_the_front_window, a_monitor_that_does_not_exist_is_an_error_not_another_monitor,
-               eyes_look_header_carries_all_monitors_and_the_note, encoded_once_with_grid_at_final_size):
+               eyes_look_header_carries_all_monitors_and_the_note, capture_exclusion_gate_refuses_before_pixels,
+               encoded_once_with_grid_at_final_size):
         fn()
     print(f"{PASS}/{PASS} geçti")
     return 0

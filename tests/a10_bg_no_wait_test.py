@@ -14,7 +14,7 @@ from __future__ import annotations
 import sys
 import threading
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 for _p in (ROOT, ROOT / "tests"):
@@ -97,6 +97,47 @@ class _Tur:
 def _legacy():
     """The legacy `core.tasks` path (this rig's process turns the engine on)."""
     return patch("core.task_engine.enabled", lambda: False)
+
+
+# ---------------------------------------------------------------- 0. start route: flag off -> legacy, flag on -> engine
+def test_start_background_routes() -> None:
+    with patch("core.task_engine.enabled", lambda: False), \
+            patch("core.task_engine.hooks.start") as start:
+        b = _beyin()
+        out = b._dispatch_tool("start_background_task", {"task_prompt": "görev", "title": "Başlık"})
+    check(b.tasks.submitted == ["görev"], f"flag off: legacy submit got the prompt: {b.tasks.submitted}")
+    check("ID: T1" in out, f"flag off: legacy start returned T1: {out[:80]}")
+    check(not start.called, f"flag off: hooks.start was not called: {start.call_args_list}")
+    low = out.casefold().replace("i\u0307", "i")
+    check("T1 [running]" in out and "güncel kayıt" in low and "ilerleme veya sonuç uydurma" in low,
+          f"flag off: report the actual running record without inventing progress: {out}")
+    check("uygulama/jarvis kapanırsa" in low and "kendiliğinden devam etmez" in low,
+          f"flag off: legacy start states tasks cannot auto-resume after app/Jarvis closes: {out}")
+
+    with patch("core.task_engine.enabled", lambda: True), \
+            patch("core.task_engine.hooks.start",
+                  return_value="Arka plan görevi başlatıldı -> ID: M1") as start:
+        b2 = _beyin()
+        out2 = b2._dispatch_tool("start_background_task", {"task_prompt": "görev", "title": "Başlık"})
+    check(start.call_count == 1, f"flag on: hooks.start called exactly once: {start.call_count}")
+    check(start.call_args == call("görev", None, title="Başlık", jarvis=b2, after="", oncelik=""),
+          f"flag on: hooks.start arguments: {start.call_args}")
+    check(b2.tasks.submitted == [], f"flag on: legacy tasks untouched: {b2.tasks.submitted}")
+    check(out2 == "Arka plan görevi başlatıldı -> ID: M1", f"flag on: start result carries M1: {out2}")
+
+
+def test_engine_start_long_prompt_intact() -> None:
+    prompt = "Ayrıntılı uzun istek: " + ("mavi-tekne " * 60) + "SON-İŞARET"
+    with patch("core.task_engine.enabled", lambda: True), \
+            patch("core.task_engine.hooks.start",
+                  return_value="Arka plan görevi başlatıldı -> ID: M7") as start:
+        b = _beyin()
+        out = b._dispatch_tool("start_background_task", {"task_prompt": prompt, "title": "Uzun"})
+    check(len(prompt) > 500, f"test istemi 500 karakterden uzun: {len(prompt)}")
+    check(start.call_count == 1, f"uzun istemde hooks.start bir kez çağrıldı: {start.call_count}")
+    check(start.call_args == call(prompt, None, title="Uzun", jarvis=b, after="", oncelik=""),
+          f"uzun istem eksiksiz iletildi: {start.call_args}")
+    check(out == "Arka plan görevi başlatıldı -> ID: M7", f"uzun istem sonucu: {out}")
 
 
 # ---------------------------------------------------------------- 1. legacy path: start -> wait returns at once
@@ -234,8 +275,10 @@ def test_gsec_defaults() -> None:
 
 
 def main() -> int:
-    tests = [test_gsec_defaults, test_legacy_start_then_wait, test_plain_wait_runs, test_next_turn_waits,
-             test_list_open_job_then_wait, test_background_thread_waits, test_engine_start_then_wait]
+    tests = [test_gsec_defaults, test_start_background_routes, test_engine_start_long_prompt_intact,
+             test_legacy_start_then_wait, test_plain_wait_runs,
+             test_next_turn_waits, test_list_open_job_then_wait, test_background_thread_waits,
+             test_engine_start_then_wait]
     for t in tests:
         t()
         print(f"ok   {t.__name__}")

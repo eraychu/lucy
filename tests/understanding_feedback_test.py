@@ -323,10 +323,10 @@ def context_shows_ids():
 
 def wiring():
     bc = (ROOT / "core" / "brain_context.py").read_text(encoding="utf-8")
-    check("turn_facts.turn_facts(message)" in bc and "protect=(_screen, _agreed" in bc,
+    check("turn_facts.turn_facts(message, anlam_box=anlam_box)" in bc and "protect=(_screen, _agreed" in bc,
           "one section in the shared turn-context builder (chat and tool lane), protected from the budget cut")
     tc = (ROOT / "mind" / "turn_control.py").read_text(encoding="utf-8")
-    check("turn_facts.note(text, anlam)" in tc, "the gate hands the reading on")
+    check('turn_facts.note(text, anlam, spoken=kaynak == "voice")' in tc, "the gate passes the captured input channel")
     from core import self_knowledge
 
     check(any("konuşma tanıma" in x for x in self_knowledge.facts(1.0e9)),

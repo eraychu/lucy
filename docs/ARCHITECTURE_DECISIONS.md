@@ -1,5 +1,9 @@
 # Lucy — Architectural Decisions (ADR Log)
 
+## Kayıtların kapsamı · 22 Aralık 2026
+
+Kalıcı bir teknik seçim değiştiğinde gerekçeyi, alternatifleri, etkilenen gerçek çağrı yolunu ve kararı tekrar değerlendirecek kanıtı kaydet. Yerini aldığı kaydı işaretle. Ürün öncelikleri [güncel kararlarda](ERAY_VIZYON_VE_KARARLAR.md), doğrulama [devirde](../AI_HANDOFF.md) tutulur. Eski model ve süre örnekleri çalışma zamanı ayarlarını kanıtlamaz. Bu belge düzenlemesi yeni bir yürütücü veya model seçimi getirmiyor.
+
 ## Live ADRs at a glance
 > Added 2026-12-15. One line of purpose per ADR still in force; the full ADRs below are unchanged. Read them for their
 > purpose, not literally. Eray's current decisions: `docs/ERAY_VIZYON_VE_KARARLAR.md`. "In code, not live" is common:

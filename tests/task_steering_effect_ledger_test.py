@@ -185,7 +185,9 @@ def _run(kind):
             skipped.append({"t": time.perf_counter(), "name": name, "args": args, "reason": reason})
         return orig_skip(name, args, reason)
 
-    def start_und(text, hints=None, running=None):
+    def start_und(text, hints=None, running=None, *, typed=False):
+        if text == TASK:
+            assert typed, "the keyboard task must reach understanding as text"
         heard.append(text)
         if text != TASK:
             # Runs inside _understand_interruption, before decide_interruption classifies the act:

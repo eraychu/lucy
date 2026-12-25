@@ -157,8 +157,38 @@ def test_background_agent_is_fused():
 
     j, reqs, ran = fake_jarvis(script, tool_fn=lambda n, a: "HATA: erişim reddedildi")
     out, _skill = patched(lambda: j.run_background_task("C:/x klasörünü listele"))
-    assert out == "Klasör erişilemiyor; durdum." and len(ran) == 2, (out, ran)
+    assert out.detail == "Klasör erişilemiyor; durdum." and len(ran) == 2, (out, ran)
     assert reqs[-1]["tool_choice"] == "none" and H._bytes(reqs[-1]["tools"]) == H._bytes(j.tool_definitions)
+
+
+def test_background_fuse_stop_is_not_completion():
+    from types import SimpleNamespace
+    from core.tasks import BackgroundTaskFailure
+
+    j, _reqs, ran = fake_jarvis(lambda kw, n: Msg("Takıldım."))
+    fused = SimpleNamespace(check=lambda: SimpleNamespace(dur=True))
+    with patch("core.brain_agent._loop_fuse.Fuse", return_value=fused), \
+            patch("core.loop_fuse.message", return_value="Aynı yolu tekrar etme."):
+        out, _skill = patched(lambda: j.run_background_task("raporu oluştur"))
+    assert isinstance(out, BackgroundTaskFailure) and "Takıldım" in out.detail and not ran, (out, ran)
+
+
+def test_background_critic_rejection_is_not_completion():
+    from core.tasks import BackgroundTaskFailure
+
+    def script(_kw, n):
+        return (Msg("", [Call("c1", "write_file", {"path": "C:/temp/rapor.txt", "content": "taslak"})])
+                if n == 1 else Msg("Yazdım."))
+
+    j, _reqs, ran = fake_jarvis(script, tool_fn=lambda _name, _args: "TAMAM: dosyaya yazıldı")
+
+    def verify(_goal, _answer, **kwargs):
+        kwargs["outcome"]["accepted"] = False
+        return "Sonuç doğrulanamadı."
+
+    j._verify_and_recover = verify
+    out, _skill = patched(lambda: j.run_background_task("raporu yaz"))
+    assert isinstance(out, BackgroundTaskFailure) and out.detail == "Sonuç doğrulanamadı." and ran, (out, ran)
 
 
 def test_runaway_is_still_the_gateway_fuse():
@@ -274,6 +304,152 @@ def test_correction_while_waiting_for_write():
             assert goals and change in goals[0] and request in goals[0] and not skill.called
         finally:
             addenda.drain(key)
+
+
+def test_correction_cannot_repeat_unverified_effect():
+    """A dispatched but unverified write remains a barrier after a correction."""
+    import threading
+    from core import brain as B
+    from core.turn import addenda, effect_verify as ev, lane, voice_draft
+
+    request = "A notuna Z45 yaz."
+    change = "Onu bırak, yalnız B notuna yaz."
+    hold = voice_draft.SpeechHold()
+    key = "test-correction-unverified-effect"
+    revised = False
+
+    def script(_kw, n):
+        if n == 1:
+            return Msg("", [Call("first", "write_file", {"path": "C:/tmp/a.txt", "content": "Z45"})])
+        if n == 2:
+            return Msg("", [Call("read", "read_file", {"path": "C:/tmp/b.txt"}),
+                            Call("retry", "write_file", {"path": "C:/tmp/b.txt", "content": "Z45"})])
+        raise AssertionError(f"beklenmeyen model çağrısı: {n}")
+
+    def dispatch(_name, _args, _question):
+        nonlocal revised
+        if _name == "write_file" and not revised:
+            revised = True
+            addenda.push(key, change, steering=True)
+            hold.revise()
+            return "DOĞRULANAMADI: yazma sonrası içerik okunamadı"
+        return "B notu: hazır"
+
+    j, _, ran = fake_jarvis(script, tool_fn=lambda name, args: ev.dispatch(dispatch, name, args))
+    j._verify_and_recover = lambda _goal, answer, **_kwargs: answer
+    box = {"ev": threading.Event(), "dispatch_hold": hold}
+    box["ev"].set()
+    try:
+        with patch.object(lane, "turn_task", return_value=key):
+            out, _skill = patched(lambda: j._ask_impl(request, route_info=tool_route(request), anlam_box=box),
+                                  extra=(patch.object(B, "request_vector", return_value=None),))
+        assert [name for name, _args in ran] == ["write_file", "read_file"], ran
+        assert "doğrulayamadım" in out.casefold() and "B notuna yaz" not in out, out
+    finally:
+        addenda.drain(key)
+
+
+def test_correction_retires_old_steering_and_preserves_observed_content():
+    import tempfile
+    import threading
+    from core import brain as B
+    from core.turn import addenda, advisor, effect_verify as ev, lane, voice_draft
+    from tools import local
+
+    request = "Güncel seçenekleri araştır ve açıklamayı A notuna ekle."
+    change = "Ağ araması yapma. Açıklamayı B notuna ekle."
+    old_hint = "Güncel seçenekler için `web_search` kullan."
+    evidence = "B notunun önceki metni 7319"
+    hold = voice_draft.SpeechHold()
+    key = "test-correction-steering"
+    requests = []
+
+    with tempfile.TemporaryDirectory() as folder:
+        old, new = Path(folder) / "a.txt", Path(folder) / "b.txt"
+        old.write_bytes(b"keep A")
+        new.write_text(evidence, encoding="utf-8")
+        append = {"content": "\nSonuç: Lale", "mode": "append"}
+
+        def script(kw, n):
+            requests.append(tuple((m.get("role"), m.get("content")) for m in kw["messages"]))
+            if n == 1:
+                return Msg("", [Call("read", "read_file", {"path": str(new)})])
+            if n == 2:
+                addenda.push(key, change, steering=True)
+                hold.revise()
+                return Msg("", [Call("old", "write_file", {**append, "path": str(old)})])
+            if n in (3, 4):
+                return Msg("", [Call(f"fail{n}", "edit_file", {
+                    "path": str(new), "old_text": f"Bulunmayan metin {n}", "new_text": "Lale",
+                })])
+            if n == 5:
+                return Msg("", [Call("new", "write_file", {**append, "path": str(new)})])
+            return Msg("B notuna ekledim.")
+
+        def run_file(name, args, question):
+            return {"read_file": local.read_file, "edit_file": local.edit_file,
+                    "write_file": local.write_file}[name](**args)
+
+        j, _, ran = fake_jarvis(script, tool_fn=lambda name, args: ev.dispatch(run_file, name, args))
+        j._history_window = lambda: [{"role": "user", "content": request}]
+        j._verify_and_recover = lambda _goal, answer, **_kwargs: answer
+        box = {"ev": threading.Event(), "dispatch_hold": hold}
+        box["ev"].set()
+        try:
+            with patch.object(advisor, "consult", return_value="") as consult:
+                patched(lambda: j._ask_impl(request, route_info=tool_route(request), anlam_box=box),
+                        extra=(patch.object(lane, "turn_task", return_value=key),
+                               patch.object(lane, "tool_policy", return_value=({"hint": old_hint}, False)),
+                               patch.object(B, "request_vector", return_value=None)))
+            assert old.read_bytes() == b"keep A"
+            assert new.read_text(encoding="utf-8") == evidence + "\nSonuç: Lale"
+            assert [(name, args["path"]) for name, args in ran if name == "write_file"] == [("write_file", str(new))]
+            assert consult.call_count == 1
+            advice_goal = consult.call_args.args[0]
+            assert old_hint in str(requests[0])
+            current = str(requests[2])
+            assert all(text in current for text in (request, change, evidence))
+            assert (old_hint in current, change in advice_goal, request in advice_goal) == (False, True, True), (
+                "eski araç ipucu, danışmanda düzeltme, danışmanda ilk istek",
+                old_hint in current, change in advice_goal, request in advice_goal,
+            )
+        finally:
+            addenda.drain(key)
+
+
+def test_stop_blocks_pending_write_until_a_new_request():
+    import tempfile
+    import threading
+    from core import brain as B
+    from core.turn import effect_verify as ev
+    from tools import local
+
+    stopped = threading.Event()
+    with tempfile.TemporaryDirectory() as folder:
+        old, new = Path(folder) / "ilk.txt", Path(folder) / "ikinci.txt"
+        old.write_bytes(b"Ilk not")
+        new.write_bytes(b"Ikinci not")
+
+        def script(_kw, n):
+            if n == 1:
+                stopped.set()
+            if n <= 2:
+                args = {"path": str(old if n == 1 else new), "content": "\nEk", "mode": "append"}
+                return Msg("", [Call(f"write{n}", "write_file", args)])
+            return Msg("İkinci nota ekledim.")
+
+        j, _, ran = fake_jarvis(script, tool_fn=lambda name, args: ev.dispatch(
+            lambda _name, params, _question: local.write_file(**params), name, args,
+        ))
+        j._verify_and_recover = lambda _goal, answer, **_kwargs: answer
+        answer, _ = _turn(j, "İlk nota ekle.", cancel_event=stopped)
+        assert answer == B.CANCEL_LINE and ran == []
+        assert (old.read_bytes(), new.read_bytes()) == (b"Ilk not", b"Ikinci not")
+
+        _turn(j, "İkinci nota ekle, devam et.", cancel_event=threading.Event())
+        assert [args["path"] for _, args in ran] == [str(new)]
+        assert old.read_bytes() == b"Ilk not"
+        assert new.read_text(encoding="utf-8") == "Ikinci not\nEk"
 
 
 def test_skill_follows_the_critic_verdict():

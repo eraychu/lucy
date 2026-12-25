@@ -1,5 +1,6 @@
 """Yerleşik araç tanımları (LLM function-calling şemaları). brain.py'den ayrıldı."""
 from core.arac.sistem import _OPEN_HEDEF, _OPEN_TARIF   # T6: open_target text, single source with its declaration
+from core.arac.dosya import _YAZ_TARIF, _YAZ_TEKRAR   # write_file text/field, single source with its declaration
 
 
 def _kirmizi_cizgi_v1() -> bool:
@@ -256,13 +257,14 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "write_file",
-            "description": "Yeni bir dosya oluşturur, üzerine yazar veya sonuna ekleme yapar.",
+            "description": _YAZ_TARIF,
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Dosya yolu (ör: 'Desktop/durum.txt')."},
                     "content": {"type": "string", "description": "Yazılacak içerik."},
-                    "mode": {"type": "string", "enum": ["overwrite", "append"]}
+                    "mode": {"type": "string", "enum": ["overwrite", "append"]},
+                    "repeat_existing": _YAZ_TEKRAR
                 },
                 "required": ["path", "content"],
             },
@@ -361,7 +363,7 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "start_background_task",
-            "description": "Uzun sürecek bir işi görev olarak üstlenir (uygulamaların penceresinde çok adımlı iş, birkaç uygulamayı ve web'i birleştiren iş, kod yazma/test, araştırma, paket kurma): görev kesilse de kaldığı yerden sürer ve kanıtla biter; ön yüzde sohbet kesintisiz devam eder.",
+            "description": "Uzun sürecek bir işi görev olarak üstlenir (uygulamaların penceresinde çok adımlı iş, birkaç uygulamayı ve web'i birleştiren iş, kod yazma/test, araştırma, paket kurma): iş arka planda yürürken sohbet devam eder. İşin durumu ve devam imkânı görev kaydına bağlıdır.",
             "parameters": {
                 "type": "object",
                 "properties": {

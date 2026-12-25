@@ -762,6 +762,21 @@ def _mask_own_windows_on_shot(shot, ox: int, oy: int) -> None:
         _swallowed()
 
 
+def _foreground_capture_exclusion() -> bool | None:
+    """Öndeki pencerenin yakalama dışlaması (core.hands.screen.Env): True = kendi penceresi yakalamadan gizli,
+    False = ekran kanıtı güvenli, None = durum okunamadı (import/Win32 hatası dahil; fail-closed)."""
+    try:
+        from core.hands.screen import Env
+
+        excluded = Env().foreground_capture_exclusion()
+        if excluded is False:
+            return False
+        return True if excluded is True else None
+    except Exception:  # noqa: BLE001 — ölçülemeyen kapı belirsizdir, güvenli sayılmaz
+        _swallowed()
+        return None
+
+
 def _grab_screen(question="", monitor=0):
     """Capture ONE monitor: the `monitor` argument of the tool (1.. = index in the look's header), 0 = `default_monitor`.
     The words of the question never pick the monitor (ADR-043; `question` stays in the signature for the callers only).
@@ -781,6 +796,14 @@ def _grab_screen(question="", monitor=0):
     ox, oy = target_mons[0]["left"], target_mons[0]["top"]
     span_w, span_h = target_mons[0]["width"], target_mons[0]["height"]
     bbox = (ox, oy, ox + span_w, oy + span_h)
+
+    excluded = _foreground_capture_exclusion()
+    if excluded is True:
+        return ("EKRAN YAKALAMA HATASI: öndeki Lucy penceresi yakalamadan gizli olduğu için arkadaki uygulama "
+                "pikselleri hedef görüntüsü sayılamaz; ekran kanıtı reddedildi.")
+    if excluded is None:
+        return ("EKRAN YAKALAMA HATASI: öndeki pencerenin yakalama durumu doğrulanamadığı için ekran kanıtı "
+                "reddedildi.")
 
     try:
         # `all_screens=True` captures the whole virtual desktop and crops (~30 ms more); the primary monitor sits at

@@ -90,12 +90,25 @@ def _sleep(sec: float) -> None:
     time.sleep(sec)
 
 
-def wait_idle() -> bool:
-    """Wait (at most `MAX_WAIT_SEC`) for his hands to rest. True = quiet now."""
+def is_cancelled(cancel_event) -> bool:
+    """Has the turn been stopped? No event = never stopped."""
+    try:
+        return cancel_event is not None and bool(cancel_event.is_set())
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return False
+
+
+def wait_idle(cancel_event=None) -> bool | None:
+    """Wait (at most `MAX_WAIT_SEC`) for his hands to rest. True = quiet now, False = still busy, None = cancelled."""
     end = time.monotonic() + MAX_WAIT_SEC
     while True:
+        if is_cancelled(cancel_event):
+            return None
         if eray_idle_for(IDLE_SEC):
             return True
+        if is_cancelled(cancel_event):
+            return None
         if time.monotonic() >= end:
             return False
         _sleep(_POLL)
@@ -149,6 +162,7 @@ BUSY = ("YAPILMADI — bu adım gerçek fare/klavye istiyor ama Eray'ın elleri 
 SCRIPT_FG = ("YAPILMADI — gerçek fare/klavye run_script içinden gönderilmez (betiğin çağrıları kapıdan geçmez, Eray'ın "
              "elleriyle çakışmayı göremez); aracın kendisini (drag, click, hotkey) delivery_mode foreground ile doğrudan "
              "çağır.")
+CANCELLED = "YAPILMADI — iş durduruldu; çağrı iptal edildi, hiçbir şey gönderilmedi."
 NO_EFFECT = ("\n[eller] Bu pencere sessiz (gerçek fare olmayan) sürüklemeyi yok saydı: sürükleme 'ok' ama pencerede hiçbir "
              "şey değişmedi (tuval/çizim alanı). Aynı sürüklemeyi delivery_mode \"foreground\" ile gönder (gerçek fare).")
 
@@ -164,13 +178,18 @@ class Plan:
         self.wid = None
 
 
-def before(name: str, args: dict | None) -> Plan:
+def before(name: str, args: dict | None, cancel_event=None) -> Plan:
     a = dict(args) if isinstance(args, dict) else {}
+    if is_cancelled(cancel_event):
+        return Plan(a, CANCELLED)
     if not wants_foreground(name, a):
         return Plan(a)
     if name == "run_script":           # its inner calls never pass this door: the collision guard could not see them
         return Plan(a, SCRIPT_FG)
-    if not wait_idle():
+    idle = wait_idle(cancel_event)
+    if idle is None:
+        return Plan(a, CANCELLED)
+    if not idle:
         return Plan(a, BUSY)
     p = Plan(a, real=True)
     p.cursor, p.front, p.t0, p.wid = cursor_pos(), front_window(), time.monotonic(), _window(a)

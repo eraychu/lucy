@@ -357,6 +357,7 @@ def test_content_note_on_open() -> None:
 
 
 def test_capture_any_monitor() -> None:
+    from core.hands import screen as hands_screen
     from tools import screen_text
 
     class Snap(FakeBackend):
@@ -365,55 +366,226 @@ def test_capture_any_monitor() -> None:
 
     fb, calls = Snap(), []
     avail = {"read_text", "see_screen", "find"}
-    with patch.object(hands, "BACKEND", fb):
-        r = hands.run("read_text", {"window": "Not Defteri"}, _raw_ok(calls, "OCR"), avail)
-        t = r["content"][0]["text"]
-        check("read_text window= on the second monitor: UIA text, no MCP call, no OCR",
-              not calls and "UIA belge/metin alanı değeri" in t and "Lucy buradaydı" in t and r["isError"] is False, t)
-        ocr_args: list = []
+    with patch.object(hands_screen.Env, "foreground_capture_exclusion", return_value=False):
+        with patch.object(hands, "BACKEND", fb):
+            r = hands.run("read_text", {"window": "Not Defteri"}, _raw_ok(calls, "OCR"), avail)
+            t = r["content"][0]["text"]
+            check("read_text window= on the second monitor: UIA text, no MCP call, no OCR",
+                  not calls and "UIA belge/metin alanı değeri" in t and "Lucy buradaydı" in t and r["isError"] is False, t)
+            ocr_args: list = []
+
+            def fake_ocr(x, y, w, h, lang="", timeout=20.0):
+                ocr_args.append((x, y, w, h))
+                return {"lines": [{"text": "satır", "x": -500, "y": 10}], "lang": "tr", "box": (x, y, w, h), "zoom": 1}
+
+            with patch.object(screen_text, "ocr_region", fake_ocr):
+                r = hands.run("read_text", {"x": -900, "y": -300, "width": 400, "height": 200},
+                              _raw_ok(calls, "OCR"), avail)
+                t = r["content"][0]["text"]
+                check("read_text on a negative-x region: local OCR at the exact virtual-desktop box, MCP not called",
+                      ocr_args == [(-900, -300, 400, 200)] and not calls and "satır [-500,10]" in t
+                      and r["isError"] is False, t)
+                fb.fg = 0x20
+                fb.wins[0x20] = ("Adsız - Not Defteri", 200, "notepad.exe", (-1000, -400, -100, 400))
+
+            class NoText(Snap):
+                def snapshot(self, hwnd):
+                    return {"docs": [], "tabs": [], "texts": []}
+
+            nt = NoText()
+            nt.fg = 0x20
+            with patch.object(hands, "BACKEND", nt), patch.object(screen_text, "ocr_region", fake_ocr):
+                ocr_args.clear()
+                hands.run("read_text", {"window": "Not Defteri"}, _raw_ok(calls, "OCR"), avail)
+                check("no UIA text: the window rectangle is OCRed (clipped to the virtual desktop)",
+                      len(ocr_args) == 1 and ocr_args[0][0] == -1000 and ocr_args[0][1] == -400, str(ocr_args))
+            calls.clear()
+            r = hands.run("read_text", {"x": 10, "y": 10, "width": 300, "height": 100},
+                          _raw_ok(calls, "READ 2 lines"), avail)
+            check("a primary-screen region goes to the MCP unchanged",
+                  calls and calls[0][0] == "read_text" and calls[0][1]["x"] == 10
+                  and "READ 2 lines" in r["content"][0]["text"])
+            r = hands.run("screenshot", {"window": "Not Defteri"}, _raw_ok(calls, "PNG"), avail)
+            t = r["content"][0]["text"]
+            check("screenshot off the primary screen: an honest failure that names the tools that can",
+                  r["isError"] is True and "yalnız ana monitörü" in t and "see_screen" in t, t)
+            r = hands.run("read_text", {"window": "yok boyle pencere"}, _raw_ok(calls, "x"), avail)
+            check("unknown window: structured failure",
+                  r["isError"] is True and "pencere bulunamadı" in r["content"][0]["text"])
+            fb.fg = 0x20
+            calls.clear()
+            r = hands.run("read_text", {}, _raw_ok(calls, "READ 1 lines"), avail)
+            check("no region while the foreground window is on another monitor: says only the primary screen was read",
+                  "yalnız ana monitör okundu" in r["content"][0]["text"], r["content"][0]["text"])
+
+
+def test_capture_exclusion_gate() -> None:
+    """Foreground capture-exclusion gate: True/None refuse on-primary raw MCP and off-primary OCR before any pixel;
+    UIA text still answers read_text; False keeps the old raw/OCR paths; measurement errors fail closed."""
+    from core.hands import screen as hands_screen
+    from tools import screen_text
+
+    class Snap(FakeBackend):
+        def snapshot(self, hwnd):
+            return {"docs": [("Metin düzenleyici", "DocumentControl", "Lucy buradaydı")], "tabs": [], "texts": []}
+
+    fb = Snap()
+    avail = {"read_text", "see_screen", "find"}
+    raw_ok = _raw_ok
+
+    for gate in (True, None):
+        raw_calls: list = []
+        ocr_calls: list = []
 
         def fake_ocr(x, y, w, h, lang="", timeout=20.0):
-            ocr_args.append((x, y, w, h))
-            return {"lines": [{"text": "satır", "x": -500, "y": 10}], "lang": "tr", "box": (x, y, w, h), "zoom": 1}
+            ocr_calls.append((x, y, w, h))
+            return {"lines": [], "lang": "tr", "box": (x, y, w, h), "zoom": 1}
 
-        with patch.object(screen_text, "ocr_region", fake_ocr):
-            r = hands.run("read_text", {"x": -900, "y": -300, "width": 400, "height": 200}, _raw_ok(calls, "OCR"), avail)
+        with patch.object(hands, "BACKEND", fb), \
+                patch.object(hands_screen.Env, "foreground_capture_exclusion", return_value=gate), \
+                patch.object(screen_text, "ocr_region", fake_ocr):
+            for name in ("read_text", "screenshot", "see"):
+                r = hands.run(name, {"x": 10, "y": 10, "width": 300, "height": 100},
+                              raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+                t = r["content"][0]["text"]
+                check(f"gate {gate!r}: on-primary {name} refused before raw MCP",
+                      r["isError"] is True and not raw_calls and "EKRAN YAKALAMA HATASI" in t
+                      and "[seçenekler]" in t, t)
+            r = hands.run("read_text", {"x": -900, "y": -300, "width": 400, "height": 200},
+                          raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
             t = r["content"][0]["text"]
-            check("read_text on a negative-x region: local OCR at the exact virtual-desktop box, MCP not called",
-                  ocr_args == [(-900, -300, 400, 200)] and not calls and "satır [-500,10]" in t and r["isError"] is False, t)
-            fb.fg = 0x20
-            fb.wins[0x20] = ("Adsız - Not Defteri", 200, "notepad.exe", (-1000, -400, -100, 400))
+            check(f"gate {gate!r}: off-primary read_text refused before OCR",
+                  r["isError"] is True and not ocr_calls and not raw_calls
+                  and "EKRAN YAKALAMA HATASI" in t, t)
+            r = hands.run("screenshot", {"window": "Not Defteri"}, raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+            t = r["content"][0]["text"]
+            check(f"gate {gate!r}: off-primary screenshot still fails honestly without pixels",
+                  r["isError"] is True and not raw_calls and "yalnız ana monitörü" in t, t)
+            r = hands.run("read_text", {"window": "Not Defteri"}, raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+            t = r["content"][0]["text"]
+            check(f"gate {gate!r}: UIA text read_text succeeds without pixels",
+                  r["isError"] is False and not raw_calls and not ocr_calls and "Lucy buradaydı" in t, t)
 
-        class NoText(Snap):
-            def snapshot(self, hwnd):
-                return {"docs": [], "tabs": [], "texts": []}
+    raw_calls, ocr_calls = [], []
 
-        with patch.object(hands, "BACKEND", NoText()), patch.object(screen_text, "ocr_region", fake_ocr):
-            ocr_args.clear()
-            hands.run("read_text", {"window": "Not Defteri"}, _raw_ok(calls, "OCR"), avail)
-            check("no UIA text: the window rectangle is OCRed (clipped to the virtual desktop)",
-                  len(ocr_args) == 1 and ocr_args[0][0] == -1000 and ocr_args[0][1] == -400, str(ocr_args))
-        calls.clear()
-        r = hands.run("read_text", {"x": 10, "y": 10, "width": 300, "height": 100}, _raw_ok(calls, "READ 2 lines"), avail)
-        check("a primary-screen region goes to the MCP unchanged",
-              calls and calls[0][0] == "read_text" and calls[0][1]["x"] == 10 and "READ 2 lines" in r["content"][0]["text"])
-        r = hands.run("screenshot", {"window": "Not Defteri"}, _raw_ok(calls, "PNG"), avail)
+    def fake_ocr_ok(x, y, w, h, lang="", timeout=20.0):
+        ocr_calls.append((x, y, w, h))
+        return {"lines": [{"text": "satır", "x": -500, "y": 10}], "lang": "tr", "box": (x, y, w, h), "zoom": 1}
+
+    with patch.object(hands, "BACKEND", fb), \
+            patch.object(hands_screen.Env, "foreground_capture_exclusion", return_value=False), \
+            patch.object(screen_text, "ocr_region", fake_ocr_ok):
+        r = hands.run("read_text", {"x": 10, "y": 10, "width": 300, "height": 100},
+                      raw_ok(raw_calls, "READ"), avail)
+        check("gate False: on-primary read_text still calls raw MCP",
+              r["isError"] is False and len(raw_calls) == 1 and raw_calls[0][0] == "read_text"
+              and "READ" in r["content"][0]["text"], r["content"][0]["text"])
+        r = hands.run("screenshot", {"x": 10, "y": 10, "width": 300, "height": 100},
+                      raw_ok(raw_calls, "PNG"), avail)
+        check("gate False: on-primary screenshot still calls raw MCP",
+              r["isError"] is False and len(raw_calls) == 2 and raw_calls[1][0] == "screenshot",
+              r["content"][0]["text"])
+        r = hands.run("read_text", {"x": -900, "y": -300, "width": 400, "height": 200},
+                      raw_ok(raw_calls, "READ"), avail)
+        check("gate False: off-primary read_text still OCRs the region",
+              r["isError"] is False and ocr_calls == [(-900, -300, 400, 200)]
+              and "satır [-500,10]" in r["content"][0]["text"], r["content"][0]["text"])
+
+    for label, gate_ctx in (
+        ("Win32 error", patch.object(hands_screen.Env, "foreground_capture_exclusion",
+                                     side_effect=RuntimeError("win32 yok"))),
+        ("import error", patch.dict(sys.modules, {"core.hands.screen": None})),
+    ):
+        raw_calls, ocr_calls = [], []
+        with patch.object(hands, "BACKEND", fb), gate_ctx, patch.object(screen_text, "ocr_region", fake_ocr_ok):
+            r = hands.run("read_text", {"x": 10, "y": 10, "width": 300, "height": 100},
+                          raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+            t = r["content"][0]["text"]
+            check(f"gate {label}: on-primary raw refused fail-closed",
+                  r["isError"] is True and not raw_calls and "doğrulanamadı" in t, t)
+            r = hands.run("read_text", {"x": -900, "y": -300, "width": 400, "height": 200},
+                          raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+            check(f"gate {label}: off-primary OCR refused fail-closed",
+                  r["isError"] is True and not ocr_calls and not raw_calls,
+                  r["content"][0]["text"])
+
+
+def test_capture_target_foreground_gate() -> None:
+    """Window-targeted OCR/raw fallback only when the target HWND is really foreground; a mismatch or foreground
+    measurement error is refused before any OCR/raw call; UIA text bypasses the foreground check."""
+    from core.hands import screen as hands_screen
+    from tools import screen_text
+
+    class NoText(FakeBackend):
+        def snapshot(self, hwnd):
+            return {"docs": [], "tabs": [], "texts": []}
+
+    fb = NoText()
+    fb.wins[0x30] = ("Rapor - Birincil", 200, "notepad.exe", (200, 150, 800, 600))
+    avail = {"read_text", "see_screen", "find"}
+    raw_calls, ocr_calls = [], []
+
+    def fake_ocr(x, y, w, h, lang="", timeout=20.0):
+        ocr_calls.append((x, y, w, h))
+        return {"lines": [{"text": "satır", "x": -500, "y": 10}], "lang": "tr", "box": (x, y, w, h), "zoom": 1}
+
+    with patch.object(hands, "BACKEND", fb), \
+            patch.object(hands_screen.Env, "foreground_capture_exclusion", return_value=False), \
+            patch.object(screen_text, "ocr_region", fake_ocr):
+        fb.fg = 0x10
+        r = hands.run("read_text", {"window": "Not Defteri"}, _raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
         t = r["content"][0]["text"]
-        check("screenshot off the primary screen: an honest failure that names the tools that can",
-              r["isError"] is True and "yalnız ana monitörü" in t and "see_screen" in t, t)
-        r = hands.run("read_text", {"window": "yok boyle pencere"}, _raw_ok(calls, "x"), avail)
-        check("unknown window: structured failure", r["isError"] is True and "pencere bulunamadı" in r["content"][0]["text"])
+        check("background window OCR fallback refused before OCR/raw",
+              r["isError"] is True and not ocr_calls and not raw_calls
+              and "EKRAN YAKALAMA HATASI" in t and "önde değil" in t, t)
+        r = hands.run("screenshot", {"window": "Rapor - Birincil"}, _raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+        t = r["content"][0]["text"]
+        check("background on-primary screenshot refused before raw",
+              r["isError"] is True and not raw_calls and "EKRAN YAKALAMA HATASI" in t and "önde değil" in t, t)
+        r = hands.run("read_text", {"window": "Rapor - Birincil"}, _raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+        t = r["content"][0]["text"]
+        check("background on-primary read_text raw fallback refused before raw",
+              r["isError"] is True and not raw_calls and not ocr_calls and "EKRAN YAKALAMA HATASI" in t, t)
         fb.fg = 0x20
-        calls.clear()
-        r = hands.run("read_text", {}, _raw_ok(calls, "READ 1 lines"), avail)
-        check("no region while the foreground window is on another monitor: says only the primary screen was read",
-              "yalnız ana monitör okundu" in r["content"][0]["text"], r["content"][0]["text"])
+        r = hands.run("read_text", {"window": "Not Defteri"}, _raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+        t = r["content"][0]["text"]
+        check("matching foreground window: OCR fallback is allowed",
+              r["isError"] is False and len(ocr_calls) == 1 and not raw_calls and "satır" in t, t)
+        fb.fg = 0x30
+        r = hands.run("screenshot", {"window": "Rapor - Birincil"}, _raw_ok(raw_calls, "PNG"), avail)
+        t = r["content"][0]["text"]
+        check("matching foreground window: on-primary raw fallback is allowed",
+              r["isError"] is False and len(raw_calls) == 1 and raw_calls[0][0] == "screenshot"
+              and raw_calls[0][1].get("x") == 200 and raw_calls[0][1].get("y") == 150
+              and raw_calls[0][1].get("width") == 600 and raw_calls[0][1].get("height") == 450, t)
+
+    class FgError(NoText):
+        def foreground(self):
+            raise RuntimeError("ön plan okunamadı")
+
+    err = FgError()
+    err.wins[0x30] = ("Rapor - Birincil", 200, "notepad.exe", (200, 150, 800, 600))
+    raw_calls, ocr_calls = [], []
+    with patch.object(hands, "BACKEND", err), \
+            patch.object(hands_screen.Env, "foreground_capture_exclusion", return_value=False), \
+            patch.object(screen_text, "ocr_region", fake_ocr):
+        r = hands.run("read_text", {"window": "0x20"}, _raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+        t = r["content"][0]["text"]
+        check("foreground measurement error: off-primary OCR refused fail-closed",
+              r["isError"] is True and not ocr_calls and not raw_calls
+              and "EKRAN YAKALAMA HATASI" in t and "doğrulanamadı" in t, t)
+        r = hands.run("screenshot", {"window": "0x30"}, _raw_ok(raw_calls, "SHOULD NOT RUN"), avail)
+        t = r["content"][0]["text"]
+        check("foreground measurement error: on-primary raw refused fail-closed",
+              r["isError"] is True and not raw_calls and not ocr_calls
+              and "EKRAN YAKALAMA HATASI" in t and "doğrulanamadı" in t, t)
 
 
 def main() -> int:
     for fn in (test_open_front, test_type_reports_window, test_wrong_foreground, test_second_monitor,
                test_failure_structure, test_is_error_adapter, test_observer_note, test_metrics_split,
-               test_type_before_after, test_content_note_on_open, test_capture_any_monitor):
+               test_type_before_after, test_content_note_on_open, test_capture_any_monitor,
+               test_capture_exclusion_gate, test_capture_target_foreground_gate):
         try:
             fn()
         except Exception as exc:  # noqa: BLE001

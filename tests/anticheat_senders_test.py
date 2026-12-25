@@ -510,7 +510,9 @@ def focus_free_checks() -> None:
             be = FF.FakeBackend(deepcopy(els))
             with FF.Run(be):
                 res = [UH.click("Tamam"), UH.click("Liste"), UH.type_text("Ad", "x"), UH.act_click("Tamam").line]
-            check(f"protected={protected}: uia_hands acts as designed", res[0].startswith("ÇAĞRILDI")
+            check(f"protected={protected}: uia_hands acts as designed",
+                  all(r.startswith("DOĞRULANAMADI —") and "ÇAĞRILDI: 'Tamam' (ButtonControl)" in r
+                      and UH.UNCHANGED_LINE in r for r in (res[0], res[3]))
                   and res[2].startswith("DEĞER AYARLANDI") and all(MARK not in r for r in res), str(res))
             ran: list = []
             actor = BR._BrowserActor()

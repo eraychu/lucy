@@ -20,11 +20,19 @@ import time
 import uuid
 from pathlib import Path
 
+from core.turn.request_trace import RequestAttempt
+
 _ROOT: contextvars.ContextVar[str | None] = contextvars.ContextVar("lucy_telemetry_root", default=None)
 _ATTEMPT: contextvars.ContextVar[str | None] = contextvars.ContextVar("lucy_telemetry_attempt", default=None)
 _COUNTERS: contextvars.ContextVar[ToolCounters | None] = contextvars.ContextVar(
     "lucy_telemetry_counters", default=None)
+_REQUESTS: contextvars.ContextVar[RequestAttempt | None] = contextvars.ContextVar(
+    "lucy_telemetry_requests", default=None)
 _LOCK = threading.Lock()
+_EVIDENCE_LOCK = threading.Lock()
+_EVIDENCE_SEEN: dict[str, set[str]] = {}
+_EVIDENCE_MAX_ROOTS = 256
+_EVIDENCE_MAX_PER_ROOT = 4096
 
 _SAFE_STR = re.compile(r"^[A-Za-z0-9_.:/-]{1,80}$")
 _STAGES = frozenset({
@@ -32,9 +40,10 @@ _STAGES = frozenset({
     "attempt_start", "attempt_finish",
     "console", "lane_turn", "background_turn",
     "plan", "wait", "mcp_wait", "context_build", "history_build",
-    "voice_draft", "voice_draft_decision",
+    "voice_draft", "voice_draft_decision", "turn_context", "draft_resolution", "sentence_handoff",
+    "chat_request",
     "batch_admitted", "batch_intent", "tool_dispatch", "tool_result", "tool_skipped",
-    "critic", "recovery", "effect_summary", "journal",
+    "critic", "recovery", "effect_summary", "journal", "evidence_probe",
 })
 _FIELDS = frozenset({
     "phase", "kind", "subsystem", "mode", "lane", "route", "outcome", "status",
@@ -48,6 +57,11 @@ _FIELDS = frozenset({
     "voice_mode", "enabled", "reused", "draft_ready", "tools_ready", "cold",
     "settled", "timed_out", "cancelled", "interrupted", "stale", "nested",
     "ok", "accepted", "rollback", "journal_ok", "task_linked",
+    "added", "repeated", "evidence_hash", "source",
+    "provider", "provider_index", "previous_index", "body_observed", "same_body", "changed_parts",
+    "effort", "thinking", "first_chunk_ms", "prepare_ms", "request_offset_ms",
+    "input_source", "with_expectation", "with_reading", "with_hearing", "with_source", "with_summary", "with_job_update",
+    "understanding_ms", "feelings_checked_ms", "settled_ms", "context_ms", "handoff_ms", "late_expectation",
 })
 _MAX_BYTES = 5 * 1024 * 1024
 
@@ -68,46 +82,61 @@ def current_attempt() -> str | None:
     return _ATTEMPT.get()
 
 
-def capture_context() -> tuple[str | None, str | None, object | None]:
-    """Capture ids + per-attempt counters for worker threads (`lane.pooled`)."""
-    return _ROOT.get(), _ATTEMPT.get(), _COUNTERS.get()
+def capture_context():
+    """Capture ids and per-attempt state for worker threads (`lane.pooled`)."""
+    return _ROOT.get(), _ATTEMPT.get(), _COUNTERS.get(), _REQUESTS.get()
 
 
 @contextlib.contextmanager
 def bind_context(context):
     """Runtime only: restore a captured telemetry context in a worker."""
-    root, attempt, counters = context
+    root, attempt, counters, requests = context
     tr, ta, tc = _ROOT.set(root), _ATTEMPT.set(attempt), _COUNTERS.set(counters)
+    tq = _REQUESTS.set(requests)
     try:
         yield
     finally:
         _ROOT.reset(tr)
         _ATTEMPT.reset(ta)
         _COUNTERS.reset(tc)
+        _REQUESTS.reset(tq)
 
 
 @contextlib.contextmanager
 def bind_root(root_id: str | None = None):
     """Bind a root turn; a new root starts with no active attempt."""
     root = str(root_id or new_turn_id())
+    _reset_evidence_root(root)
     tr, ta = _ROOT.set(root), _ATTEMPT.set(None)
+    tq = _REQUESTS.set(None)
     try:
         yield root
     finally:
         _ROOT.reset(tr)
         _ATTEMPT.reset(ta)
+        _REQUESTS.reset(tq)
 
 
 @contextlib.contextmanager
 def bind_root_and_attempt(root_id: str | None = None, attempt_id: str | None = None):
     """Bind both ids directly (background tasks, tests, explicit scopes)."""
-    tr = _ROOT.set(str(root_id or new_turn_id()))
+    root = str(root_id or new_turn_id())
+    _reset_evidence_root(root)
+    tr = _ROOT.set(root)
     ta = _ATTEMPT.set(str(attempt_id or new_attempt_id()))
+    requests = RequestAttempt()
+    tq = _REQUESTS.set(requests)
     try:
         yield _ROOT.get(), _ATTEMPT.get()
     finally:
+        requests.close()
         _ROOT.reset(tr)
         _ATTEMPT.reset(ta)
+        _REQUESTS.reset(tq)
+
+
+def current_requests() -> RequestAttempt | None:
+    return _REQUESTS.get()
 
 
 def tool_hash(name, arguments=None) -> str:
@@ -119,6 +148,69 @@ def tool_hash(name, arguments=None) -> str:
         )
     except (TypeError, ValueError):
         payload = f"{name!s}:{arguments!r}"
+    return hashlib.sha256(payload.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _reset_evidence_root(root: str) -> None:
+    """Start a fresh evidence-seen set for a root turn (bounded module-level state)."""
+    with _EVIDENCE_LOCK:
+        _EVIDENCE_SEEN.pop(root, None)
+        _EVIDENCE_SEEN[root] = set()
+        while len(_EVIDENCE_SEEN) > _EVIDENCE_MAX_ROOTS:
+            _EVIDENCE_SEEN.pop(next(iter(_EVIDENCE_SEEN)), None)
+
+
+def _evidence_text(value: str) -> str:
+    return " ".join(str(value).replace("\r\n", "\n").replace("\r", "\n").split())
+
+
+def _canonical_evidence(value, depth: int = 0):
+    if depth > 64:
+        return "<max-depth>"
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else {"$float": repr(value)}
+    if isinstance(value, str):
+        return _evidence_text(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return {"$bytes": hashlib.sha256(bytes(value)).hexdigest()}
+    if isinstance(value, dict):
+        items = []
+        for key, item in value.items():
+            canonical_key = _evidence_text(key) if isinstance(key, str) else str(key)
+            items.append((canonical_key, _canonical_evidence(item, depth + 1)))
+        items.sort(key=lambda pair: pair[0])
+        return {key: item for key, item in items}
+    if isinstance(value, (list, tuple)):
+        return [_canonical_evidence(item, depth + 1) for item in value]
+    if isinstance(value, (set, frozenset)):
+        parts = [_canonical_evidence(item, depth + 1) for item in value]
+        try:
+            parts.sort(key=lambda item: json.dumps(
+                item, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str))
+        except (TypeError, ValueError, OverflowError):
+            parts.sort(key=repr)
+        return {"$set": parts}
+    try:
+        return {"$repr": _evidence_text(repr(value))}
+    except (TypeError, ValueError, RuntimeError, AttributeError):
+        return {"$type": type(value).__name__}
+
+
+def evidence_hash(value) -> str:
+    """Stable, non-reversible fingerprint of one evidence payload (never emits the raw value)."""
+    try:
+        canonical = _canonical_evidence(value)
+        payload = json.dumps(
+            canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            default=str, allow_nan=False,
+        )
+    except (TypeError, ValueError, OverflowError, RuntimeError, AttributeError):
+        try:
+            payload = _evidence_text(value)
+        except (TypeError, ValueError, RuntimeError, AttributeError):
+            payload = f"<{type(value).__name__}>"
     return hashlib.sha256(payload.encode("utf-8", "replace")).hexdigest()[:16]
 
 
@@ -182,6 +274,32 @@ def emit(stage: str, **fields) -> bool:
         return False
 
 
+def record_evidence_probe(kind: str, value, source: str = "") -> bool:
+    """Record whether an evidence observation is new within the current root turn (fail-open)."""
+    try:
+        root = _ROOT.get()
+        if not root:
+            return False
+        digest = evidence_hash(value)
+        with _EVIDENCE_LOCK:
+            seen = _EVIDENCE_SEEN.get(root)
+            if seen is None:
+                while len(_EVIDENCE_SEEN) >= _EVIDENCE_MAX_ROOTS:
+                    _EVIDENCE_SEEN.pop(next(iter(_EVIDENCE_SEEN)), None)
+                seen = set()
+                _EVIDENCE_SEEN[root] = seen
+            repeated = digest in seen
+            if not repeated and len(seen) < _EVIDENCE_MAX_PER_ROOT:
+                seen.add(digest)
+        return emit(
+            "evidence_probe",
+            kind=kind, added=not repeated, repeated=repeated,
+            evidence_hash=digest, source=source or "unknown",
+        )
+    except Exception:
+        return False
+
+
 @contextlib.contextmanager
 def span(stage: str, **fields):
     """Emit a duration record (`duration_ms`) even when the guarded body raises."""
@@ -232,6 +350,8 @@ def attempt_scope():
     counters = ToolCounters()
     ta = _ATTEMPT.set(attempt)
     tc = _COUNTERS.set(counters)
+    requests = RequestAttempt()
+    tq = _REQUESTS.set(requests)
     t0 = time.monotonic()
     outcome = "ok"
     emit("attempt_start", nested=bool(parent), **({"parent_attempt": parent} if parent else {}))
@@ -250,8 +370,10 @@ def attempt_scope():
         emit("effect_summary", **snap, outcome=outcome, effect_status=effect)
         emit("attempt_finish", outcome=outcome, effect_status=effect,
              duration_ms=(time.monotonic() - t0) * 1000.0)
+        requests.close()
         _ATTEMPT.reset(ta)
         _COUNTERS.reset(tc)
+        _REQUESTS.reset(tq)
 
 
 def current_counters() -> ToolCounters | None:

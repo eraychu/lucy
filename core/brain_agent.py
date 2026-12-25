@@ -14,6 +14,7 @@ from core.agents import action_scope as _action_scope
 from core.jarvis_log import get_logger, swallowed as _swallowed
 from core.brain_context import _now_context
 from core import loop_fuse as _loop_fuse
+from core.tasks import BackgroundTaskFailure
 from core.brain_prompts import BASE_SYSTEM_PROMPT, TOOL_SYSTEM_ADDON
 from core.brain_util import _clean_dsml_leak, fused_call
 from core.turn import provenance as _provenance, tool_guard as _tool_guard
@@ -394,6 +395,7 @@ class AgentLoopMixin:
         ]
         tool_call_count = 0
         used_tool_names = []
+        outcomes = set()
         # Step 5 T3 (ADR-044): no round / tool-call cap; the job ends when the model answers, on cancel, or when the
         # loop fuse sees the same call return the same result with no progress (one closing answer, tools closed).
         fuse = _loop_fuse.Fuse("arka_plan")
@@ -412,16 +414,28 @@ class AgentLoopMixin:
             resp = self.client.chat.completions.create(**req)
             msg = resp.choices[0].message
             if not msg.tool_calls or _fz.dur:   # fuse stopped: a stray call is not run
-                ans = _clean_dsml_leak(msg.content or "") or (
+                raw_answer = _clean_dsml_leak(msg.content or "")
+                incomplete = bool(_fz.dur or not raw_answer)
+                ans = raw_answer or (
                     "Arka plan görevi ilerlemeden aynı yolu tekrarladığı için durdu." if _fz.dur
                     else "Görev sonuç metni vermeden sona erdi.")   # a FACT for the report path, not a claim of success
                 # Critic yalnız YAN ETKİLİ araçlarda (yazma/silme/powershell...).
                 # Video yorumu/okuma görevlerinde critic gereksiz 2-3 sn + yanlış red üretiyordu.
+                verification = {}
                 if tool_call_count > 0 and any(_is_action_tool(n) for n in used_tool_names):
                     ans = self._verify_and_recover(task_prompt, ans, scope="full", cancel_event=cancel_event,
-                                                   on_approval=on_approval)
-                save_message("assistant", f"[Arka Plan Özeti] {ans}")
-                return ans
+                                                   outcome=verification, on_approval=on_approval)
+                    incomplete = incomplete or verification.get("accepted") is False
+                # A nonempty report of failed attempts is not a completed job. No match can be a valid
+                # search result. A successful fallback or verified recovery still stands.
+                if outcomes and outcomes <= {"error", "blocked", "denied", "timeout", "unverified"}:
+                    incomplete = incomplete or verification.get("accepted") is not True
+                summary = ans
+                if incomplete:
+                    attempted = "Araç çağrısı denendi." if tool_call_count else "İşçi araç çağırmadı."
+                    summary = f"{attempted} Sonuç doğrulanamadı. İşçi raporu: {ans}"
+                save_message("assistant", f"[Arka Plan Özeti] {summary}")
+                return BackgroundTaskFailure(ans) if incomplete else ans
 
             messages.append(msg.model_dump(exclude_none=True))
             for tc in msg.tool_calls:
@@ -446,7 +460,9 @@ class AgentLoopMixin:
                         ))
                 except Exception as exc:
                     res_text = f"Araç hatası: {exc}"
-                _tool_result.note_finished(getattr(self, "_agent_task_id", ""), tname, res_text)
+                result = _tool_result.note_finished(getattr(self, "_agent_task_id", ""), tname, res_text)
+                if tname not in _BG_ZINCIR_ARACLARI:
+                    outcomes.add(result.status)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tc.id,

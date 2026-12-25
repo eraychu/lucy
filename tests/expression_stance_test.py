@@ -10,7 +10,6 @@
   `emotion_sync.push(force=True)`; var olan 20 sn jest aralığı. Duruş / kenar çağrısı yok.
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/will.json` / `data/rapport.json`a dokunulmaz.
 """
-import ast
 import contextlib
 import math
 import os
@@ -55,12 +54,9 @@ def check(cond, msg):
 
 
 def _fish_tags() -> set:
-    """`voice/speaker._FISH_TAGS_KEEP` (modülü yüklemeden: pygame / ses aygıtı açılmasın)."""
-    tree = ast.parse((ROOT / "voice" / "speaker.py").read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "_FISH_TAGS_KEEP" for t in node.targets):
-            return set(ast.literal_eval(node.value))
-    raise AssertionError("_FISH_TAGS_KEEP bulunamadı")
+    """The same tone vocabulary as the speaker, without importing the audio stack."""
+    from core.turn.display import TONES
+    return set(TONES)
 
 
 @contextlib.contextmanager

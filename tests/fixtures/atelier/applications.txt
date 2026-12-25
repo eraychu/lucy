@@ -1,0 +1,14 @@
+A01|Origami|Duru|10,11|14|sanat
+A02|Kolaj|Nil|11,14|12|sanat
+A03|Sensörler|Mert|10,14|26|bilim
+A04|Gökyüzü|Mert|11,15|24|bilim
+A05|Çizgi roman|Nil|10,11|18|sanat
+A06|Karton şehir|Ali|14,15|15|tasarım
+A07|Maket köprü|Ece|11,14|27|tasarım
+A08|Şifreli hikâye|Duru|10,15|13|öykü
+A09|Gölge oyunu|Duru|11,14|20|öykü
+A10|Baskı|Ali|10,15|17|sanat
+A11|Yapraklar|Ece|11,15|16|bilim
+A12|Minik sahne|Nil|14,15|11|öykü
+A13|Robotlar|Mert|14|31|bilim
+A14|Kâğıt heykel|Ece|10,14|13|tasarım

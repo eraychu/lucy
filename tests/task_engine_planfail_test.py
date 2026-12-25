@@ -149,16 +149,16 @@ def status_from_records():
 
     orig = hooks.list_lines
     try:
-        hooks.list_lines = lambda: ["- M4 (iş is18) [başarısız] rüzgar türbini notu :: başarısız: uygulanabilir "
+        hooks.list_lines = lambda last=6: ["- M4 (iş is18) [başarısız] rüzgar türbini notu :: başarısız: uygulanabilir "
                                     "bir plan çıkaramadım (JSON nesnesi yok)"]
         out = B.mission_records_context()
         check(out.startswith("[GÖREV MOTORU İŞLERİ — kayıt]") and "M4" in out and "[başarısız]" in out,
               "the chat context carries the mission record")
         check("YALNIZ" in out and "iddia etme" in out, "and says status comes only from the record")
-        hooks.list_lines = lambda: []
+        hooks.list_lines = lambda last=6: []
         check(B.mission_records_context() == "", "no missions: nothing added")
 
-        def boom():
+        def boom(last=6):
             raise KeyError("x")
         hooks.list_lines = boom
         check(B.mission_records_context() == "", "a registry read failure adds nothing (never raises)")

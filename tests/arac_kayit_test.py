@@ -240,7 +240,8 @@ def _ex():
             self._agent_task_id = "t-arac-kayit"
             self.legacy: list = []
 
-        def _dispatch_legacy(self, name, arguments, question=""):
+        def _dispatch_legacy(self, name, arguments, question="", *, cancel_event=None):
+            assert cancel_event is None or isinstance(cancel_event, threading.Event)
             self.legacy.append((name, dict(arguments or {}), question))
             return f"ESKI: {name}"
 

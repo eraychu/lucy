@@ -139,10 +139,10 @@ def test_brain_reply_paths():
     from core import brain
 
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
-    check(src.count("answer = CANCEL_LINE") == 4 and "CANCEL_LINE = _lane.CANCEL_MARK" in src
+    check(src.count("answer = CANCEL_LINE") == 5 and "CANCEL_LINE = _lane.CANCEL_MARK" in src
           and 'answer = "Tamam, işlemi durdurdum."' not in src, "iptal sonucu tek sabitten gelmeli (hazır cümle yok)")
     check("if answer == CANCEL_LINE" in src, "iptal cümlesi geçmişe yazılmamalı")
-    start = src.index("answer = self._stream_completion(")   # the chat→tool switch is a helper above the stream now (A9)
+    start = src.index("answer, draft = _lane.spoken_chat(")   # the chat→tool switch is a helper above the stream now (A9)
     stream = src[start:src.index("_first_resp = None", start)]
     check("_after_lucy_reply(" in stream, "sohbet şeridi küslük sayacını işlemeli")
     check(brain.CANCEL_LINE == "[turn-cancelled]" and " " not in brain.CANCEL_LINE,

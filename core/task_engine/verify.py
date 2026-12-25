@@ -35,6 +35,7 @@ class VerifyContext:
     on_spawn: Callable[[int], None] = lambda _pid: None
     notes: list = field(default_factory=list)
     why: str = ""   # why the last `allow_run` said no (the gate's reason; set by the engine, read by the verifiers)
+    obsolete: Callable[[], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -44,14 +45,15 @@ class Verifier:
     params: str
     desc: str
     runs_code: bool = False
+    reads_artifact: bool = False
 
 
 VERIFIERS: dict[str, Verifier] = {}
 
 
-def verifier(kind: str, params: str, desc: str, runs_code: bool = False):
+def verifier(kind: str, params: str, desc: str, runs_code: bool = False, *, reads_artifact: bool = False):
     def deco(fn):
-        VERIFIERS[kind] = Verifier(kind, fn, params, desc, runs_code)
+        VERIFIERS[kind] = Verifier(kind, fn, params, desc, runs_code, reads_artifact)
         return fn
     return deco
 
@@ -70,7 +72,7 @@ def _files(ws: Path, pattern: str) -> list[Path]:
     return [p for p in ws.glob(pattern) if p.is_file() and not (set(p.relative_to(ws).parts) & _SKIP_DIRS)]
 
 
-@verifier("file_exists", "path", "çalışma klasöründe dosya var ve boş değil")
+@verifier("file_exists", "path", "çalışma klasöründe dosya var ve boş değil", reads_artifact=True)
 def _file_exists(ws: Path, ctx: VerifyContext, path: str):
     p = resolve_in(ws, path)
     if not p.is_file():
@@ -79,8 +81,10 @@ def _file_exists(ws: Path, ctx: VerifyContext, path: str):
     return size > 0, f"{path} {size} bayt"
 
 
-@verifier("file_contains", "path, text", "dosya metni içeriyor (büyük/küçük harf duyarsız)")
+@verifier("file_contains", "path, text", "dosya metni içeriyor (büyük/küçük harf duyarsız)", reads_artifact=True)
 def _file_contains(ws: Path, ctx: VerifyContext, path: str, text: str):
+    if not isinstance(text, str) or not text.strip():
+        return False, "aranacak metin boş olamaz"
     p = resolve_in(ws, path)
     try:
         body = p.read_text(encoding="utf-8", errors="replace")
@@ -90,7 +94,8 @@ def _file_contains(ws: Path, ctx: VerifyContext, path: str, text: str):
     return ok, f"{path}: '{text[:40]}' {'var' if ok else 'yok'}"
 
 
-@verifier("py_compiles", "glob='**/*.py'", "eşleşen her Python dosyası sözdizimi hatasız (çalıştırmaz)")
+@verifier("py_compiles", "glob='**/*.py'", "eşleşen her Python dosyası sözdizimi hatasız (çalıştırmaz)",
+          reads_artifact=True)
 def _py_compiles(ws: Path, ctx: VerifyContext, glob: str = "**/*.py"):
     files = _files(ws, glob)
     if not files:
@@ -155,16 +160,25 @@ def _process_survives(ws: Path, ctx: VerifyContext, cmd, secs: float = 5.0, env:
 
 @verifier("window_title", "contains, wait=8", "başlığında metin geçen görünür pencere var (ör. VS Code'da proje adı)")
 def _window_title(ws: Path, ctx: VerifyContext, contains: str, wait: float = 8.0):
+    if not isinstance(contains, str) or not contains.strip():
+        return False, "pencere başlığı seçici boş olamaz"
     from tools.window_state import list_windows
 
     want = _fold(contains)
     end = time.monotonic() + min(float(wait), 30.0)
+    cancel = ctx.cancel_event
     while True:
+        if cancel is not None and cancel.is_set():
+            return False, f"'{contains}' aranırken iptal edildi"
         titles = list(list_windows().values())
         hit = next((t for t in titles if want in _fold(t)), "")
         if hit or time.monotonic() >= end:
             return bool(hit), (hit[:80] if hit else f"'{contains}' başlıklı pencere yok")
-        time.sleep(0.5)
+        if cancel is not None:
+            if cancel.wait(0.5):
+                return False, f"'{contains}' aranırken iptal edildi"
+        else:
+            time.sleep(0.5)
 
 
 @verifier("ekranda", "durum, pencere=''",
@@ -197,4 +211,24 @@ def run_check(check, ws: str | Path, ctx: VerifyContext | None = None) -> tuple[
 
 
 def run_all(checks, ws: str | Path, ctx: VerifyContext | None = None) -> list[tuple[Any, bool | None, str]]:
-    return [(c, *run_check(c, ws, ctx)) for c in (checks or [])]
+    from core.task_engine import model_wait
+
+    obsolete = ctx.obsolete if ctx is not None else None
+    results = []
+    for check in checks or []:
+        if obsolete is not None and obsolete():
+            break
+        try:
+            results.append((check, *run_check(check, ws, ctx)))
+        except model_wait.Cancelled:
+            if obsolete is None or not obsolete():
+                raise
+            break
+    return results
+
+
+def reads_artifacts(checks) -> bool:
+    """True if each check can independently recover evidence from workspace files."""
+    return bool(checks) and all(
+        (verifier := VERIFIERS.get(check.kind)) is not None and verifier.reads_artifact for check in checks
+    )

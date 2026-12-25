@@ -143,8 +143,8 @@ def test_persona_wording():
           "sevgi var, soğukluk yok")
     check("Acaba" not in ident and "acaba" not in ident and "Merak ediyorum" not in ident,
           "yasaklı kalıp listesi yok, farkındalık var")
-    check("sonuna ayrı bir iğne, uyarı, öğüt" in flat, "söylenmiş kaygı ya da iğne cevabın ucuna eklenmez")
-    check("Kısa konuşursun" in flat and "bir iki cümle yeter" in flat, "his own measure: short and to the point")
+    check("sonuna alışkanlıkla teklif, öğüt ya da soru iliştirme" in flat, "söylenmiş kaygı ya da iğne cevabın ucuna eklenmez")
+    check("Birkaç kelime yettiğinde" in flat and "Uzun bir tartışmada fikrini somut" in flat, "uzunluk konuya bağlı")
     # Pin the full block from the tracked revision that introduced this test (57bd257).
     irade_digest = sha256(raw["irade"].encode("utf-8")).hexdigest()
     check(irade_digest == "b0bddbb2c9e704363be866fcb4f41a0227d8fd4d8b34c86b48540183b35174a8",

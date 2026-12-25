@@ -32,7 +32,7 @@ def _etki(args: dict) -> str:
 def _yurut(args: dict, b) -> str:
     from core.hands import cua_run
 
-    return cua_run.execute(args if isinstance(args, dict) else {})
+    return cua_run.execute(args if isinstance(args, dict) else {}, cancel_event=getattr(b, "cancel_event", None))
 
 
 ARACLAR = (

@@ -21,7 +21,7 @@ ACTION_TOOLS = frozenset({
     "browser_click", "browser_type", "press", "type", "click", "drag", "tap",
     # CT1 B8: uygulama kapatma / geri getirme de yan etkilidir (doğrulanmışsa denetçi atlanır, doğrulanamadıysa çalışır;
     # eskiden kapsam dışıydı → "DOĞRULANAMADI" kapatma denetimsiz geçiyordu).
-    "close_app", "restore_file",
+    "close_app", "restore_file", "browser_close",
 })
 
 

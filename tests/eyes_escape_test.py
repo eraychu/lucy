@@ -486,8 +486,14 @@ def test_empty_chat_stream_opens_hands_only_on_the_understandings_word():
         False, lambda: M.A(guven=0.6, netlestir="Hangi yayın?", hedefler=[M.H("diger", "gizlen", "yayın")]), spoken_text="")
     assert out == "" and not [r for r in reqs if not r.get("stream")] and "tool" not in lanes, (out, lanes, len(reqs))
     assert saved == [("user", ASK)], saved
-    # for her and answerable: the tool lane opens once, the lane listener hears it (so the loop knows it was a tool turn)
+    # Only an answerable turn may recover. Lean retries with tools closed.
+    from core.turn import lean_context, pull
     out, spoken, lanes, reqs, saved, rr = _late_voice_turn(False, lambda: M.A(), spoken_text="")
+    if lean_context.enabled():
+        assert out == pull._UNABLE and spoken == [out] and saved.count(("user", ASK)) == 1, (out, spoken, saved)
+        assert len(reqs) == 2 and all(r.get("stream") for r in reqs) and reqs[-1]["tool_choice"] == "none"
+        assert "tool" not in lanes
+        return
     assert len([r for r in reqs if not r.get("stream")]) == 1 and lanes[-1] == "tool", (lanes, len(reqs))
     assert out == FINAL and saved.count(("user", ASK)) == 1, (out, saved)
 

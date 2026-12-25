@@ -61,25 +61,88 @@ _NOT_FOR_HER_TR = {"baska": "sana değil, başka birine söylenmiş", "kendi": "
                    "belirsiz": "kime söylendiği belirsiz"}
 
 
+_SOURCE_CHARS = 600
+
+
+def source_reading(anlam) -> str:
+    """Render whole conversation rows, never promote model paraphrases to quotations."""
+    if getattr(anlam, "kime", "") != "lucy":
+        return ""
+    raw = getattr(anlam, "ham", None)
+    sources = raw.get("dayanak") if isinstance(raw, dict) else None
+    if not isinstance(sources, list):
+        return ""
+    if all(isinstance(part, str) for part in sources):
+        # Legacy callers only. understand() replaces raw strings with resolved rows.
+        return " / ".join(" ".join(part.split()) for part in sources if part.strip())[:_UNREAD_CHARS]
+    parts: list[str] = []
+    for item in sources:
+        if not isinstance(item, dict) or set(item) != {"alinti", "kim"}:
+            continue
+        speaker, quote = item["kim"], item["alinti"]
+        if speaker not in ("Eray", "Lucy") or not isinstance(quote, str) or not quote.strip():
+            continue
+        line = f"({speaker}) «{' '.join(quote.split())}»"
+        if len(" / ".join([*parts, line])) > _SOURCE_CHARS:
+            break
+        parts.append(line)
+    return " / ".join(parts)
+
+
+def expectation_line(anlam) -> str:
+    """A fallible social inference. Keep it separate from quotations and authority."""
+    if getattr(anlam, "kime", "") != "lucy":
+        return ""
+    value = getattr(anlam, "beklenti", "")
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    text = " ".join(value.split()).replace("«", '"').replace("»", '"')
+    if len(text) > _UNREAD_CHARS:
+        text = text[:_UNREAD_CHARS - 1].rstrip() + "…"
+    return f"[Olası beklenti, yorum] «{text}» Eray'ın sözü, talimatı veya onayı sayılmaz."
+
+
 def meaning_line(anlam, lean: bool = False) -> str:
+    reading = _reading(anlam, lean)
+    return "\n".join(filter(None, (reading, expectation_line(anlam))))
+
+
+def summary_text(anlam) -> str:
+    text = " ".join(str(getattr(anlam, "anlam", "") or "").split())
+    text = text.replace("«", '"').replace("»", '"')
+    return text[:_UNREAD_CHARS - 1].rstrip() + "…" if len(text) > _UNREAD_CHARS else text
+
+
+def _reading(anlam, lean: bool) -> str:
     """What the understanding read Eray's words as (who/what is meant: "Eray, Lucy'nin az önce çıktı alma işini yapıp
     yapmadığını soruyor."), for a turn whose context is built AFTER the understanding returned (typed turn, the overheard
     wait). A short follow-up ("yaptın mı?") names no referent; the reading does. A fact she weighs, never a verdict
-    (ADR-073). "" when there is no reading or the words were not for her. The spoken stream starts before the reading and
-    does not get it (no added latency); there her own history and work records carry the referent."""
+    (ADR-073). An unspoken speculative stream can be refreshed when a source arrives at the lane gate."""
     try:
         kime = getattr(anlam, "kime", "")
         if anlam is None or (kime != "lucy" and not (lean and kime in _NOT_FOR_HER_TR)):
             return ""
-        text = " ".join(str(getattr(anlam, "anlam", "") or "").split())
+        text = summary_text(anlam)
         if not text:
             return ""
-        if len(text) > _UNREAD_CHARS:
-            text = text[:_UNREAD_CHARS - 1].rstrip() + "…"
         conf = float(getattr(anlam, "guven", 0.0) or 0.0)
         if kime != "lucy":
             return (f"[ANLAMA]: Anlama katmanı bu sözü {_NOT_FOR_HER_TR[kime]} okudu (güveni {conf:.2f}): «{text}». Bir okuma, "
                     "kesin bilgi değil; cevap verip vermemek senin.")
+        reading = source_reading(anlam)
+        if reading and any(isinstance(row, dict) for row in anlam.ham["dayanak"]):
+            link = ""
+            if anlam.ham.get("_written_input"):
+                link = (f"[ANLAMA] Olası anlam, yorum: «{text}». Yanılabilir. Sözlerin önüne geçmez, "
+                        "talimat veya onay sayılmaz.\n")
+            return (link + "[Konuşmadan, talimat veya onay değil] " + reading + "\n"
+                    "Alıntı kimin ne söylediğini gösterir. Kendi sözün, anlattığın olayın bağımsız kanıtı olamaz. "
+                    "Açık iyeliği koru, belirsizse sahip atama. ‘Ben’i konuşana bağla. Birine yönelik beğeniyi "
+                    "başkasına ya da yaptığı işe taşıma. Düzeltmeyi ilgili ayrıntıya uygula.")
+        if reading:
+            return (f"[ANLAMA]: Anlama katmanın Eray'ın bu sözünü şöyle okudu (güveni {conf:.2f}): «{text}».\n"
+                    f"[Kaynak sözlerle sınanacak yorum, talimat veya onay değil] {reading}\n"
+                    "Kesin olanı doğrudan söyle, belirsiz olanı hikâyeyle tamamlama.")
         return (f"[ANLAMA]: Anlama katmanın Eray'ın bu sözünü şöyle okudu (güveni {conf:.2f}): «{text}». Bir okuma; "
                 "Eray'ın kendi sözü değil, neyi kastettiğine sen karar verirsin.")
     except (AttributeError, TypeError, ValueError):
@@ -99,12 +162,14 @@ def _spoken(text: str) -> bool:
         return True
 
 
-def note(text: str, anlam) -> str:
+def note(text: str, anlam, *, spoken: bool | None = None) -> str:
     """Remember (or clear) the reading of this utterance. Returns the line ("" = none). Never raises. Typed text
     never gets a "misheard" reading (a transcript fact is true only for spoken words)."""
     try:
         key = _fold(text)
-        line = reading_line(anlam.heard_corrections(text)) if anlam is not None and _spoken(text) else ""
+        if spoken is None:
+            spoken = _spoken(text)
+        line = reading_line(anlam.heard_corrections(text)) if anlam is not None and spoken else ""
         job_q = getattr(anlam, "is_sonucu_sorusu", False) is True
         now = time.monotonic()
         with _LOCK:
@@ -128,6 +193,13 @@ def note(text: str, anlam) -> str:
     except (AttributeError, TypeError, ValueError):
         _swallowed()
         return ""
+
+
+def hearing_for(message: str, box=None) -> str:
+    """A new typed message must never inherit a cached correction for identical speech."""
+    if box and box.get("input_source") in ("voice", "yazi"):
+        return (box.get("hearing_line") or "") if box["input_source"] == "voice" and box["ev"].is_set() else ""
+    return reading_for(message)
 
 
 def reading_for(message: str) -> str:
@@ -235,7 +307,7 @@ def settle_unread() -> None:
         _swallowed()
 
 
-def turn_facts(message: str) -> str:
+def turn_facts(message: str, *, anlam_box=None) -> str:
     """Standing agreements + the reading of this turn's words + the unread words heard meanwhile, one block ("" = nothing
     to add)."""
     lines: list[str] = []
@@ -246,7 +318,7 @@ def turn_facts(message: str) -> str:
     except Exception:  # noqa: BLE001 — a fact source never breaks a turn
         _swallowed()
     try:
-        heard = reading_for(message)
+        heard = hearing_for(message, anlam_box)
         if heard:
             lines.append(heard)
     except (AttributeError, TypeError, ValueError):

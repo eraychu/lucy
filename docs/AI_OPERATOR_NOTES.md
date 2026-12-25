@@ -1,12 +1,12 @@
 # AI_OPERATOR_NOTES — tooling facts and gotchas for every assistant
 
-> Facts, not rules. Mission, role and firm limits: `CLAUDE.md` (or `AGENTS.md`). The live board: `AI_HANDOFF.md`.
-> Eray's decisions: `docs/ERAY_VIZYON_VE_KARARLAR.md`. Updated 2026-12-15 (ambition-first rebuild).
+> [Geliştirme kuralları](../AGENTS.md) · [Güncel kanıt](../AI_HANDOFF.md) · [Kabul planı](spine_autonomy_plan.md)
+> 22 Aralık 2026. Tekrar oynatma, izole sürücü ve gerçek kullanıcı denemelerini ayrı raporla. Mikrofon kapalıyken sesli kullanım kanıtlanmaz.
 
 ## 1. Proving Lucy works (fastest first)
-- **Replay bench** (`tools/replay_bench.py`): his real past turns, answered free via `claude -p` on his Max plan (say
-  the plan % it costs), blind picks when it matters. Can also answer on Deploy DeepSeek (paid, locked).
-- **Work bench** (`tools/work_eval.py`): tool-lane jobs, runs on a paid brain — at most one per day, cost stated first.
+- **Replay bench** (`tools/replay_bench.py`): his real past turns, blind picks when it matters. (Claude subscription ended,
+  so do not call `claude -p`; use Deploy DeepSeek 1214 or free web pools.)
+- **Work bench** (`tools/work_eval.py`): tool-lane jobs, check the active provider first. Check model authorization and the recorded spending cap in line with [AGENTS.md](../AGENTS.md).
 - **Live copy:** `tools/lucy_drive.py start --dev` (isolated data root under `Jarvis-wt/live/slots/`, mic off), then
   `say`, `claudetest` (dev flag that skips her will for technical checks; red lines, quarantine and secrets still
   apply), `tail`, `shot`, `state`, `stop`. It shares port 8765 and his `/pc` tab and speaks on his speakers — tell him.
@@ -39,13 +39,17 @@
 - **Antigravity (agy):** Gemini pool; `/usage` in agy shows quota.
 - Never send `.env`, `data/`, keys, `jarvis.db` or cookies to any external model.
 
-## 4. Lucy's own brains (runtime, ADR-074)
-- Two settings, no code: `LUCY_BRAIN` (default Bedrock Sonnet 4.6: chat, live, diary, vision, play) and `LUCY_CHEAP`
-  (default Deploy DeepSeek V4.1 Flash 1214: understanding, background, backup). Judge chain `config/agents.json`.
-- Paid lock `llm_gateway.paid_allowed()`: only his own Lucy builds paid keys; copies, benches and dev tools need
-  `LUCY_DEV_PAID=1`.
+## 4. Sağlayıcı ve çalışma koşulları
+
+Canlı ve geliştirme için varsayılan tercih Deploy DeepSeek 1214. Etkin model, görsel destek ve düşünme ayarını kullanılan yolda doğrula. Eski ortam örneklerinden veya model adından etkin ayar çıkarma. Sağlayıcı sorunu ücretli geçiş izni vermez. Yetki için [AGENTS.md](../AGENTS.md) geçerlidir.
 
 ## 5. Reminders Eray asked for
 - Remove the legacy `kirmizi_cizgi.v1` approval path once the new one is verified (still in `core/`).
 - Present the ~40 default rulings Claude made for him as one grouped page (decisions doc).
 - Old live-test-3b leftovers: repeat-jab, 10-min absence, "yapma" on permanent deletion.
+
+## 6. İş bölümü ve iletişim
+
+[AGENTS.md](../AGENTS.md) prompt biçimini, çalışma kurallarını ve bütçeyi belirler. Model seçimi ve yardımcıların görevleri için [ajan yönlendirmesine](CODEX_AGENT_ROUTING.md) bak. Eski bakiye ve kota tahminlerini güncel izin veya kullanılabilirlik kanıtı sayma.
+
+Eray’a gerçek model adlarıyla, kısa ve anlaşılır Türkçe yaz. Sonuç, kanıt ve açık kalan noktaları kolay okunur biçimde aktar.

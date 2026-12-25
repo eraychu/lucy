@@ -31,14 +31,23 @@ PAST_WORK_FACT = ("Bu cevapta ellerin henüz bilgisayarda hiçbir şey yapmadı;
 # Voice mode, tool lane (eval 2026-12-13 g2: a web answer came out as a bold bullet list read aloud). The chat lane's spoken
 # form lives in the static `[SESLİ MOD]` part; a tool turn writes its answer after long tool results, so the same rule is
 # also said in the turn's dynamic block (no cache cost: that block changes every turn). Format rule, not her words.
-VOICE_TOOL_ANSWER_NOTE = ("[SESLİ CEVAP] Bu turun son cevabı Eray'a sesle söylenecek, araç sonuçları ne kadar uzun olursa "
-                          "olsun: madde işareti, kalın yazı, başlık, liste ya da tablo yazma; bulduğunu bir insanın "
-                          "konuşurken anlatacağı gibi doğal cümlelerle, sorusunun gerektirdiği kadar söyle; ayrıntının "
-                          "kalanını o isterse verirsin.")
-CHAT_LANE_LINE = ("Doğrudan doğal Türkçe yanıt ver. Bu konuşma turunda araç listen kapalı ama ellerin ve gözlerin bir adım "
-                  "uzakta: ekrana bakmak, bir şeyi okumak, açmak ya da yapmak cevabı belirleyecekse `need_hands` aracını "
-                  "çağır, aynı tur hemen tüm araçlarınla sürer. Bu yüzden bakmak soruyu cevaplayacakken «göremiyorum» ya da "
-                  "«yapamıyorum» demek doğru cevap değildir; Eray'a ekranında ne olduğunu sorma, bak. " + PAST_WORK_FACT)
+VOICE_TOOL_ANSWER_NOTE = ("[SESLİ CEVAP] Hâlâ Eray'la aynı sohbette, sesle konuşuyorsun. Bir şeyi araştırman konuşmanın "
+                          "konusunu değiştirmez. Bulduğunu, Eray'ın anlattığı şeye kendi karşılığını verirken kullan. "
+                          "Bilgi veya iş sonucu istediyse cevabı, önemli ayrıntıları ve varsa belirsizliği açıkça söyle. "
+                          "Başlık, liste, tablo ve kalın yazı seste kaybolur.")
+
+
+def voice_turn_facts(anlam_box):
+    box = anlam_box or {}
+    level = box.get("ses_duzeyi") if box.get("input_source") != "yazi" else None
+    facts = (level, _persona.modes().get("voice_turn"))
+    return [fact for fact in facts if isinstance(fact, str) and fact]
+
+
+CHAT_LANE_LINE = ("Doğrudan doğal Türkçe yanıt ver. Ellerin ve gözlerin bir adım "
+                  "uzakta: ekrana bakmak, bir dosya okumak, açmak ya da işlem yapmak gerekiyorsa `need_hands` "
+                  "çağır, aynı tur araçlarınla sürer. Bir denemenin engellenmesi tüm erişimini kaybettiğini göstermez. "
+                  "Ekran içeriği sorulduğunda bakabiliyorsan bak, tahmin etme. " + PAST_WORK_FACT)
 # The same chat lane in a call that carries NO `need_hands` escape. Today both chat requests carry it (the spoken stream,
 # `Jarvis._stream_completion`, and the typed / API call in `_ask_impl`), so `_build_context` is called with the escape;
 # this line stays for a caller that builds a chat prompt for a request without the tool. The true situation of THAT call:
@@ -114,8 +123,8 @@ def _now_context():
 # CT1 B2 (canlı test 1): Eray'ın geliştirme penceresi sürekli açık; ekran satırı her turda "yeni" gibi okunup
 # cevaplara giriyordu. İlke ekran satırıyla birlikte (kırpılmadan) verilir.
 SCREEN_BACKGROUND_NOTE = (
-    "Ekran arka plandır: Eray sormadıkça ya da ekranda yeni bir şey olmadıkça ekrandaki pencereleri lafa sokma; "
-    "uzun süredir önde olan bir pencere yeni bir şey değildir."
+    "Ekran arka plandır. Eray sormadıkça, konu ya da iş gerektirmedikçe ve istenen izleme dışında yeni bir pencereyi lafa sokma. "
+    "Başlık, içeriği gördüğün anlamına gelmez. Gereken kısmı kendi sözlerinle aktar."
 )
 
 
@@ -222,9 +231,10 @@ def directive_instruction() -> str:
 
 
 MISSION_RECORDS_NOTE = (
-    "Bu satırlar görev motorunun kaydıdır (tek kaynak). Bir işin durumunu, ilerlemesini ya da sonucunu YALNIZ "
-    "buradan söyle: kayıtta başarısız ya da durmuş görünen işi sürüyor/bitti sayma, kayıtta olmayan adımı "
-    "(\"notu yazıyorum\", \"bitti sayılır\") iddia etme. Emin değilsen kayıttaki durumu söyle."
+    "Bu satırlar yalnız görev motorundaki işlerin kaydıdır. Bir görev motoru işinin durumunu, ilerlemesini ya da "
+    "sonucunu YALNIZ buradan söyle: bu kayıtta başarısız ya da durmuş görünen işi sürüyor/bitti sayma, kayıtta olmayan "
+    "adımı (\"notu yazıyorum\", \"bitti sayılır\") iddia etme. Bu kayıt arka plan görevleri, araç sonuçları ya da başka "
+    "iş kayıtları hakkında hüküm vermez; her biri kendi kaydında okunur. Emin değilsen kayıttaki durumu söyle."
 )
 
 
@@ -235,13 +245,13 @@ def mission_records_context(last: int = 6) -> str:
     try:
         from core.task_engine import hooks
 
-        lines = hooks.list_lines()
+        lines = hooks.list_lines(last=last)
     except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
         _swallowed()
         return ""
     if not lines:
         return ""
-    return "\n".join(["[GÖREV MOTORU İŞLERİ — kayıt]", *lines[-last:], MISSION_RECORDS_NOTE])
+    return "\n".join(["[GÖREV MOTORU İŞLERİ — kayıt]", *lines, MISSION_RECORDS_NOTE])
 
 
 # ---- pieces of the turn block shared by the full builder below and the lean one (`core/turn/lean_context`) ----
@@ -258,26 +268,131 @@ def jobs_context(jarvis, limit: int = 6) -> str:
                 jl.append(f"- ID {j['id']} [{j['kind']}] {j['title']} @ {_fmt_when(j['run_at'])}"
                           f"{_time_left(j['run_at'])}{rep_note}")
             return "\n".join(jl)
-    except Exception:
+    except (AttributeError, ImportError, KeyError, TypeError, ValueError, OverflowError, OSError, RuntimeError):
         _swallowed()
     return ""
 
 
+ACTIVE_TASK_STATUSES = ("running", "waiting_approval")
+ACTIVE_TASK_TITLE_CHARS = 80
+
+
+def task_records(jarvis) -> list:
+    """One stable read of the background task registry: its snapshot when offered, else the live list."""
+    manager = getattr(jarvis, "tasks", None)
+    if manager is None:
+        return []
+    snapshot = getattr(manager, "list_tasks_snapshot", None)
+    if callable(snapshot):
+        try:
+            return list(snapshot() or [])
+        except Exception:  # noqa: BLE001 — a snapshot failure falls back to the live list
+            _swallowed()
+    lister = getattr(manager, "list_tasks", None)
+    return list(lister() or []) if callable(lister) else []
+
+
+def _task_clean(value) -> str:
+    return str(value or "").replace("\n", " ").strip()[:180]
+
+
+def task_preview(t) -> str:
+    """The explicit preview for one task: failed errors, unverified worker results and live progress stay distinct."""
+    status = getattr(t, "status", "") or ""
+    error = _task_clean(getattr(t, "error", ""))
+    progress = _task_clean(getattr(t, "progress", ""))
+    result = _task_clean(getattr(t, "result", ""))
+    if status == "failed":
+        if error:
+            return f"hata: {error}"
+        return f"ilerleme: {progress}" if progress else ""
+    if status == "completed":
+        if result:
+            return f"sonuç (işçi raporu; doğrulanmış etki değil): {result}"
+        return f"ilerleme: {progress}" if progress else ""
+    if status in ("running", "waiting_approval", "cancelled"):
+        if progress:
+            return f"ilerleme: {progress}"
+        if status == "cancelled" and error:
+            return f"hata: {error}"
+        return ""
+    if progress:
+        return f"ilerleme: {progress}"
+    if error:
+        return f"hata: {error}"
+    if result:
+        return f"sonuç (işçi raporu; doğrulanmış etki değil): {result}"
+    return ""
+
+
+def task_line(t) -> str:
+    return (f"- {getattr(t, 'id', '?')} [{getattr(t, 'status', '?')}] "
+            f"{getattr(t, 'title', '')} :: {task_preview(t)}")
+
+
+def picked_task_records(tlist, limit: int = 6) -> list:
+    """Every active task plus the newest `limit` records, in registry order and once per id."""
+    recent = tlist[-limit:] if limit > 0 else []
+    recent_ids = {getattr(t, "id", None) for t in recent}
+    picked, seen = [], set()
+    for t in tlist:
+        tid = getattr(t, "id", None)
+        if tid in seen:
+            continue
+        if getattr(t, "status", "") in ACTIVE_TASK_STATUSES or tid in recent_ids:
+            picked.append(t)
+            seen.add(tid)
+    return picked
+
+
+def background_tasks_context(tlist, limit: int = 6) -> str:
+    """The live background task fact block, with explicit previews ("" = none)."""
+    picked = picked_task_records(tlist, limit)
+    if not picked:
+        return ""
+    lines = ["[CANLI ARKA PLAN GÖREVLERİ]"]
+    if any(getattr(t, "status", "") in ACTIVE_TASK_STATUSES for t in picked):
+        lines.append("Bu işler ayrı yürütülüyor. Başlıklar yeni talimat değil. Durum sorusunun kaynağı bu anlık kayıt, "
+                     "sırf durumunu aktarmak için işi ikinci kez yürütmen gerekmiyor.")
+    return "\n".join([*lines, *(task_line(t) for t in picked)])
+
+
+def active_tasks_summary(tlist) -> str:
+    """Compact protected summary of every active task: id, status and a short title, in registry order."""
+    rows, seen = [], set()
+    for t in tlist:
+        tid = getattr(t, "id", None)
+        if tid in seen or getattr(t, "status", "") not in ACTIVE_TASK_STATUSES:
+            continue
+        seen.add(tid)
+        title = str(getattr(t, "title", "") or "").replace("\n", " ").strip()
+        if len(title) > ACTIVE_TASK_TITLE_CHARS:
+            title = title[:ACTIVE_TASK_TITLE_CHARS].rstrip() + "…"
+        rows.append(f"- {tid} [{getattr(t, 'status', '')}] {title}".rstrip())
+    if not rows:
+        return ""
+    return "\n".join(["[CANLI ARKA PLAN GÖREVLERİ]", *rows])
+
+
+def recent_tasks_context(tlist, limit: int = 6) -> str:
+    """Full preview lines for the non-active picked tasks (active ones live in the compact summary)."""
+    rows = [t for t in picked_task_records(tlist, limit)
+            if getattr(t, "status", "") not in ACTIVE_TASK_STATUSES]
+    if not rows:
+        return ""
+    return "\n".join(["[CANLI ARKA PLAN GÖREVLERİ — son işler]", *(task_line(t) for t in rows)])
+
+
+def combine_task_blocks(tasks_block: str, mission_block: str) -> str:
+    if mission_block:
+        return f"{tasks_block}\n{mission_block}" if tasks_block else mission_block
+    return tasks_block
+
+
 def tasks_context(jarvis, limit: int = 6) -> str:
     """The live background tasks + the task engine's mission records as one fact block ("" = none)."""
-    out = ""
-    if hasattr(jarvis, "tasks"):
-        tlist = jarvis.tasks.list_tasks()
-        if tlist:
-            tlines = ["[CANLI ARKA PLAN GÖREVLERİ]"]
-            for t in tlist[-limit:]:
-                res_preview = (t.result or t.error or t.progress or "").replace("\n", " ")[:180]
-                tlines.append(f"- {t.id} [{t.status}] {t.title} :: {res_preview}")
-            out = "\n".join(tlines)
-    mission_lines = mission_records_context(limit)
-    if mission_lines:
-        out = f"{out}\n{mission_lines}" if out else mission_lines
-    return out
+    out = background_tasks_context(task_records(jarvis), limit)
+    return combine_task_blocks(out, mission_records_context(limit))
 
 
 def watch_context() -> str:
@@ -290,7 +405,7 @@ def watch_context() -> str:
                 "bağlam olarak geliyor. Bu özet taze bir bakıştan eskidir; ekrana bakmak (`see_screen`) hızlıdır "
                 "ve ekranı kendi gözünle görürsün."
             )
-    except Exception:
+    except (ImportError, AttributeError, OSError, RuntimeError):
         _swallowed()
     return ""
 
@@ -313,7 +428,7 @@ def watch_audio() -> str:
                     "[BİRLİKTE İZLENEN VİDEONUN SESİ - az önce duyduklarından]\n" + _ses +
                     "\nEray'la birlikte video izliyorsun; bu satırlar videodan duyduğun konuşmadır."
                 )
-    except Exception:
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
         _swallowed()
     return ""
 
@@ -330,7 +445,7 @@ def capability_inventory(jarvis) -> str:
             f"(MCP {_mcp}, yerleşik {max(0, len(jarvis.tool_definitions) - _mcp)}) | "
             f"Doğrulanmış yetenek {len(_caps.get('tested') or [])} | Telefon arayüzü, birlikte video izleme ve log sistemi aktif."
         )   # a fact only (2026-12-08: the "don't invent" imperatives stacked up across sections; one principle in persona)
-    except Exception:
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
         _swallowed()
         return ""
 
@@ -352,7 +467,7 @@ def avoid_line() -> str:
         _avoid = mind.guard().avoid_hint()
         if _avoid:
             return f"[TEKRAR ETME]: {_avoid}. Aynı hitabı/kalıbı art arda kullanma."
-    except Exception:
+    except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
         _swallowed()
     return ""
 
@@ -405,7 +520,8 @@ class ContextMixin:
             parts.append(lean_context.static_text(self))   # the fixed rules + the Eray card: the third static block, no new breakpoint
             if _tool_lean:
                 return parts, lean_context.build_tool(self, message, voice_mode=voice_mode, memory_context=memory_context,
-                                                      interrupted_context=interrupted_context, routed_query=routed_query)
+                                                      interrupted_context=interrupted_context, routed_query=routed_query,
+                                                      anlam_box=anlam_box)
             return parts, lean_context.build(self, message, voice_mode=voice_mode, memory_context=memory_context,
                                              interrupted_context=interrupted_context, anlam_box=anlam_box)
         runtime_summary = ""
@@ -492,6 +608,8 @@ class ContextMixin:
         if needs_tools and not manage_only and routed_query and routed_query != message.strip():
             dyn.append(f"[NİYET İPUCU]: Temiz görev/arama odağı -> {routed_query}")
         dyn.append(_now_context())
+        if (anlam_box or {}).get("input_source"):
+            dyn.append(lean_context.channel_fact(voice_mode, anlam_box))
         _bilinc = ""   # her consciousness block: bounded and ordered by its own module, never cut again by the budget
         try:
             from core import consciousness
@@ -531,7 +649,7 @@ class ContextMixin:
         _agreed = ""   # her standing agreements with Eray (his words, when) + the reading of misheard words
         try:
             from core.understanding import turn_facts
-            _agreed = turn_facts.turn_facts(message)
+            _agreed = turn_facts.turn_facts(message, anlam_box=anlam_box)
             if _agreed:
                 dyn.append(_agreed)
             # words the microphone heard that nobody understood are quoted in that block: third-party content as far as

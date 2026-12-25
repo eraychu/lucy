@@ -36,7 +36,6 @@ if str(ROOT) not in sys.path:
 from core import brain as B, brain_agent as BA, brain_context as BC, config, thin_core, understanding  # noqa: E402
 from core.mind import commitments as mind_commitments  # noqa: E402
 from core.turn import lean_context, speech  # noqa: E402
-from core.turn import verdict as verdict_mod  # noqa: E402
 from mind import turn_control as tc  # noqa: E402
 
 PASS = 0
@@ -245,20 +244,23 @@ def test_eligible_direct_turn():
 
 
 def test_take_understanding():
-    with eligible_env(), patch.object(lean_context, "enabled", return_value=False):
-        out = tc._take_understanding({}, "merhaba", typed=True)
-        check(out is not None and callable(out.get("direct")), "typed doğrudan tur kutusu dönmeli")
-        check(out["ev"].is_set() is True and out["anlam"] is None, "doğrudan kutu hazır ve anlamsız")
-        check("verdict" not in out, "lean kapalıyken verdict eklenmemeli")
-
-    with eligible_env(), patch.object(lean_context, "enabled", return_value=True):
-        out = tc._take_understanding({}, "merhaba", typed=True)
-        verdict = out.get("verdict") if out is not None else None
-        check(isinstance(verdict, verdict_mod.TurnVerdict), "lean açıkken gerçek TurnVerdict eklenmeli")
-        check(verdict.arrived is True, "doğrudan kutuda verdict anlam hazır sayılmalı")
-        check(verdict.anlam is None, "doğrudan kutuda verdict anlamı None")
-
     sentinel = {"ev": threading.Event()}
+    with eligible_env(), \
+         patch.object(thin_core, "start_direct_turn", side_effect=AssertionError("typed doğrudan çağrılmamalı")), \
+         patch.object(tc, "_start_understanding", return_value=sentinel) as start:
+        out = tc._take_understanding({}, "merhaba", hints={"x": 1}, typed=True)
+        check(out is sentinel, "typed turda standart anlama kutusu dönmeli")
+        check(start.call_count == 1 and start.call_args.args == ("merhaba",)
+              and start.call_args.kwargs == {"hints": {"x": 1}, "typed": True},
+              "typed tur standart anlamaya hints ile gitmeli")
+
+    with eligible_env(), \
+         patch.object(thin_core, "start_direct_turn", side_effect=AssertionError("typed doğrudan çağrılmamalı")), \
+         patch.object(lean_context, "enabled", return_value=True), \
+         patch.object(tc, "_start_understanding", return_value=sentinel) as start:
+        out = tc._take_understanding({}, "merhaba", typed=True)
+        check(out is sentinel and start.call_count == 1, "lean açıkken de typed standart anlama yolundan dönmeli")
+
     carried = {"text": "merhaba", "box": sentinel}
     got = tc._take_understanding(carried, "merhaba", typed=True)
     check(got is sentinel, "eşleşen carried kutusu aynen dönmeli")
@@ -282,15 +284,19 @@ def test_take_understanding():
          patch.object(tc, "_start_understanding", return_value=sentinel) as start:
         got = tc._take_understanding({}, "merhaba", hints={"x": 1}, typed=False)
         check(got is sentinel, "typed=False anlam yolundan dönmeli")
-        check(start.call_count == 1 and start.call_args.kwargs == {"hints": {"x": 1}},
+        check(start.call_count == 1 and start.call_args.kwargs == {"hints": {"x": 1}, "typed": False},
               "typed=False hints anlam yoluna geçmeli")
 
-    with patch.object(thin_core, "start_direct_turn", side_effect=RuntimeError("boom")), \
-         patch.object(tc, "_swallowed") as swallowed, \
-         patch.object(tc, "_start_understanding", return_value=sentinel) as start:
-        got = tc._take_understanding({}, "merhaba", typed=True)
-        check(got is sentinel and swallowed.call_count == 1 and start.call_count == 1,
-              "doğrudan tur hatası yutulmalı ve fallback çalışmalı")
+    with patch.object(thin_core, "start_direct_turn", side_effect=AssertionError("typed doğrudan çağrılmamalı")), \
+         patch.object(tc, "_start_understanding", side_effect=RuntimeError("boom")), \
+         patch.object(tc, "_swallowed") as swallowed:
+        try:
+            tc._take_understanding({}, "merhaba", typed=True)
+            raised = False
+        except RuntimeError:
+            raised = True
+        check(raised and swallowed.call_count == 0,
+              "typed anlama hatası yutulmadan çıkmalı; doğrudan thin-core çağrılmamalı")
 
     meaning = A()
     done = threading.Event()
@@ -690,8 +696,7 @@ def test_direct_decisions():
     def run(text, reply, cancel=None):
         calls, said = [], []
         j = _fake_jarvis(None, calls)
-        with eligible_env():
-            b = tc._take_understanding({}, text, typed=True)
+        b, _ = _direct_box(text)
 
         def respond(**kw):
             calls.append(kw)
@@ -727,7 +732,7 @@ def test_direct_decisions():
           "araya girilince geç kontrol uygulanmamalı")
 
 
-def test_action_before_voice(spoken=False):
+def test_action_before_voice(spoken=False, level=None):
     text = "Notumu kaydet"
     calls, events = [], []
     j = _fake_jarvis(None, calls)
@@ -736,7 +741,20 @@ def test_action_before_voice(spoken=False):
         b = {"ev": threading.Event(), "anlam": None, "applied": []}
         with eligible_env(returns={"perception.remote_input.channel_of": "ses"}), \
              patch("core.understanding.turn.company", return_value=False):
-            thin_core.prepare_voice(b, text)
+            hints = {"ses_duzeyi": level} if level else None
+            if level:
+                b.update(hints)
+                for key in ("duyma", "lucy_su_an", "unknown"):
+                    blocked = {}
+                    thin_core.prepare_voice(blocked, text, {**hints, key: "signal"})
+                    check("voice_hold" not in blocked, f"level must not mask {key}")
+                with patch("core.understanding.turn.company", return_value=True):
+                    blocked = {}
+                    thin_core.prepare_voice(blocked, text, hints)
+                    check("voice_hold" not in blocked, "company still excludes drafts")
+            thin_core.prepare_voice(b, text, hints)
+            if level:
+                check(hints == {"ses_duzeyi": level} and b.get("ses_duzeyi") == level, "preserve cue")
         check("voice_hold" in b, "fresh microphone turn keeps a live verdict")
         tc._attach_verdict(b)
     args = {"path": "note.txt", "content": "test"}
@@ -760,6 +778,11 @@ def test_action_before_voice(spoken=False):
         calls.append(kw)
         if spoken and len(calls) == 1:
             check(not b["ev"].is_set() and kw.get("stream"), "first proposal overlaps understanding")
+            if level:
+                check(level in str(kw["messages"]), "level is available to the very first proposal")
+                voice_turn = BC._persona.modes().get("voice_turn")
+                check(bool(voice_turn) and str(kw["messages"]).count(voice_turn) == 1,
+                      "configured voice_turn appears exactly once in the first proposal")
             check(any(d.get("function", {}).get("name") == "write_file" for d in kw["tools"]), "native tool on first call")
             b["anlam"] = A(hedefler=[H("dosya", "yaz", "not")])
             b["ev"].set()
@@ -831,6 +854,7 @@ def main():
     test_direct_decisions()
     test_action_before_voice()
     test_action_before_voice(spoken=True)
+    test_action_before_voice(spoken=True, level="Ses düzeyi bir önceki söze yakın.")
     test_mixed_proposal_is_silent()
     test_no_wrappers()
     print(f"OK {PASS} checks")

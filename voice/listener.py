@@ -22,6 +22,7 @@ import sounddevice as sd
 
 from config.settings import GROQ_API_KEY, GROQ_WHISPER_MODEL
 from voice.overlap import PauseDecode
+from voice import input_level
 
 
 SAMPLE_RATE = 16000
@@ -351,6 +352,17 @@ def _is_hallucination(text: str) -> bool:
     return False
 
 
+def _is_prompt_fragment(text: str) -> bool:
+    words = _norm_hall(text).split()
+    prompt_words = _norm_hall(WHISPER_PROMPT).split()
+    if len(words) < 2 or len(words) > len(prompt_words):
+        return False
+    return any(
+        prompt_words[i:i + len(words)] == words
+        for i in range(len(prompt_words) - len(words) + 1)
+    )
+
+
 def _summarize_confidence(segs):
     """Whisper segmentlerinden tek bir güven özeti: {'avg_logprob', 'no_speech'} (ölçülemezse None)."""
     lps, nsps = [], []
@@ -580,10 +592,15 @@ class JarvisListener:
         self.echo_text_fn = None   # () -> (çalan cümleler, son söz metni); yalnız hoparlör kipinde
         self._last_seg_untriggered = False
         self._cand_echo = ([], "")
+        # Mikrofon giriş düzeyi: son kabul edilmiş sözün kısa Türkçe notu ve önceki sözlerin dBFS geçmişi (ses saklanmaz).
+        self.last_voice_level = None
+        self._voice_level_tracker = input_level.VoiceLevelTracker()
         # Son dinlemenin Anlama'ya gidecek duyma ipucu (tetiksiz kısık söz; yoksa None).
         self.last_hearing_hint = None
         # STT prompt'una eklenecek bağlam (varsayılan: ön plandaki pencere başlığı).
         self.prompt_hint_fn = default_context_hint
+        # Smart_endpoint devam yakalaması sırasında STT prompt'u kapatılır (Whisper ipucu parçasını söz sanmasın).
+        self._suppress_prompt = False
 
         if self.groq_api_key:
             print(f"Ses tanıma hazır (Groq {self.groq_model}).")
@@ -609,6 +626,7 @@ class JarvisListener:
                 self._stream_gen = None
                 self._drain_old_frames(keep_last=0)
                 self._queue_gen = stream_gen
+                self._reset_voice_level_reference()
             if self._stream is None and self._deaf_active and time.monotonic() < self._deaf_next_at:
                 return   # the device is gone: no tight reopen loop, the back-off in `_check_deaf` paces the attempts
             if self._stream is not None:
@@ -618,6 +636,7 @@ class JarvisListener:
                     _swallowed()
                 self._stream = None
                 self._stream_gen = None
+                self._reset_voice_level_reference()
 
             def callback(indata, frames, time_info, status):
                 if mic_switch.is_off() or _mic_generation() != stream_gen:
@@ -645,9 +664,11 @@ class JarvisListener:
                 )
                 self._stream.start()
                 self._stream_gen = stream_gen
+                self._reset_voice_level_reference()
             except Exception as exc:  # noqa: BLE001 - no input device right now (unplugged, resuming): not a crash
                 self._stream = None
                 self._stream_gen = None
+                self._reset_voice_level_reference()
                 self._deaf_attempt(f"{type(exc).__name__}: {str(exc)[:100]}")
 
     # ---- slice 6h: a device that stops delivering frames (sleep/resume, unplugged, default device changed) is reopened
@@ -662,6 +683,8 @@ class JarvisListener:
     _queue_gen = None
     _preview_inflight = None
     _settled_gen = None
+    last_voice_level = None
+    _voice_level_tracker = None
 
     def _deaf_attempt(self, detail: str) -> None:
         """One reopen attempt was made (it opened, or it failed): back the next one off, log the episode's start ONCE,
@@ -722,6 +745,7 @@ class JarvisListener:
             except Exception:  # noqa: BLE001 - a device/PortAudio hiccup must never stop the capture loop
                 _swallowed()
         self._drain_old_frames(keep_last=0)
+        self._reset_voice_level_reference()
         self._ensure_stream()
 
     def _note_heard(self) -> None:
@@ -746,6 +770,7 @@ class JarvisListener:
         self._drain_old_frames(keep_last=0)
         self._queue_gen = _mic_generation()
         self._user_speaking = False
+        self._reset_voice_level_reference()
 
     def _wait_mic_off(self, timeout, abort_event, wake_event):
         """`listen_once` while the mic switch is off: hear nothing, hold the device free, return None (= "nothing heard")
@@ -754,6 +779,7 @@ class JarvisListener:
         self._release_stream()
         self.last_confidence = None
         self.last_hearing_hint = None
+        self._reset_voice_level_reference()
         limit = 0.5 if timeout is None else max(0.0, float(timeout))
         t0 = time.monotonic()
         while not self._stop_event.is_set() and mic_switch.is_off():
@@ -908,7 +934,12 @@ class JarvisListener:
         return max(0.0, (time.monotonic() - onset) * 1000.0)
 
     def _build_prompt(self) -> str:
-        """Sabit kelime ipuçlarına ekrandaki pencere başlığını ekler (İngilizce video/uygulama adları için)."""
+        """STT prompt'unu kurar: sabit adlar (WHISPER_PROMPT) ve varsa `prompt_hint_fn` bağlamı.
+        Smart_endpoint devam yakalamasında `_suppress_prompt` açıkken boş döner ve `_last_hint`'i temizler;
+        böylece Whisper devam parçasında ipucu adlarını söz olarak uydurmaz. İlk segmentin prompt'u değişmez."""
+        if getattr(self, "_suppress_prompt", False):
+            self._last_hint = ""
+            return ""
         hint = ""
         fn = self.prompt_hint_fn
         if fn is not None:
@@ -1300,6 +1331,38 @@ class JarvisListener:
                 if callable(getattr(worker, "done", None)) and not worker.done()
             ]
 
+    def _voice_level_state(self):
+        tracker = getattr(self, "_voice_level_tracker", None)
+        if tracker is None or not callable(getattr(tracker, "measure_and_record", None)) \
+                or not callable(getattr(tracker, "reset", None)):
+            tracker = input_level.VoiceLevelTracker()
+            self._voice_level_tracker = tracker
+        return tracker
+
+    def _reset_voice_level_reference(self):
+        self.last_voice_level = None
+        self._voice_level_state().reset()
+
+    def _update_voice_level(self, audio_parts, *, learn=True, mic_gen=None):
+        if mic_switch.is_off():
+            self._reset_voice_level_reference()
+            return None
+        if mic_gen is not None and self._mic_stale(mic_gen):
+            self._reset_voice_level_reference()
+            return None
+        tracker = self._voice_level_state()
+        result = tracker.measure_and_record(
+            audio_parts,
+            ambient_rms=getattr(self, "ambient_rms", 0.003),
+            speech_threshold=getattr(self, "speech_threshold", 0.0065),
+            learn=bool(learn),
+        )
+        if result is None:
+            self.last_voice_level = None
+            return None
+        self.last_voice_level = result.text
+        return result
+
     def _drop_stale_audio(self, *, clear_confidence=True, clear_hearing_hint=False, release_first=False):
         if release_first:
             self._release_stream()
@@ -1310,6 +1373,7 @@ class JarvisListener:
         self._clear_audio_state()
         if not release_first:
             self._release_stream()
+        self._reset_voice_level_reference()
 
     def _preview_busy(self):
         preview = getattr(self, "_preview", None)
@@ -1588,8 +1652,9 @@ class JarvisListener:
                     # Aday söz sürerken yoklama zaman aşımı bekler (tetik ya da sönme belirler); bekleme tavanlı.
                     if timeout is not None and (now - listen_start) >= timeout:
                         if not cand:
-                            return None
-                        if (now - hint_last_voice) >= HINT_RELEASE_SEC or (now - cand_start) >= HINT_MAX_SEC:
+                            if consecutive_speech <= 0 or (now - listen_start) >= timeout + needed_frames * FRAME_SAMPLES / SAMPLE_RATE:
+                                return None
+                        elif (now - hint_last_voice) >= HINT_RELEASE_SEC or (now - cand_start) >= HINT_MAX_SEC:
                             seg = _end_cand()
                             if self._mic_stale(mic_gen):
                                 return _drop_stale_capture()
@@ -1776,6 +1841,7 @@ class JarvisListener:
         is_ducked_fn=None,
     ):
         liveness.beat("voice")
+        self.last_voice_level = None
         if mic_switch.is_off():
             return self._wait_mic_off(timeout, abort_event, wake_event)
         mic_gen = _mic_generation()
@@ -1838,6 +1904,26 @@ class JarvisListener:
         merge_stt_span()
         if self._mic_stale(mic_gen):
             return self._drop_stale_audio()
+        if (_is_prompt_fragment(text)
+                and not _is_hallucination(text)
+                and getattr(self, "_local_model", None) is not None):
+            stop = getattr(self, "_stop_event", None)
+            cancelled = bool((stop is not None and stop.is_set())
+                             or getattr(self, "_user_speaking", False))
+            if not cancelled:
+                decoded = None
+                try:
+                    decoded = self._decode_local(seg, "", local_only=True)
+                except Exception:  # noqa: BLE001 — re-decode failure keeps the first result
+                    _swallowed()
+                if self._mic_stale(mic_gen):
+                    return self._drop_stale_audio()
+                stop = getattr(self, "_stop_event", None)
+                cancelled = bool((stop is not None and stop.is_set())
+                                 or getattr(self, "_user_speaking", False))
+                if (not cancelled and isinstance(decoded, (tuple, list))
+                        and len(decoded) == 2 and isinstance(decoded[0], str)):
+                    text, self.last_confidence = decoded
         conf = self.last_confidence or {}
         if (_is_hallucination(text) and not self._is_confident_soft(text)) \
                 or _is_hint_echo(text, getattr(self, "_last_hint", "")):
@@ -1856,6 +1942,8 @@ class JarvisListener:
             self.last_hearing_hint = hint
         if self._mic_stale(mic_gen):
             return self._drop_stale_audio()
+        untriggered = bool(getattr(self, "_last_seg_untriggered", False))
+        level_audio = [seg]
         _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=False)
         _observe_laughter(seg, text, dropped=False)
 
@@ -1868,30 +1956,36 @@ class JarvisListener:
 
                 if self._mic_stale(mic_gen):
                     return self._drop_stale_audio(release_first=True)
-                self._pending_capture_gen = mic_gen
+                previous_suppress = getattr(self, "_suppress_prompt", False)
+                self._suppress_prompt = True
                 try:
-                    cont_seg = self._capture_segment(
-                        timeout=2.2,
-                        silence_duration=silence_duration,
-                        max_record_seconds=16.0,
-                        is_speaking_fn=None,
-                        on_speech_start=None,
-                        abort_event=abort_event,
-                        wake_event=wake_event,
-                        drain_before=False,
-                    )
-                finally:
-                    self._pending_capture_gen = None
-                if self._mic_stale(mic_gen):
-                    return self._drop_stale_audio(release_first=True)
-                if cont_seg is None or isinstance(cont_seg, str):
-                    break
+                    self._pending_capture_gen = mic_gen
+                    try:
+                        cont_seg = self._capture_segment(
+                            timeout=2.2,
+                            silence_duration=silence_duration,
+                            max_record_seconds=16.0,
+                            is_speaking_fn=None,
+                            on_speech_start=None,
+                            abort_event=abort_event,
+                            wake_event=wake_event,
+                            drain_before=False,
+                        )
+                    finally:
+                        self._pending_capture_gen = None
+                    if self._mic_stale(mic_gen):
+                        return self._drop_stale_audio(release_first=True)
+                    if cont_seg is None or isinstance(cont_seg, str):
+                        break
 
-                cont_text = self._finish_segment(cont_seg)
-                if self._mic_stale(mic_gen):
-                    return self._drop_stale_audio(release_first=True)
+                    cont_text = self._finish_segment(cont_seg)
+                    if self._mic_stale(mic_gen):
+                        return self._drop_stale_audio(release_first=True)
+                finally:
+                    self._suppress_prompt = previous_suppress
                 if not _is_hallucination(cont_text) and not _is_hint_echo(cont_text, getattr(self, "_last_hint", "")):
                     text = (text.rstrip(".… ") + " " + cont_text).strip()
+                    level_audio.append(cont_seg)
                     merge_stt_span()
                 else:
                     break
@@ -1900,6 +1994,14 @@ class JarvisListener:
             # Switched off while this speech was being transcribed (2026-12-08: a sentence said two seconds before the
             # switch reached her 32 ms after it): off means nothing heard is acted on, so the transcript goes nowhere.
             return self._drop_stale_audio(release_first=True)
+
+        if text and level_audio:
+            try:
+                self._update_voice_level(level_audio, learn=not untriggered, mic_gen=mic_gen)
+            except (ValueError, TypeError, ArithmeticError, OSError):
+                _swallowed()
+            if self._mic_stale(mic_gen):
+                return self._drop_stale_audio(release_first=True)
 
         if text:
             try:   # 6m (F1a): words heard through the microphone are the one text-like proof that Eray is at the PC
@@ -1963,6 +2065,7 @@ class JarvisListener:
                     _swallowed()
                 self._stream = None
                 self._stream_gen = None
+        self._reset_voice_level_reference()
         try:
             self._http.close()
         except Exception:

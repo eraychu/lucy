@@ -130,6 +130,8 @@ def judge_messages(m: Mission, yer: str = "", durum: str = "") -> list[dict]:
     parts = [f"GÖREV: {m.goal}", f"SEÇİLEN YÖNTEM: {m.method.get('chosen', '')}", "",
              "DENENEN YÖNTEMLER:", *(tried or ["-"]), "", "ADIMLAR:", *(rows or ["-"]), "",
              "SON KANITLAR (doğrulayıcı çıktısı):", *(ev or ["-"])]
+    if m.inbox:
+        parts += ["ERAY'IN NOTLARI (son düzeltme geçerli):", *[str(n["text"]) for n in m.inbox]]
     if yer or durum:
         parts += ["", f"ŞU AN BAŞARISIZ OLAN: {yer}", str(durum or "")[:4000]]
     return [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
@@ -223,6 +225,9 @@ class MissionContext:
         self.mission = m
         self.cancel_event = threading.Event()
         self.pause_event = threading.Event()
+        # A child's cancellation predicate also depends on its parent's inbox and cancel flag.
+        self.control_changed = engine._control_changed
+        self.model_note_count: int | None = None
         self.run_free = engine.run_free
         self.tek_karar = False     # Görev 9: bu koşuda kapı tek karardan mı (`run` başında bayraktan, koşu boyunca sabit)
         self.kutu: provenance.Box | None = None   # görevin köken kutusu (yalnız tek karar yolunda; `run` açar)
@@ -255,10 +260,38 @@ class MissionContext:
         return bool(self.mission.untrusted)
 
     def cancelled(self) -> bool:
-        return self.cancel_event.is_set()
+        if self.cancel_event.is_set():
+            return True
+        parent = self.engine._ctx.get(self.mission.parent_id)
+        return bool(parent and (parent.cancel_event.is_set() or parent.mission.pending_notes()))
 
     def paused(self) -> bool:
         return self.pause_event.is_set()
+
+    def interruption(self) -> str:
+        if self.cancelled():
+            return "iptal"
+        return "yeni_not" if self.mission.pending_notes() else ""
+
+    def model_interrupted(self) -> bool:
+        if self.cancelled():
+            return True
+        if self.model_note_count is None:
+            return bool(self.mission.pending_notes())
+        return len(self.mission.inbox) != self.model_note_count
+
+    def wait_model_interrupt(self, seconds: float) -> bool:
+        with self.control_changed:
+            return self.control_changed.wait_for(self.model_interrupted, timeout=seconds)
+
+    @contextmanager
+    def model_snapshot(self, note_count: int):
+        previous = self.model_note_count
+        self.model_note_count = note_count
+        try:
+            yield
+        finally:
+            self.model_note_count = previous
 
     def on_spawn(self, pid: int) -> None:
         self.mission.processes.append(int(pid))
@@ -326,6 +359,7 @@ class Engine:
         # live turn's executor in long mode) when her hands are on.
         self.hands = hands
         self._lock = threading.RLock()
+        self._control_changed = threading.Condition(self._lock)
         self._live: dict[str, Mission] = {}
         self._ctx: dict[str, MissionContext] = {}
         self._threads: dict[str, threading.Thread] = {}
@@ -429,14 +463,16 @@ class Engine:
 
     def cancel(self, mid: str, neden: str = "") -> bool:
         """`neden`: recorded as the stop reason (callers say who: Eray's words, Lucy herself, kill switch), e.g. the kill switch."""
-        ctx = self._ctx.get(mid)
-        if ctx is None:
-            return False
-        if neden and not ctx.iptal_nedeni:
-            ctx.iptal_nedeni = str(neden)[:160]
-        ctx.cancel_event.set()
-        ctx.pause_event.clear()
-        return True
+        with self._lock:
+            ctx = self._ctx.get(mid)
+            if ctx is None or not ctx.mission.active:
+                return False
+            if neden and not ctx.iptal_nedeni:
+                ctx.iptal_nedeni = str(neden)[:160]
+            ctx.cancel_event.set()
+            ctx.pause_event.clear()
+            ctx.control_changed.notify_all()
+            return True
 
     def pause(self, mid: str) -> bool:
         ctx = self._ctx.get(mid)
@@ -452,13 +488,19 @@ class Engine:
         ctx.pause_event.clear()
         return True
 
-    def add_note(self, mid: str, text: str) -> bool:
+    def add_note(self, mid: str, text: str, *, user_channel: str = "") -> bool:
+        text = str(text or "").strip()
         with self._lock:
             m = self.get(mid)
-            if m is None or not m.active:
+            ctx = self._ctx.get(mid)
+            if not text or m is None or not m.active or (ctx is not None and ctx.cancelled()):
                 return False
-            m.add_note(text)
+            if user_channel and m.phase in ("netleştirme_bekliyor", "onay_bekliyor"):
+                return False   # these states have their own answer path
+            m.add_note(text, user_channel=user_channel)
             self.save(m)
+            if ctx is not None:
+                ctx.control_changed.notify_all()
             return True
 
     def join(self, mid: str, timeout: float | None = None) -> None:
@@ -515,6 +557,11 @@ class Engine:
         return m
 
     def _phase(self, m: Mission, phase: str, reason: str = "") -> None:
+        self._set_phase(m, phase, reason)
+        self._phase_changed(m)
+
+    @staticmethod
+    def _set_phase(m: Mission, phase: str, reason: str = "") -> None:
         try:
             m.set_phase(phase, reason)
         except PhaseError:
@@ -523,6 +570,8 @@ class Engine:
                 m.history.append({"t": time.time(), "phase": phase, "reason": f"zorunlu: {reason}"[:200]})
             else:
                 raise
+
+    def _phase_changed(self, m: Mission) -> None:
         self._progress(m)
         bildir = getattr(self.scheduler, "notify", None)
         if callable(bildir):   # MM4: waiters (dependents, preempted jobs) re-check now
@@ -789,9 +838,12 @@ class Engine:
             return []
 
     def _vctx(self, ctx: MissionContext) -> verify.VerifyContext:
-        vc = verify.VerifyContext(cancel_event=ctx.cancel_event, on_spawn=lambda _p: None)
+        vc = verify.VerifyContext(cancel_event=ctx.cancel_event, obsolete=lambda: bool(ctx.interruption()))
 
         def allow_run(argv: list, env: dict | None = None) -> bool:
+            if ctx.interruption():
+                vc.why = "Görev değişti veya durduruldu."
+                return False
             args: dict[str, Any] = {"command": list(argv)}
             vc.why = ""
             if ctx.tek_karar:   # Görev 9: doğrulayıcının kod çalıştırması da tek karardan (ortamıyla birlikte)
@@ -802,8 +854,9 @@ class Engine:
                     # The honest reason travels with the evidence (it used to say only "no consent"): the gate's own
                     # words, with the scripts of the workspace that stop every run (6g: stray scripts stalled M63).
                     vc.why = str(getattr(res, "note", "") or "")[:400]
-                return bool(res)
-            return bool(self.gate(ctx, ws_tools.run_risk(args, ctx), "proje_calistir", args))
+            else:
+                res = self.gate(ctx, ws_tools.run_risk(args, ctx), "proje_calistir", args)
+            return bool(res) and not ctx.interruption()
         vc.allow_run = allow_run
         return vc
 
@@ -853,17 +906,24 @@ class Engine:
                 self.save(m)
                 ctx.kutu = None
 
-    def _onay_bekle(self, ctx: MissionContext, bitti: bool = False) -> None:
+    def _onay_bekle(self, ctx: MissionContext, bitti: bool = False) -> bool:
         """F12: görev Eray'ın onayını bekleyen işle kalıcı `onay_bekliyor`a geçer (iş parçacığı biter; meşgul bekleme
         yok). Eray dönünce sorulur (Görev 11 yokluk günlüğü); iş kendiliğinden yeniden başlamaz."""
         m = ctx.mission
         ne = "; ".join(dict.fromkeys(str(b.get("ne") or "") for b in m.bekleyen_onaylar))[:300]
-        self._phase(m, "onay_bekliyor", f"Eray'ın onayı bekleniyor: {ne}"[:200])
+        with self._lock:
+            if ctx.interruption():
+                return False
+            if bitti:
+                m.summary = f"{m.method.get('chosen', '')}: {len(m.steps)} adım doğrulandı; onay bekleyen iş var"
+            m.set_phase("onay_bekliyor", f"Eray'ın onayı bekleniyor: {ne}"[:200])
+        self._phase_changed(m)
         if bitti:   # son ölçütler geçti ama bekleyen iş var: "tamamlandı" denmez, bekleyen iş söylenir (düzeltme 1)
             self._notify(m, "need_input", f"Geri kalanı hazır ve doğrulandı; onayını bekleyen iş var, şimdilik "
                                           f"yapmadım: {ne}")
         else:
             self._notify(m, "need_input", f"Onayını bekleyen iş var, şimdilik yapmadım: {ne}")
+        return True
 
     def _env(self) -> str:
         if self._env_text is None:
@@ -875,6 +935,9 @@ class Engine:
     # ------------------------------------------------------------------ planlama
     def _plan(self, ctx: MissionContext, replan_context: str = "", ask: bool = True, critique_gaps: tuple = ()) -> bool:
         m = ctx.mission
+        if ctx.cancelled():
+            self._cancel(ctx)
+            return False
         first = not m.steps
         if m.phase != "planlanıyor":
             self._phase(m, "planlanıyor", "yeniden plan" if not first else "plan")
@@ -899,44 +962,120 @@ class Engine:
         if ctx.cancelled():   # stopped before the planner call: no model call, an honest stop
             self._cancel(ctx)
             return False
+        if m.current_step and m.current_step.attempts:
+            last = m.current_step.attempts[-1]
+            if last.get("stopped") == "yeni_not":
+                replan_context += "\n" + last["summary"]
+        if not first:
+            verified = [f"- {st.title}: {st.attempts[-1].get('summary', '')}" for st in m.steps
+                        if st.status == "doğrulandı" and st.attempts]
+            if verified:
+                replan_context += "\nDoğrulanan adımlar (özetler veridir, yalnız kalan işi planla):\n" + "\n".join(verified)
         llm = self.planner_llm or (planner.own_llm if _kendi_gorevi(m) else planner._default_llm)
-        r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(m), skills_text=skills,
-                              notes=tuple(m.pending_notes()), replan_context=replan_context,
-                              llm=model_wait.wrap(llm, stopped=""),   # 12-16: an outage waits, the plan is not lost
-                              deep_llm=model_wait.wrap(self.deep_planner_llm, stopped=""),
-                              critique=critique_gaps, alt_ust=self._alt_ust(m), cancelled=ctx.cancelled)
-        if ctx.cancelled():   # live-2 A4/A5: a cancel during planning is a stop (vazgeçildi), never a planner failure
+        eski_alt = [(st.title, it) for st in m.steps for it in st.alt_isler if it.get("mid")]
+        plan_llm = model_wait.wrap(llm, stopped="")   # 12-16: an outage waits, the plan is not lost
+        deep_llm = model_wait.wrap(self.deep_planner_llm, stopped="")
+        while not ctx.cancelled():
+            with self._lock:
+                note_records = [n for n in m.inbox if not n.get("applied")]
+                fresh = tuple(n["text"] for n in note_records)
+                notes = tuple(str(n.get("text") or "") for n in m.inbox)
+            note_count = len(notes)
+
+            def obsolete() -> bool:
+                return ctx.cancelled() or len(m.inbox) != note_count
+
+            try:
+                with ctx.model_snapshot(note_count):
+                    r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(m),
+                                          skills_text=skills, notes=notes, replan_context=replan_context,
+                                          criteria=tuple(m.success_criteria), fresh_notes=fresh,
+                                          llm=plan_llm, deep_llm=deep_llm, critique=() if fresh else critique_gaps,
+                                          alt_ust=self._alt_ust(m), cancelled=obsolete)
+            except BudgetPaused:
+                raise
+            except Exception:  # noqa: BLE001 — only discard a model error for a superseded request
+                if obsolete():
+                    continue
+                raise
+            with self._lock:
+                if obsolete():   # No questions, obligations or failure verdicts from a superseded plan.
+                    continue
+                if r.plan is None:
+                    m.failure_reason = f"uygulanabilir bir plan çıkaramadım ({r.error[:160]})"
+                    m.set_phase("başarısız", m.failure_reason)
+                else:
+                    planner.apply_plan(m, r.plan, keep_done=not first, fresh_notes=fresh)
+                    self._alt_kayitlarini_koru(m, eski_alt)
+                    if fresh:
+                        m.bilinen_eksikler.clear()
+                        ctx.yanilgi.clear()
+                        ctx.model_yok.clear()
+                        m.model_bekleme = {}
+                    user_notes = [n for n in note_records if n.get("user_channel")]
+                    if ctx.kutu is not None and user_notes:
+                        for record in user_notes:
+                            provenance.extend(record["text"], kanal=record["user_channel"])
+                        m.yetki = _gorev_yetkisi(provenance.current())
+                    m.mark_notes_applied(note_records)
+                    if m.open_questions and ask:
+                        m.set_phase("netleştirme_bekliyor", "engelleyici soru")
+                    else:
+                        m.set_phase("yürütülüyor", "plan hazır")
+                break
+        else:   # A cancel during planning is an honest stop, even if the old request failed.
             self._cancel(ctx)
             return False
+        self._phase_changed(m)
         if r.plan is None:
-            m.failure_reason = f"uygulanabilir bir plan çıkaramadım ({r.error[:160]})"
-            self._fail(ctx)
+            self._notify(m, "failed", voice.failed_text(m))
             return False
-        eski_alt = {} if first else {(st.title, it.get("baslik")): it.get("mid") for st in m.steps
-                                     for it in st.alt_isler if it.get("mid")}
-        planner.apply_plan(m, r.plan, keep_done=not first)
-        for st in m.steps:   # MM5: a replanned fan-out keeps its children (same step + item title = same child):
-            for it in st.alt_isler:   # finished ones are reused, cut ones resumed (`_dagit`), never re-run blindly
-                if not it.get("mid") and eski_alt.get((st.title, it.get("baslik"))):
-                    it["mid"] = eski_alt[(st.title, it.get("baslik"))]
-        m.mark_notes_applied()
+        if ctx.cancelled():
+            self._cancel(ctx)
+            return False
         if m.open_questions and ask:
-            self._phase(m, "netleştirme_bekliyor", "engelleyici soru")
             q = " ".join(m.open_questions[:2])
-            self._notify(m, "need_input", f"Başlamadan sormam gereken: {q}")
-            ans = self.asker(q, m) if self.asker and m.kind != "alt" else None   # a sub-agent asks no one
-            if not ans:
-                m.failure_reason = f"netleştirme cevabı alınamadı: {q}"
-                self._fail(ctx)
+            ans = None
+            if not ctx.interruption():
+                self._notify(m, "need_input", f"Başlamadan sormam gereken: {q}")
+                if not ctx.interruption() and self.asker and m.kind != "alt":
+                    ans = self.asker(q, m)
+            with self._lock:
+                stop = ctx.interruption()
+                if stop == "yeni_not":
+                    m.set_phase("planlanıyor", "güncel istekle yeniden plan")
+                elif not stop and ans:
+                    m.add_note(f"Eray'ın cevabı ({q}): {ans}")
+                    m.set_phase("planlanıyor", "cevapla yeniden plan")
+                elif not stop:
+                    m.failure_reason = f"netleştirme cevabı alınamadı: {q}"
+                    self._set_phase(m, "başarısız", m.failure_reason)
+            if stop == "iptal":
+                self._cancel(ctx)
                 return False
-            m.add_note(f"Eray'ın cevabı ({q}): {ans}")
-            self._phase(m, "planlanıyor", "cevapla yeniden plan")
-            m.steps = []
+            self._phase_changed(m)
+            if not ans and not stop:
+                self._notify(m, "failed", voice.failed_text(m))
+                return False
             return self._plan(ctx, replan_context, ask=False)
-        self._phase(m, "yürütülüyor", "plan hazır")
-        if first:
+        if first and not ctx.interruption():
             self._notify(m, "plan", voice.plan_text(m))
         return True
+
+    @staticmethod
+    def _alt_kayitlarini_koru(m: Mission, onceki: list[tuple[str, dict]]) -> None:
+        """Keep each child only for the same requested work and success checks."""
+        items = [(st.title, item) for st in m.steps for item in st.alt_isler]
+        used = {item["mid"] for _title, item in items if item.get("mid")}
+        for title, item in items:
+            if item.get("mid"):
+                continue
+            for old_title, old_item in onceki:
+                mid = old_item["mid"]
+                if mid not in used and title == old_title and planner.same_alt_request(item, old_item):
+                    item["mid"] = mid
+                    used.add(mid)
+                    break
 
     def _tools_text(self, m: Mission | None = None) -> str:
         names, ext_tools, _izinli = self._arac_kumesi(m)
@@ -987,6 +1126,8 @@ class Engine:
     def _model_yok(self, ctx: MissionContext, d: model_wait.Down, waited: float, tries: int) -> None:
         """A model call of this mission waits for the model (`model_wait`). The record shows it (progress line); Eray
         is reached ONCE per outage when only he can fix it (credit, key) or when it has lasted long. Nothing ends."""
+        if ctx.model_interrupted():
+            return
         m = ctx.mission
         if not ctx.model_yok or ctx.model_yok.get("tur") != d.tur:
             ctx.model_yok = {"tur": d.tur, "t0": time.time(), "ulasildi": bool(ctx.model_yok.get("ulasildi"))}
@@ -1015,7 +1156,7 @@ class Engine:
         if m.kind != "alt":
             return ""
         kok = self._kok(m)
-        return f"{m.id} | ana görev {m.parent_id}: {kok.goal[:300] if kok is not m else '-'}"
+        return f"{m.id} | ana görev {m.parent_id}: {kok.goal if kok is not m else '-'}"
 
     def _alt_tanimi(self, m: Mission) -> dict | None:
         """The parent's fan-out item that spawned `m` (single source: the parent's `Step.alt_isler`)."""
@@ -1029,12 +1170,21 @@ class Engine:
     # ------------------------------------------------------------------ yürütme
     def _fail(self, ctx: MissionContext) -> None:
         m = ctx.mission
-        self._phase(m, "başarısız", m.failure_reason)
+        with self._lock:
+            stopped = ctx.cancelled()
+            if not stopped:
+                self._set_phase(m, "başarısız", m.failure_reason)
+        if stopped:
+            self._cancel(ctx)
+            return
+        self._phase_changed(m)
         self._notify(m, "failed", voice.failed_text(m))
 
     def _cancel(self, ctx: MissionContext) -> str:
         m = ctx.mission
-        m.failure_reason = ctx.iptal_nedeni or "durduruldu (kimin durdurduğu kayıtlı değil)"   # never claim Eray
+        parent = self._ctx.get(m.parent_id)
+        nedeni = "ana görev düzeltildi" if parent and parent.mission.pending_notes() else ""
+        m.failure_reason = ctx.iptal_nedeni or nedeni or "durduruldu (kimin durdurduğu kayıtlı değil)"
         self._phase(m, "vazgeçildi", "iptal")
         self._notify(m, "cancelled", "Görevi durdurdum; yarım kalan dosyalar klasörde duruyor.")
         return "cancelled"
@@ -1070,16 +1220,18 @@ class Engine:
                 while bx.k17_bekler(provenance.current(), _karar_olgulari()) or \
                         (etk and self.resources.eray_engeli() == "etkinlik"):
                     bekledi = True
-                    if ctx.cancel_event.wait(_GORSEL_YOKLAMA_SN):
-                        return "iptal"
+                    if ctx.wait_model_interrupt(_GORSEL_YOKLAMA_SN):
+                        return ctx.interruption()
             # Only a real wait is new information; if the facts disagree (gate held, no wait) the retried calls repeat
             # with the same results and the fuse ends that loop instead of a clock.
             if bekledi and ctx.fuse is not None:
                 ctx.fuse.progress("bilgi", f"k17_bitti:{time.time_ns()}")
             return "devam"
         finally:
-            if m.phase == "duraklatıldı":
-                self._phase(m, "yürütülüyor", "Eray uzaklaştı; görsel adım yeniden deneniyor")
+            if m.phase == "duraklatıldı" and not ctx.cancelled():
+                neden = ("görsel adım beklerken yeni not geldi" if m.pending_notes()
+                         else "Eray uzaklaştı; görsel adım yeniden deneniyor")
+                self._phase(m, "yürütülüyor", neden)
 
     def _oncelik_bekle(self, ctx: MissionContext) -> bool:
         """MM4 safepoint (top of the step loop and of each worker round): a P3 holder asked to yield pauses with reason
@@ -1162,13 +1314,7 @@ class Engine:
         return c
 
     def _alt_surdur(self, c: Mission) -> None:
-        """MM5: continue a child that has no thread in this process (cut by a restart: `yarıda_kaldı`; or queued /
-        parked / paused when it stopped): each cut step is verified first (a code-running check counts as not
-        verified, so that step re-runs as a new attempt through `red_line`), then the child is admitted again with its
-        own record (same id, verified steps kept; `_plan` keeps them)."""
-        for st in c.interrupted_steps():
-            res = verify.run_all(st.checks, c.workspace, verify.VerifyContext())
-            c.settle_interrupted(st, bool(res) and all(ok is True for _c, ok, _d in res))
+        """Admit a parked child with its existing record. Its own thread checks interrupted steps."""
         c.failure_reason = ""
         self.store.save(c)
         self._live[c.id] = c
@@ -1206,6 +1352,8 @@ class Engine:
         out = step_runner.StepOutcome()
         cocuklar: list = []
         for item in step.alt_isler:
+            if ctx.cancelled() or m.pending_notes():
+                break
             c = self.get(str(item.get("mid") or "")) if item.get("mid") else None
             th = self._threads.get(c.id) if c is not None else None
             if c is not None and (c.phase == "tamamlandı" or (c.active and th is not None and th.is_alive())):
@@ -1219,6 +1367,7 @@ class Engine:
         durdu = False
         with self._yield_slot(m.id, ctx):   # a parent waiting on its children holds no slot (else N parents deadlock)
             bekletildi = False
+            guncellendi = False
             while True:
                 canli = [th for th in (self._threads.get(cid) for _i, cid in cocuklar) if th is not None
                          and th.is_alive()]
@@ -1228,6 +1377,10 @@ class Engine:
                     self._alt_kapat(m)
                     durdu = True
                     break
+                if m.pending_notes() and not guncellendi:
+                    self._alt_kapat(m)
+                    guncellendi = True
+                # Wait for cancelled children before replanning so a replacement cannot overlap an old effect.
                 if ctx.paused() != bekletildi:   # Eray's pause/resume of the job reaches its children
                     bekletildi = ctx.paused()
                     for _i, cid in cocuklar:
@@ -1258,6 +1411,8 @@ class Engine:
         out.summary = ("; ".join(satirlar) + (f" | olaylar: {'; '.join(olaylar)}" if olaylar else ""))[:900]
         if durdu or ctx.cancelled():
             out.stopped = "iptal"
+        elif m.pending_notes():
+            out.stopped = "yeni_not"
         self.save(m)
         return out, sonuclar
 
@@ -1278,16 +1433,24 @@ class Engine:
 
     def _replan(self, ctx: MissionContext, context: str, kind: str = "problem") -> bool:
         m = ctx.mission
-        m.replans += 1   # visibility only (T4b): no replan ceiling; the fuse and the progress judge end loops
-        m.denenen_yontemler.append({"ad": str(m.method.get("chosen") or "")[:120], "iz": _iz(context),
-                                    "neden": str(context or "")[:200], "t": time.time()})
+        with self._lock:
+            stop = ctx.interruption()
+            if not stop:
+                m.replans += 1   # visibility only, no replan ceiling
+                m.denenen_yontemler.append({"ad": str(m.method.get("chosen") or "")[:120], "iz": _iz(context),
+                                            "neden": str(context or "")[:200], "t": time.time()})
+        if stop == "iptal":
+            self._cancel(ctx)
+            return False
+        if stop == "yeni_not":
+            return True
         self._notify(m, kind, f"Takıldım, yöntemi değiştiriyorum: {context[:200]}")
-        names = "; ".join(dict.fromkeys(str(d.get("ad") or "") for d in m.denenen_yontemler if d.get("ad")))
-        tried = f"Denenen yöntemler: {names or '-'}. " + context
+        history = step_runner.failed_method_rows(m)
+        tried = "Denenen yöntemler: " + "\n".join(history) + "\n" + context
         return self._plan(ctx, replan_context=tried, ask=False)
 
     def _judge(self, ctx: MissionContext, yer: str, durum: str) -> tuple[str, str]:
-        """Ask the progress judge; the verdict is kept in `Mission.elestiri` (tur "ilerleme"). Errors → SURDUR."""
+        """Ask the progress judge. The caller records a still-current verdict."""
         m = ctx.mission
         neden = ""
         try:
@@ -1300,10 +1463,7 @@ class Engine:
         except Exception:  # noqa: BLE001 — an injected judge must not crash the mission; fail open to "sürdür"
             _swallowed()
             karar = SURDUR
-        karar = VAZGEC if karar == VAZGEC else SURDUR
-        m.elestiri.append({"t": time.time(), "tur": "ilerleme", "yer": str(yer)[:120], "karar": karar,
-                           "neden": neden})
-        return karar, neden
+        return (VAZGEC if karar == VAZGEC else SURDUR), neden
 
     def _basarisiz(self, ctx: MissionContext, yer: str, baslik: str, durum: str) -> str:
         """A verified failure at `yer` ("adim:<idx>" or "son"; `durum` = verifier output only). Returns "tekrar"
@@ -1313,37 +1473,50 @@ class Engine:
         - otherwise the first failure at a place is ordinary work (retry / replan without asking anyone); any further
           failure there goes to the progress judge, which may say "vazgeç" (different but fruitless attempts)."""
         m = ctx.mission
-        yontem = str(m.method.get("chosen") or "")
-        v = ctx.fuse.checkpoint(_iz(yer, durum), _iz(yontem)) if ctx.fuse is not None else loop_fuse.Verdict("devam")
+        with self._lock:
+            if stop := ctx.interruption():
+                return stop
+            yontem = str(m.method.get("chosen") or "")
+            durum_izi = _iz(len(m.inbox), yer, durum) if m.inbox else _iz(yer, durum)
+            v = (ctx.fuse.checkpoint(durum_izi, _iz(yontem)) if ctx.fuse is not None
+                 else loop_fuse.Verdict("devam"))
+            anahtar = ("son",) if yer == "son" else (yer, yontem)
+            ilk = anahtar not in ctx.yanilgi
+            ctx.yanilgi.add(anahtar)
+            if v.dur:
+                m.failure_reason = (f"aynı yerde dönüyorum: {baslik} — aynı sonuç ilerleme olmadan tekrarlandı "
+                                    f"({durum[:160]})")[:400]
+                m.set_phase("başarısız", m.failure_reason)
         if v.dur:
-            m.failure_reason = (f"aynı yerde dönüyorum: {baslik} — aynı sonuç ilerleme olmadan tekrarlandı "
-                                f"({durum[:160]})")[:400]
-            self._fail(ctx)
+            self._phase_changed(m)
+            self._notify(m, "failed", voice.failed_text(m))
             return "bitti"
-        anahtar = ("son",) if yer == "son" else (yer, yontem)
-        ilk = anahtar not in ctx.yanilgi
-        ctx.yanilgi.add(anahtar)
         sonraki = "plan" if (yer == "son" or v.karar == loop_fuse.YONTEM_DEGISTIR) else "tekrar"
         if ilk and v.devam:
             return sonraki
         karar, neden = self._judge(ctx, baslik, durum)
-        if karar == VAZGEC:
+        with self._lock:
+            if stop := ctx.interruption():
+                return stop
+            m.elestiri.append({"t": time.time(), "tur": "ilerleme", "yer": str(baslik)[:120], "karar": karar,
+                               "neden": neden})
+            if karar != VAZGEC:
+                return sonraki
             m.failure_reason = (f"ilerlemiyorum: {baslik} — denemeler doğrulanmış bir sonuç vermedi"
                                 + (f" ({neden})" if neden else f" ({durum[:160]})"))[:400]
             if ctx.fuse is not None:
                 ctx.fuse.trip(m.failure_reason)
-            self._fail(ctx)
-            return "bitti"
-        return sonraki
+            m.set_phase("başarısız", m.failure_reason)
+        self._phase_changed(m)
+        self._notify(m, "failed", voice.failed_text(m))
+        return "bitti"
 
     def _execute(self, ctx: MissionContext) -> str:
         m = ctx.mission
-        prev = [f"{s.title}: {s.attempts[-1].get('summary', '')}" for s in m.steps
-                if s.status == "doğrulandı" and s.attempts]
         # 12-16 long jobs: a model outage parks the worker's call and retries it (`model_wait`); a stop during the
         # wait answers "no calls" and the loop sees the cancel.
         isci = model_wait.wrap(self.worker, stopped={"content": "", "tool_calls": []}) or self.worker
-        while m.cursor < len(m.steps):
+        while m.cursor < len(m.steps) or m.pending_notes():
             if ctx.cancelled():
                 return self._cancel(ctx)
             if ctx.paused() and not self._wait_pause(ctx):
@@ -1366,6 +1539,10 @@ class Engine:
             if step.status == "doğrulandı":   # MM5: the cursor went back to a reopened step; verified ones never re-run
                 m.cursor += 1
                 continue
+            prev = [f"{s.title}: {s.attempts[-1].get('summary', '')}" for s in m.steps
+                    if s.status == "doğrulandı" and s.attempts]
+            prev.extend(f"{s.title}: YAPILMADI — Eray'ın onayını bekliyor ({s.attempts[-1].get('summary', '')[:150]})"
+                        for s in m.steps[:m.cursor] if s.status == "onay_bekliyor" and s.attempts)
             m.begin_step(step)   # T4a: in-flight marker reaches disk (via _progress) before any side effect
             self._progress(m)
             failure = ""
@@ -1382,48 +1559,78 @@ class Engine:
                     names, ext_tools, _izinli = self._arac_kumesi(m)
                     adim_sigortasi = loop_fuse.Fuse(f"adim:{m.id}.{step.idx}", parent=ctx.fuse)
                     out = step_runner.run_step(m, step, ctx, isci, prev_summaries=prev, last_failure=failure,
+                                               notes=[n["text"] for n in m.inbox if n.get("applied")],
                                                tool_names=names, external_tools=ext_tools,
                                                external=self._external(ctx), fuse=adim_sigortasi,
                                                alt_ust=self._alt_ust(m))
                     self.resources.drop(m.id)   # step end: no sticky HAND lease outlives the step
-                if out.stopped == "iptal" or ctx.cancelled():
-                    return self._cancel(ctx)
-                if out.stopped == "sira":
+                if out.stopped == "sira" and not ctx.interruption():
                     return self._sira_yok(ctx)
-                if out.stopped == "duraklat":
+                if out.stopped == "duraklat" and not ctx.interruption():
                     if not self._wait_pause(ctx):
                         return self._cancel(ctx)
                     continue
-                results = alt_sonuc + verify.run_all(step.checks, m.workspace, self._vctx(ctx))
-                for c, ok, d in results:
-                    m.add_evidence(c, ok, d)
-                passed = bool(results) and all(ok is True for _c, ok, _d in results)
-                m.record_attempt(step, {"ok": passed, "summary": out.summary[:300],
-                                        "statuses": out.statuses[-12:], "stopped": out.stopped,
-                                        "yontem": str(m.method.get("chosen") or "")[:120],
-                                        "sigorta": out.sigorta})
+                results = []
+                if out.stopped not in ("iptal", "yeni_not") and not ctx.interruption():
+                    results = alt_sonuc + verify.run_all(step.checks, m.workspace, self._vctx(ctx))
+                kurtarma_not_sayisi = None
+                if (ctx.interruption() == "yeni_not" and any(status == "ok" for _, status in out.statuses)
+                        and verify.reads_artifacts(step.checks)):
+                    # The correction can coexist with already-finished work. Recover its evidence from files,
+                    # independently of the obsolete worker/verifier response. Never start another effect here.
+                    kurtarma_not_sayisi = len(m.inbox)
+                    results = verify.run_all(step.checks, m.workspace, verify.VerifyContext(
+                        obsolete=lambda: ctx.cancelled() or len(m.inbox) != kurtarma_not_sayisi))
+                with self._lock:
+                    stop = ctx.interruption() or out.stopped
+                    # Effects may already exist. Keep their receipt, and adopt verifier evidence only for the
+                    # request under which that verification started.
+                    current = stop not in ("iptal", "yeni_not")
+                    recovered = stop == "yeni_not" and kurtarma_not_sayisi == len(m.inbox)
+                    passed = (current or recovered) and bool(results) and all(ok is True for _c, ok, _d in results)
+                    summary = out.summary
+                    if stop == "yeni_not":
+                        summary = f"Yeni not geldi. Önceki çağrıların etkilerini kontrol et: {out.statuses}. {out.summary}"
+                        if ctx.ertelenen > bekleyen0:
+                            step.status = "onay_bekliyor"
+                        if out.calls or out.statuses:
+                            m.denenen_yontemler.append({"ad": step.title, "neden": summary})
+                    if current or (recovered and passed):
+                        for c, ok, d in results:
+                            m.add_evidence(c, ok, d)
+                    m.record_attempt(step, {"ok": passed, "summary": summary[:300],
+                                            "statuses": out.statuses[-12:], "stopped": stop,
+                                            "yontem": str(m.method.get("chosen") or "")[:120],
+                                            "sigorta": out.sigorta})
+                    if passed:
+                        step.status = "doğrulandı"
+                        m.cursor += 1
+                if stop == "iptal":
+                    return self._cancel(ctx)
+                if stop == "yeni_not":
+                    self._progress(m)
+                    break
                 if passed:
-                    step.status = "doğrulandı"
                     if ctx.fuse is not None:   # a verified step is progress
                         ctx.fuse.progress("adim", f"{step.idx}:{_iz(step.title, step.intent)}")
-                    prev.append(f"{step.title}: {out.summary[:200]}")
-                    if any(n in VISIBLE_TOOLS and st == "ok" for n, st in out.statuses):
+                    if not ctx.interruption() and any(n in VISIBLE_TOOLS and st == "ok" for n, st in out.statuses):
                         self._notify(m, "visible", f"{step.title} — görünür sonuç hazır")
-                    m.cursor += 1
                     self._progress(m)
                     break
                 if ctx.tek_karar and (ctx.gorsel_bekleyen > gorsel0 or ctx.etkinlik_bekleyen):
                     # K17 (Görev 10): adımın görsel kısmı Eray buradayken çalışmadı — deneme sayılmaz; Eray uzaklaşınca
                     # adım yeniden denenir (terminal/dosya/ağ kısmı bu sırada yapıldı).
-                    if self._gorsel_bekle(ctx) == "iptal":
+                    gorsel = self._gorsel_bekle(ctx)
+                    if gorsel == "iptal":
                         return self._cancel(ctx)
+                    if gorsel == "yeni_not":
+                        break
                     failure = ""
                     continue
                 if ctx.tek_karar and ctx.ertelenen > bekleyen0:
                     # F12 (Görev 9): adımın çizgi işi Eray dönünce sorulacak — yeniden denemek yeniden ertelemektir.
                     # Adım bekler (yeniden deneme / yeniden plan yok), görev planlanabilen öteki adımlarla sürer.
                     step.status = "onay_bekliyor"
-                    prev.append(f"{step.title}: YAPILMADI — Eray'ın onayını bekliyor ({out.summary[:150]})")
                     m.cursor += 1
                     self._progress(m)
                     break
@@ -1433,6 +1640,10 @@ class Engine:
                 failure = durum + (f" | işçinin özeti: {out.summary[:200]}" if out.summary else "")
                 self._progress(m)
                 sonraki = self._basarisiz(ctx, f"adim:{step.idx}", f"'{step.title}'", durum)
+                if sonraki == "iptal":
+                    return self._cancel(ctx)
+                if sonraki == "yeni_not":
+                    break
                 if sonraki == "tekrar":
                     continue
                 if sonraki == "bitti":
@@ -1459,9 +1670,13 @@ class Engine:
         m = ctx.mission
         self._phase(m, "doğrulanıyor", "son ölçütler")
         results = verify.run_all(m.success_criteria, m.workspace, self._vctx(ctx))
-        ctx.son_sonuclar = results   # T10: the end critic's evidence hash is taken over these
-        for c, ok, d in results:
-            m.add_evidence(c, ok, d)
+        with self._lock:
+            if ctx.interruption():
+                ctx.son_sonuclar = []
+                return False, ""
+            ctx.son_sonuclar = results   # T10: the end critic's evidence hash is taken over these
+            for c, ok, d in results:
+                m.add_evidence(c, ok, d)
         failed = [f"{getattr(c, 'kind', c)}: {d}" for c, ok, d in results if ok is not True]
         return (bool(results) and not failed), "; ".join(failed)
 
@@ -1472,13 +1687,20 @@ class Engine:
         if self.mission_critic is None or m.kind == "alt" or not critique.has_side_effects(m):
             return critique.KABUL   # MM4: a sub-agent's output is reviewed as part of its root job
         kanit = critique.evidence_hash(ctx.son_sonuclar, m.workspace)
-        onceki = critique.last_verdict(m)
-        if onceki is not None and onceki.get("kanit") == kanit:
-            # nothing changed since the last verdict: no second call; open gaps become known gaps
-            if onceki.get("karar") == critique.DUZELT:
-                self._bilinen(m, onceki.get("eksikler") or [])
-            return critique.KABUL
+        with self._lock:
+            if ctx.interruption():
+                return critique.KABUL
+            not_sayisi = len(m.inbox)
+            onceki = critique.last_verdict(m)
+            if onceki is not None and onceki.get("not_sayisi", 0) != not_sayisi:
+                onceki = None
+            if onceki is not None and onceki.get("kanit") == kanit:
+                if onceki.get("karar") == critique.DUZELT:
+                    self._bilinen(m, onceki.get("eksikler") or [])
+                return critique.KABUL
         self._phase(m, "doğrulanıyor", "son eleştiri")
+        if ctx.interruption():
+            return critique.KABUL
         try:
             ham = self.mission_critic(m)
         except BudgetPaused:   # no end critique without budget: pause instead of accepting unreviewed work
@@ -1486,21 +1708,22 @@ class Engine:
         except Exception:  # noqa: BLE001 — an injected critic must not undo verified work; fail open to "kabul"
             _swallowed()
             ham = {"atlandi": "eleştirmen hata verdi"}
-        if isinstance(ham, dict) and ham.get("atlandi"):
-            m.elestiri.append({"t": time.time(), "tur": critique.TUR, "atlandi": str(ham["atlandi"])[:200],
-                               "kanit": kanit})
-            return critique.KABUL
-        v = critique.normalize(ham)
-        tekrar = (onceki is not None and onceki.get("karar") == critique.DUZELT and v["karar"] == critique.DUZELT
-                  and critique.gaps_fingerprint(onceki.get("eksikler") or []) == critique.gaps_fingerprint(v["eksikler"]))
-        m.elestiri.append({"t": time.time(), "tur": critique.TUR, "kanit": kanit, **v,
-                           "round": critique.rounds(m) + 1})
-        if v["karar"] == critique.KABUL or tekrar:
-            # accepted (gaps not worth a round) or the fix round did not close the same gaps: honest known gaps
-            self._bilinen(m, v["eksikler"])
-            return critique.KABUL
-        if ctx.cancelled():
-            return critique.KABUL
+        with self._lock:
+            if ctx.interruption():
+                return critique.KABUL
+            if isinstance(ham, dict) and ham.get("atlandi"):
+                m.elestiri.append({"t": time.time(), "tur": critique.TUR, "atlandi": str(ham["atlandi"])[:200],
+                                   "kanit": kanit, "not_sayisi": not_sayisi})
+                return critique.KABUL
+            v = critique.normalize(ham)
+            tekrar = (onceki is not None and onceki.get("karar") == critique.DUZELT and v["karar"] == critique.DUZELT
+                      and critique.gaps_fingerprint(onceki.get("eksikler") or [])
+                      == critique.gaps_fingerprint(v["eksikler"]))
+            m.elestiri.append({"t": time.time(), "tur": critique.TUR, "kanit": kanit, **v,
+                               "not_sayisi": not_sayisi, "round": critique.rounds(m) + 1})
+            if v["karar"] == critique.KABUL or tekrar:
+                self._bilinen(m, v["eksikler"])
+                return critique.KABUL
         self._notify(m, "progress", "Son kontrolde eksik buldum, düzeltiyorum: " + "; ".join(v["eksikler"])[:200])
         if not self._plan(ctx, ask=False, critique_gaps=tuple(v["eksikler"])):
             return "bitti"
@@ -1531,22 +1754,35 @@ class Engine:
         kesik = m.interrupted_steps()
         if not kesik:
             return
-        vctx = verify.VerifyContext(cancel_event=ctx.cancel_event)
         for st in kesik:
-            res = verify.run_all(st.checks, m.workspace, vctx)
-            m.settle_interrupted(st, bool(res) and all(ok is True for _c, ok, _d in res))
-        self.save(m)
+            while not ctx.cancelled():
+                note_count = len(m.inbox)
+
+                def obsolete() -> bool:
+                    return ctx.cancelled() or len(m.inbox) != note_count
+
+                with ctx.model_snapshot(note_count):
+                    res = verify.run_all(st.checks, m.workspace,
+                                         verify.VerifyContext(cancel_event=ctx.cancel_event, obsolete=obsolete))
+                with self._lock:
+                    if obsolete():
+                        continue
+                    m.settle_interrupted(st, bool(res) and all(ok is True for _c, ok, _d in res))
+                    self.save(m)
+                    break
 
     def run(self, mid: str) -> Mission:
         # MM4: an admitted background mission keeps its live object (the scheduler indexes that same object, so
         # `list()`/dependents see real phases); a direct run reloads the record from disk as before.
-        canli = self._live.get(mid)
-        m = canli if canli is not None and self.scheduler.holds(mid) else self.store.load(mid)
-        if m is None:
-            raise KeyError(mid)
-        self._live[mid] = m
-        ctx = self._ctx.setdefault(mid, MissionContext(self, m))
-        ctx.mission = m
+        hold = self.scheduler.holds(mid)
+        with self._lock:
+            canli = self._live.get(mid)
+            m = canli if canli is not None and hold else self.store.load(mid)
+            if m is None:
+                raise KeyError(mid)
+            self._live[mid] = m
+            ctx = self._ctx.setdefault(mid, MissionContext(self, m))
+            ctx.mission = m
         ctx.tek_karar = tek_karar()
         ctx.ertelenen = ctx.gorsel_bekleyen = 0
         ust_ctx = self._ctx.get(m.parent_id) if m.kind == "alt" and m.parent_id else None
@@ -1563,12 +1799,15 @@ class Engine:
             m.model_bekleme = {}
         from core import metrics
 
-        bekleme = model_wait.scope(stop_wait=ctx.cancel_event.wait, cancelled=ctx.cancelled,
+        bekleme = model_wait.scope(stop_wait=ctx.wait_model_interrupt, cancelled=ctx.model_interrupted,
                                    on_down=lambda d, sn, n: self._model_yok(ctx, d, sn, n),
                                    on_back=lambda d, sn: self._model_geldi(ctx, d, sn))
         with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)), work_scope(_sira.is_lucy(m)), \
                 bekleme:
             try:
+                if ctx.cancelled():
+                    self._cancel(ctx)
+                    return m
                 if not m.workspace:
                     m.workspace = str(workspace.create(m.goal, base=Path(self.ws_base) if self.ws_base else None))
                     self._progress(m)
@@ -1580,42 +1819,75 @@ class Engine:
                 while True:
                     if self._execute(ctx) != "ok":
                         break
-                    if ctx.tek_karar and any(s.status == "onay_bekliyor" for s in m.steps):
-                        self._onay_bekle(ctx)   # F12: bekleyen adım varken görev tamamlanamaz; kalıcı bekler
+                    if ctx.cancelled():
+                        self._cancel(ctx)
                         break
+                    if m.pending_notes():
+                        continue
+                    if ctx.tek_karar and any(s.status == "onay_bekliyor" for s in m.steps):
+                        if self._onay_bekle(ctx):
+                            break
+                        continue
                     bekleyen0 = ctx.ertelenen
                     ok, why = self._final_verify(ctx)
-                    if ok and ctx.tek_karar and m.bekleyen_onaylar:
-                        # Ölçütler geçti ama Eray'ın onayını bekleyen iş var: görev "tamamlandı" demez, bekler.
-                        m.summary = f"{m.method.get('chosen', '')}: {len(m.steps)} adım doğrulandı; onay bekleyen iş var"
-                        self._onay_bekle(ctx, bitti=True)
+                    if ctx.cancelled():
+                        self._cancel(ctx)
                         break
+                    if m.pending_notes():
+                        continue
+                    if ok and ctx.tek_karar and m.bekleyen_onaylar:
+                        if self._onay_bekle(ctx, bitti=True):
+                            break
+                        continue
                     if ok:
                         son = self._son_elestiri(ctx)
                         if son == critique.DUZELT:
                             continue   # fix round: the new steps run, then the final criteria and the critic again
                         if son == "bitti":
                             break
-                        m.summary = f"{m.method.get('chosen', '')}: {len(m.steps)} adım doğrulandı"
-                        if m.bilinen_eksikler:
-                            m.summary += f"; bilinen eksikler: {len(m.bilinen_eksikler)}"
-                        self._phase(m, "tamamlandı", "tüm ölçütler geçti")
+                        # Serialize the final decision with add_note, never run callbacks under this lock.
+                        with self._lock:
+                            stopped = ctx.cancelled()
+                            if not stopped and m.pending_notes():
+                                continue
+                            if not stopped:
+                                m.summary = f"{m.method.get('chosen', '')}: {len(m.steps)} adım doğrulandı"
+                                if m.bilinen_eksikler:
+                                    m.summary += f"; bilinen eksikler: {len(m.bilinen_eksikler)}"
+                                m.set_phase("tamamlandı", "tüm ölçütler geçti")
+                        if stopped:
+                            self._cancel(ctx)
+                            break
+                        self._phase_changed(m)
                         self._notify(m, "done", voice.done_text(m))
                         break
                     if ctx.tek_karar and ctx.ertelenen > bekleyen0:
-                        self._onay_bekle(ctx)   # son kontrolün kod çalıştırması ertelendi: yeniden plan değil, bekle
+                        if self._onay_bekle(ctx):
+                            break
+                        continue
+                    karar = self._basarisiz(ctx, "son", "son ölçütler", why)
+                    if karar == "yeni_not":
+                        continue
+                    if karar == "iptal":
+                        self._cancel(ctx)
                         break
-                    if self._basarisiz(ctx, "son", "son ölçütler", why) != "plan":
-                        break   # "bitti": failed honestly (loop or the judge said vazgeç)
+                    if karar != "plan":
+                        break
                     if not self._replan(ctx, f"Adımlar bitti ama son ölçütler geçmedi: {why}"):
                         break
             except BudgetPaused as exc:   # not a failure: stays resumable (`yarıda_kaldı`), the backlog review continues it
-                self._butce_durdu(ctx, exc)
+                if ctx.cancelled():
+                    self._cancel(ctx)
+                else:
+                    self._butce_durdu(ctx, exc)
             except model_wait.Cancelled:   # stopped while a model call waited for the model: a stop, not a failure
                 self._cancel(ctx)
             except Exception as exc:  # noqa: BLE001 — motor çökmesi görevi yarım bırakmamalı: dürüst başarısızlık
-                m.failure_reason = f"iç hata: {type(exc).__name__}: {str(exc)[:160]}"
-                self._fail(ctx)
+                if ctx.cancelled():
+                    self._cancel(ctx)
+                else:
+                    m.failure_reason = f"iç hata: {type(exc).__name__}: {str(exc)[:160]}"
+                    self._fail(ctx)
             finally:
                 if m.alt_isler:
                     self._alt_kapat(m)   # MM4 cancel cascade (no-op when every child already finished)

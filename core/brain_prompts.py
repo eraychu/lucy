@@ -143,8 +143,8 @@ KENDİNİ İYİLEŞTİRME: `ModuleNotFoundError` → `pip install` + tekrar test
 "kopyaladığım hataya bak" → `get_active_context` ile pencere/panoyu oku.
 ARKA PLAN: İşin süresini sen tart. Eray'ın yanında kısa sürede biten işi bu turda yap. Uzun, çok adımlı, birkaç
 uygulamaya ya da web'e yayılan işi ve Eray uzaklaşırken sana bıraktığı işi `start_background_task` ile görev olarak
-üstlen: görev yeniden başlamaya dayanır, bitene ya da gerçekten Eray'a ihtiyacın olana dek sürer; sen konuşmaya devam edersin.
-`start_background_task` sadece kuyruğa alır; ilerleme uydurma, başlattığını söyle.
+üstlen; sen konuşmaya devam edersin.
+`start_background_task` görevi arka planda başlatır; araç sonucundaki taze durumu ve kanıtı söyle, ilerleme veya sonuç uydurma.
 ZAMANLAMA: `schedule_job` için `delay_minutes` veya [ŞU AN]'dan hesaplanmış `run_at` ver; saat uydurma.
 Hatırlatmada `payload` kullanıcıya söylenecek NİHAİ cümle olsun. İptalde önce `list_scheduled_jobs`, sonra `cancel_scheduled_job`.
 VİDEO İZLEME: Başlatmak için `start_video_commentary`, durdurmak için `stop_video_commentary`.

@@ -205,6 +205,21 @@ def test_task_feeder() -> None:
     last = activity.get_machine().recent(1)[0]
     check("bitiş nedeni görev durumu", last["change"] == "ended" and last["outcome"] == "completed", str(last))
 
+    from core.tasks import BackgroundTaskFailure
+    from unittest.mock import patch
+
+    with patch("core.activity.start"), patch("core.activity.end"):
+        incomplete = BackgroundTaskManager(lambda *args, **kwargs: BackgroundTaskFailure("Sonuç doğrulanamadı."))
+        rec = incomplete.submit("raporun sonucunu doğrula", title="doğrulama")
+        deadline = time.monotonic() + 3.0
+        while rec.finished_at is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        notes = incomplete.pop_notifications()
+    check("doğrulanmayan iş tamamlandı olmaz", rec.status == "failed", rec.status)
+    check("doğrulanmayan iş hata ayrıntısını bildirime taşır",
+          len(notes) == 1 and notes[0]["status"] == "failed" and notes[0]["error"] == "Sonuç doğrulanamadı.",
+          str(notes))
+
 
 def test_video_feeder() -> None:
     bus.reset()

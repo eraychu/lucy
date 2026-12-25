@@ -130,8 +130,11 @@ CATALOG: dict[str, Yetenek] = dict([
        "Zamanlama için `schedule_job` (veya liste/iptal) kullan."),
     _y("is_yonetimi", "bekleyen/çalışan bir iş ya da hatırlatma hakkında durum, iptal, değişiklik", "manage", _MANAGE,
        "Bekleyen işler ve hatırlatmalar için listele/iptal/değiştir araçlarını kullan."),
-    _y("arka_plan", "uzun sürecek bir işi arka planda yürütmek", "tool", {"start_background_task"},
-       "İş uzun sürecek: `start_background_task` ile arka plana at, ön yüzde sohbeti kesme."),
+    _y("arka_plan", "uzun sürecek, çok adımlı ve Eray'ın ek bilgisi beklemeden tamamlanana kadar kendi kendine sürecek "
+       "bir işi arka planda yürütmek (dosya, komut, tarayıcı ya da birkaç uygulamayı kapsayan işler dahil)", "tool",
+       {"start_background_task"},
+       "İş uzun sürecek ve çok adımlı, kendiliğinden tamamlanacak: doğrudan tek adımlık dosya/komut/tarayıcı eylemi "
+       "yapma; `start_background_task` ile arka plana at, ön yüzde sohbeti kesme."),
     _y("bellek", "Lucy'nin bir şeyi yalnız kendi aklında tutması, tek bir şeyi unutması ya da birlikte geçmişte ne "
        "yaptık/konuştuk sorusunu (dün, geçen hafta) kayıtlarından hatırlaması (bilgisayarda iş yok). "
        "'Not al', 'not et', 'bir yere yaz' → bellek DEĞİL, dosya (Eray yazılı not ister)", "tool", set(),
@@ -211,7 +214,7 @@ class Plan:
         """Beynin araç politikası biçimi (eski `tool_policy.advice` ile aynı alanlar)."""
         hint = (f"Anlaşılan istek: {self.query}. " if self.query else "") + self.hint
         return {"rule": "anlam:" + ",".join(self.families), "tools": set(self.tools) if self.tools else None,
-                "hint": hint.strip(), "prefetch": self.prefetch}
+                "hint": hint.strip(), "prefetch": self.prefetch, "families": tuple(self.families)}
 
     def route_info(self) -> dict:
         from core.router import IntentType
@@ -373,11 +376,12 @@ def plan_for(anlam) -> Plan | None:
         return _chat(query)
     families: list[str] = []
     for h in anlam.hedefler:
-        if h.yetenek not in families:
-            families.append(h.yetenek)
+        fam = h.yetenek if h.yetenek in CATALOG else "diger"
+        if fam not in families:
+            families.append(fam)
     for q in anlam.hizli_eylem:
         fam = HIZLI_AILE.get(q.ad)
-        if fam and fam not in families:
+        if fam and fam in CATALOG and fam not in families:
             families.append(fam)
     if anlam.guncel_bilgi_gerekir and "web" not in families:
         families.append("web")

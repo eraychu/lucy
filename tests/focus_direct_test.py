@@ -26,7 +26,6 @@ from tests import hands_preread_test as PT  # noqa: E402
 os.environ["JARVIS_HANDS_BACKEND"] = "cua"
 os.environ["JARVIS_HANDS_LEAN"] = "1"
 
-from core.hands import cua  # noqa: E402
 from core.hands import cua_run  # noqa: E402
 from core.hands import executor as EX  # noqa: E402
 from core.hands import lean as L  # noqa: E402
@@ -86,16 +85,10 @@ def capture():
 
 @contextlib.contextmanager
 def calc_executor(model_answer="done böyle"):
-    saved_gate = LT._quiet_gate()
-    d, fake, old = CT.fresh_driver(LT.CalcDrv())
-    try:
+    with LT._fake_desktop(LT.CalcDrv()) as fake, LT._quiet_gate():
         t, brain, env = CT._setup()
         model = LT._text_model(model_answer)
         yield t, model, fake
-    finally:
-        cua.set_driver(old)
-        d.close()
-        LT._restore_gate(saved_gate)
 
 
 def direct_plan(**extra):

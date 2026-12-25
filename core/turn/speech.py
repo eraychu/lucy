@@ -49,7 +49,8 @@ def summarize_for_speech(client, text, instruction=None, fallback=None) -> str:
 
     instruction: Modele verilen TALİMAT (ör. "arka plan görevi bitti, haber ver"). Talimat ayrı bir sistem mesajıdır;
     konuşulacak içerik (text) ise veri olarak verilir, böylece talimat cümlesi sese karışmaz. fallback: LLM başarısız
-    olursa söylenecek hazır cümle. `client`: the brain's status client (`Jarvis._status_client`)."""
+    olursa ya da boş/biçim-only çıktı verirse söylenecek açıkça sağlanmış güvenli cümle; yoksa sessizlik (`""`).
+    Ham veri asla yedek olarak seslendirilmez. `client`: the brain's status client (`Jarvis._status_client`)."""
     from core import brain as _b
     from soul import persona as _persona
 
@@ -77,7 +78,29 @@ def summarize_for_speech(client, text, instruction=None, fallback=None) -> str:
         "diliyle, özü kısa ve yerinde söyle; cümleleri mutlaka tamamla."
     )
     user_content = f"[VERİ]\n{raw[:2500] or '(içerik yok)'}"
-    safe_fallback = fallback if fallback is not None else _b._trim_to_sentence(raw[:220])
+    safe_fallback = fallback if fallback is not None else ""
+
+    def _without_fenced_code(value: str) -> str:
+        """Markdown fenced kod bloklarını (``` / ~~~, açık kapanmamış olanlar dahil) atar; çevresindeki düz metin kalır."""
+        value = re.sub(r"(`{3,}|~{3,})[^\n]*?\1", " ", value)   # aynı satırdaki fenced blok
+        kept = []
+        fence_char, fence_len = "", 0
+        for line in value.splitlines(keepends=True):
+            body = line.lstrip(" \t")
+            if not fence_char:
+                m = re.search(r"(`{3,}|~{3,})", line)
+                if m:
+                    before = line[:m.start()]
+                    if before.strip():
+                        kept.append(before if before.endswith((" ", "\t", "\n")) else before + " ")
+                    fence_char, fence_len = m.group(1)[0], len(m.group(1))
+                else:
+                    kept.append(line)
+                continue
+            if re.match(rf"{re.escape(fence_char)}{{{fence_len},}}[ \t]*(?:\r?\n)?$", body):
+                fence_char, fence_len = "", 0
+        return "".join(kept)
+
     try:
         resp = client.chat.completions.create(
             model=None,   # the purpose chain picks the model (core/model_policy.py roles)
@@ -89,12 +112,15 @@ def summarize_for_speech(client, text, instruction=None, fallback=None) -> str:
             ],
         )
         choice = resp.choices[0]
+        content = _without_fenced_code(_b._clean_dsml_leak(choice.message.content or ""))
+        if re.search(r"\[\s*sess[İIiıi]z\s*\]", content, re.IGNORECASE):
+            return ""
         # Son güvence; özet bitmiş/takılmış işi anlatır → araç adı zamansız ad öbeğine döner (ongoing=False).
-        out = live_voice.clean_spoken(_b._clean_dsml_leak(choice.message.content or ""), ongoing=False)
+        out = live_voice.clean_spoken(content, ongoing=False)
         if out and getattr(choice, "finish_reason", None) == "length":
             out = _b._trim_to_sentence(out)
-        return out or safe_fallback
-    except Exception:  # noqa: BLE001 - unchanged from the brain method: any failure speaks the fallback
+        return out if out and any(ch.isalnum() for ch in out) else safe_fallback
+    except Exception:  # noqa: BLE001 - any failure returns only the explicit safe fallback (or silence)
         return safe_fallback
 
 

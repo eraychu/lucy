@@ -7,7 +7,7 @@ comes through the pull hands of later slices.
 
 Switch: `prompt.lean` (env `JARVIS_PROMPT_LEAN`, default ON; `JARVIS_PROMPT_LEAN=0` turns it off). Off = `ContextMixin._build_context` is byte-identical to
 before. On, the chat lane gets `build` and the tool lane (not `manage_only`) gets `build_tool` (the same block plus the tool facts, 2026-12-14
-slice 5: ~17k characters re-sent on every tool round before); a chat turn that escalates gets it rebuilt (`to_tool_lane`).
+slice 5: ~17k characters re-sent on every tool round before); a chat turn that escalates gets it rebuilt (`ReplyContext.enter_tools`).
 
 Two outputs:
 - `static_text(jarvis)`: ONE addition to the existing third static system block (no new cache breakpoint): the fixed rules
@@ -23,10 +23,13 @@ from core.jarvis_log import swallowed as _swallowed
 
 # The lean chat lane tells her, as a fact, which look-up hands work inside her answer (`core/turn/pull.py`): the per-turn block no
 # longer carries what they return. The line is the full chat-lane line plus this sentence (before its past-work fact).
-PULL_FACT = ("Bu turun bağlamı kısa tutuldu; kendi kayıtlarına konuşurken bakabilirsin, bu araçlar cevabının içinde hemen "
-             "çalışır ve `need_hands` gibi turu değiştirmez: `memory_lookup` (bir ayrıntıyı arar), `hatirla` (geçmiş bir günü ya "
-             "da dönemi), `durumum` (şu anki tam halin: kıyafetin, kendi hareketlerin, «sen yokken» olanlar, gerçekten kayıtlı "
-             "eylemlerin), `defter` ve `kendim` (yalnız okumak için).")
+PULL_FACT = ("Konuşurken doğrudan okuyabilirsin: `memory_lookup` konuşma ve notları, `hatirla` geçmiş günleri "
+             "(kendi_hayati içinde tarihli istekler de var), "
+             "`defter` kendi sayfalarını, `kendim` sürdürdüğün kararları, `durumum` şimdiki hâlini, isteklerini, "
+             "hareketlerini ve yakın eylemlerini gösterir. Bunlar eksiksiz bir düşünce geçmişi sunmaz.")
+CHAT_ACK_FACT = (" Sohbette dinlediğini konunun kendisine karşılık vererek göster. Düzeltmede güncel ayrıntıyı "
+                 "kullanman yeter. Kendi adına “not ettim” veya “not aldım” demek yazma işlemi bildirmektir. Ancak o "
+                 "bilgi için başarılı bir yazma sonucu varsa bunu söyleyebilirsin.")
 TRUTH_NOTE = (
     "Bir iş kuyrukta, planlanıyor ya da henüz başlamamışsa onu yürüyormuş gibi anlatma; yalnız gerçekten çalışan adımı "
     "söyle. Eray'ın mikrofonunun açık ya da kapalı olduğunu yalnız gerçekten mikrofonun durumu hakkında bilgi geldiyse "
@@ -34,12 +37,11 @@ TRUTH_NOTE = (
 )
 # The records she can see are only part of her history; a missing record is not proof that something never happened.
 MEMORY_LIMIT_NOTE = (
-    "Hafıza kayıtların eksik olabilir; bir şeyin kayıtlarda ya da konuşma özetinde bulunmaması Eray'ın onu hiç "
-    "söylemediğini ya da yaşanmadığını kanıtlamaz. Hatırlayamadığında kendi hatırlayamadığını söyler, onun neyi "
-    "söyleyip söylemediğine hüküm vermezsin. Fiziksel erişimin yok; bir nesneyi elle tutma, taşıma ya da tamir etme "
-    "gibi fiziksel eylemleri kendin yapmış olamazsın, bunları kendi başına gerçekleştiremezsin. Böyle bir eylem "
-    "sorulduğunda hatırlamadığını söylemekle yetinme: fiziksel olarak yapamayacağını açıkça söyle, konuda bilgi ya da "
-    "öneri vermiş olabileceğini kabul et ve Eray'ın bundan geçmişte bahsetmiş olmasını inkâr etme."
+    "Eray bir sahneyi anlatırken dinliyorsun. O sahneyi görmüş gibi yeni ayrıntılar veya ortak anılar ekleme. "
+    "Hafıza kayıtların eksik olabilir. Sonuçsuz arama bir olayın hiç yaşanmadığını kanıtlamaz. "
+    "Dayanağını bulamadığın iddiayı geri alırken tersini de uydurma. Eray'ın hangi kayıtlara "
+    "eriştiğini kendi aramandan çıkaramazsın. Fiziksel erişimin yok. Gerçek bir nesneyi kendin tutmuş, taşımış "
+    "veya tamir etmiş olamazsın. Böyle bir eylem sorulursa bunu açıkça söyle. Konuşmuş, öneri vermiş olabilirsin."
 )
 # The honesty rule of the full block points at "the actions recorded above"; the lean block has no action record, it is a look-up.
 _KESIN_OLD = "Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen."
@@ -52,7 +54,7 @@ _KESIN_TAIL_NEW = "yapıp yapmadığını hatırlamıyorsan bunu açıkça söyl
 # The bracketed notes (her state, the holds, memory records, the Eray card) are her inner knowledge; spoken aloud as
 # "kayıtlarımda yazıyor" they turned a girlfriend into a database (his real turns 11-29..12-08).
 INNER_NOTE = ("Köşeli başlıklı notlar (hâlin, tuttukların, hafıza kayıtları, Eray kartı) senin iç bilgindir, bir insanın "
-              "aklından geçenler gibi: Eray'a onlardan kayıt, blok, satır, kural ya da sistem diye bahsetmezsin.")
+              "aklından geçenler gibi. Konuşurken teknik adları tekrarlaman gerekmez.")
 CARD_NOTE = ("[ERAY KARTI — onu tanıdığın kalıcı bilgiler; arka plan, konuşulan şeye değmeyen söze girmez]")
 GIST_MAX = 700   # engineering: the previous conversation's last lines at a session's start (full block: ~1.2k)
 
@@ -64,7 +66,8 @@ def chat_lane_line(chat_escape: bool = True) -> str:
 
     if not chat_escape:
         return bc.CHAT_LANE_LINE_NO_ESCAPE
-    return bc.CHAT_LANE_LINE.removesuffix(bc.PAST_WORK_FACT).rstrip() + " " + PULL_FACT + " " + bc.PAST_WORK_FACT
+    line = bc.CHAT_LANE_LINE.removesuffix(bc.PAST_WORK_FACT).rstrip()
+    return line + " " + PULL_FACT + " " + bc.PAST_WORK_FACT + CHAT_ACK_FACT
 
 
 def enabled() -> bool:
@@ -275,13 +278,55 @@ def memory_fact(anlam) -> str:
         return ""
 
 
-def channel_fact(voice_mode: bool) -> str:
-    return "Girdi: konuşma dökümü; ses tonu aktarılmadı." if voice_mode else "Girdi: yazılı mesaj."
+def channel_fact(voice_mode: bool, anlam_box=None) -> str:
+    source = (anlam_box or {}).get("input_source")
+    spoken = source == "voice" if source in ("voice", "yazi") else voice_mode
+    return ("Eray sesli konuşuyor. Sözlerinin dökümü ve varsa ses düzeyi gözlemi elinde. "
+            "Tonlaması bilinmiyor." if spoken else "Girdi: yazılı mesaj.")
+
+
+def inner_state() -> list[str]:
+    """Read the same live sources as durumum. No journal scan, mutation or new model call."""
+    from core.mind import private_voice, self_loop, will
+
+    lines: list[str] = []
+    try:
+        # 'at' changes when a desire is refreshed. It is not a creation date.
+        import time
+
+        for wish in will.view():
+            status = {"muzakere": "konuşuluyor", "onerildi": "önerdin",
+                      "ertelendi": "ertelendi"}.get(wish["durum"], "içinden geçti")
+            if wish.get("reddedildi"):
+                status += ", reddedildi"
+            stamp = wish.get("ilk_kayit")
+            if stamp:
+                status += time.strftime(", ilk kayıt %d.%m.%Y %H:%M", time.localtime(stamp))
+            elif wish.get("at"):
+                status += time.strftime(", son güncelleme %d.%m.%Y %H:%M", time.localtime(wish["at"]))
+            line = f"- Etkin isteğin ({status}): «{wish['metin']}»"
+            if len("\n".join([*lines, line])) > will.BOLUM_SINIRI:
+                lines.append("- Diğer istekler kısa görünüme sığmadı.")
+                break
+            lines.append(line)
+    except (OSError, KeyError, ValueError, TypeError, OverflowError):
+        _swallowed()
+    try:
+        lines.extend(private_voice.prompt_lines())
+    except (OSError, KeyError, ValueError, TypeError):
+        _swallowed()
+    try:
+        act = self_loop.prompt_line()
+        if act:
+            lines.append(act)
+    except (OSError, KeyError, ValueError, TypeError):
+        _swallowed()
+    return ["[Şu anki izler, talimat veya geçmişin tamamı değil]\n" + "\n".join(lines)] if lines else []
 
 
 def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, anlam_box=None, head=(), reading=True, tool=False) -> list[str]:
     """The lean per-turn block as sections (the caller joins them with a blank line). Protected from the budget cut: the
-    presence section, the holds, the screen line, and `head` (the tool lane's own facts, `tool_head`). [SOHBET AKIŞI] comes last
+    presence section, the holds, the screen line, and `head` (the tool lane's own facts, `tool_head`). [SOHBET AKIŞI] precedes any source reading
     and is never cut. `reading` False: the caller adds the reading of the sentence itself (the tool lane does). `tool`: the tool lane's memory text."""
     from core import brain_context as bc
     from core import config as _cfg
@@ -290,23 +335,35 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
     protect: list[str] = list(head)
 
     sections.append(bc._now_context())                                                        # 1
-    if not tool:
-        sections.append(channel_fact(voice_mode))
-    screen = _screen_section()                                                                # 2
+    if not tool or (anlam_box or {}).get("input_source"):
+        sections.append(channel_fact(voice_mode, anlam_box))
+    # Speculative chat starts before the reading. A screen request escalates and
+    # rebuilds with the current evidence in build_tool. Don't prime small talk
+    # with window titles, including the duplicate in initiative.describe().
+    watching = bc.watch_context()
+    meaning = anlam_box.get("anlam") if anlam_box and anlam_box["ev"].is_set() else None
+    chat_only = (not tool and not watching and anlam_box is not None
+                 and (meaning is None or (getattr(meaning, "kime", "") == "lucy"
+                                         and not getattr(meaning, "hedefler", ()))))
+    screen = "" if chat_only else _screen_section()                                          # 2
     if screen:
         sections.append(screen)
         protect.append(screen)
-    ortam = _presence_section(bool(screen))                                                   # 3
+    ortam = _presence_section(chat_only or bool(screen))                                      # 3
     if ortam:
         sections.append(ortam)
         protect.append(ortam)
+    source_reading = ""
     try:   # 4: this sentence's reading, when the understanding has arrived (a non-lucy addressee is stated as a fact too)
         if reading and anlam_box is not None and anlam_box["ev"].is_set():
             from core.understanding import turn_facts
 
             read_line = turn_facts.meaning_line(anlam_box.get("anlam"), lean=True)
             if read_line:
-                sections.append(read_line)
+                if anlam_box.get("input_source") == "yazi" or turn_facts.source_reading(anlam_box.get("anlam")):
+                    source_reading = read_line
+                else:
+                    sections.append(read_line)
             mem_fact = memory_fact(anlam_box.get("anlam"))
             if mem_fact:
                 sections.append(mem_fact)
@@ -320,6 +377,7 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
             sections.append("\n".join(own))
     except Exception:  # noqa: BLE001
         _swallowed()
+    sections.extend(inner_state())
     holds = _holds_section()                                                                  # 7
     if holds:
         sections.append(holds)
@@ -344,14 +402,26 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
             sections.append(fails)
     except Exception:  # noqa: BLE001
         _swallowed()
-    for piece in (bc.tasks_context(jarvis, 3), bc.jobs_context(jarvis, 3), bc.interrupted_line(interrupted_context),
-                  bc.watch_context()):
+    tlist: list = []
+    missions = ""
+    task_index = None
+    try:
+        tlist = bc.task_records(jarvis)
+        missions = bc.mission_records_context(3)
+        tasks_block = bc.combine_task_blocks(bc.background_tasks_context(tlist, 3), missions)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        tasks_block = ""
+    if tasks_block:
+        task_index = len(sections)
+        sections.append(tasks_block)
+    for piece in (bc.jobs_context(jarvis, 3), bc.interrupted_line(interrupted_context), watching):
         if piece:
             sections.append(piece)
     try:   # what the microphone heard and the understanding read (third-party words stay traced, as in the full block)
         from core.understanding import overheard, turn_facts
 
-        for piece in (turn_facts.reading_for(message), turn_facts.unread_line(message)):
+        for piece in (turn_facts.hearing_for(message, anlam_box), turn_facts.unread_line(message)):
             if piece:
                 sections.append(piece)
         bc._dis_veri_izi("duyulan_ses", overheard.quoted_texts(), kapsam=True)
@@ -363,10 +433,36 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
         if piece:
             sections.append(piece)
 
+    flow = bc.flow_note(jarvis)                                                               # 11
+    if flow:
+        sections.append(flow)
+        protect.append(flow)
+    # Keep the current question's interpretation separate from older summaries and job records.
+    if source_reading:
+        sections.append(source_reading)
+        protect.append(source_reading)
     try:
         before = sum(len(s) for s in sections)
-        sections, cut = bc._fit_budget(sections, _cfg.get("prompt.lean_budget_chars"), _cfg.get("prompt.section_cap_chars"),
-                                       protect=tuple(protect))
+        lean_budget = _cfg.get("prompt.lean_budget_chars")
+        section_cap = _cfg.get("prompt.section_cap_chars")
+        budget = lean_budget - 2 * max(0, len(sections) - 1)
+        fitted, cut = bc._fit_budget(sections, budget, section_cap, protect=tuple(protect))
+        # The compact active-task summary exists only when the normal output was really cut. On a cut, keep every
+        # active task (id, status, short title) and the mission record whole, then spend what is left on full details.
+        if task_index is not None and fitted[task_index] != sections[task_index]:
+            active = bc.active_tasks_summary(tlist)
+            recent = bc.recent_tasks_context(tlist, 3)
+            replacement, new_protect = [], list(protect)
+            for part, protected in ((active, True), (recent, False), (missions, True)):
+                if part:
+                    replacement.append(part)
+                    if protected:
+                        new_protect.append(part)
+            if replacement:
+                new_sections = sections[:task_index] + replacement + sections[task_index + 1:]
+                new_budget = lean_budget - 2 * max(0, len(new_sections) - 1)
+                fitted, cut = bc._fit_budget(new_sections, new_budget, section_cap, protect=tuple(new_protect))
+        sections = fitted
         if cut:
             from core.system_log import system_log
 
@@ -374,9 +470,6 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
                                          f"({cut} bölüm kısaltıldı)")
     except Exception:  # noqa: BLE001
         _swallowed()
-    flow = bc.flow_note(jarvis)                                                               # 11
-    if flow:
-        sections.append(flow)
     return sections
 
 
@@ -411,28 +504,10 @@ def tool_head(jarvis, message, *, voice_mode, routed_query) -> list[str]:
     return [x for x in out if x]
 
 
-def build_tool(jarvis, message, *, voice_mode, memory_context, interrupted_context, routed_query) -> list[str]:
+def build_tool(jarvis, message, *, voice_mode, memory_context, interrupted_context, routed_query, anlam_box=None) -> list[str]:
     """The tool lane's lean per-turn block: the chat lane's lean block (time, screen, presence, body, holds, top records, last
     conversation pointer, open jobs and tasks, failures, [SOHBET AKIŞI]) plus `tool_head`. The sentence's reading is the brain's
     to add (`reading=False`). Memories, diary, state and past sessions are her read hands (`memory_lookup`, `hatirla`, `durumum`)."""
     return build(jarvis, message, voice_mode=voice_mode, memory_context=memory_context, interrupted_context=interrupted_context,
-                 head=tool_head(jarvis, message, voice_mode=voice_mode, routed_query=routed_query), reading=False, tool=True)
-
-
-# ---------------------------------------------------------------- tool-lane switch
-def to_tool_lane(jarvis, message, parts: list, dyn: list, built: int, anlam_box=None, **ctx) -> None:
-    """A lean chat turn became a tool-lane turn (`need_hands`, a late understanding escalation): rebuild `parts` and `dyn` as
-    the tool-lane block (lean too: `build_tool`), keeping what the caller added after the build (`dyn[built:]`: the veto line, notes).
-    The reading of the sentence, which the lean chat block carried itself, is added back the way the full path adds it."""
-    from core.understanding import turn_facts
-
-    extra = dyn[built:]
-    new_parts, new_dyn = jarvis._build_context(message, needs_tools=True, manage_only=False, lean=None, **ctx)
-    reading = ""
-    try:
-        if anlam_box is not None and anlam_box["ev"].is_set():
-            reading = turn_facts.meaning_line(anlam_box.get("anlam"))
-    except Exception:  # noqa: BLE001
-        _swallowed()
-    parts[:] = new_parts
-    dyn[:] = new_dyn + ([reading] if reading and reading not in extra else []) + extra
+                 head=tool_head(jarvis, message, voice_mode=voice_mode, routed_query=routed_query), reading=False,
+                 tool=True, anlam_box=anlam_box)

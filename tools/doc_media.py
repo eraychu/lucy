@@ -518,6 +518,23 @@ def save_screenshot(args: dict) -> str:
 
 
 # ---------------------------------------------------------------- QR
+def _decode_saved_qr(path: Path) -> bytes | None:
+    """Decode the landed PNG, not the source image. No network and no payload in diagnostics."""
+    try:
+        import cv2
+        import numpy as np
+
+        pixels = cv2.imdecode(np.frombuffer(path.read_bytes(), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+        if pixels is None:
+            return None
+        detector = cv2.QRCodeDetector()
+        if hasattr(detector, "detectAndDecodeBytes"):
+            return detector.detectAndDecodeBytes(pixels)[0] or None
+        return detector.detectAndDecode(pixels)[0].encode("utf-8") or None
+    except Exception:  # noqa: BLE001 — missing optional decoder or unreadable image, no evidence
+        return None
+
+
 def make_qr(args: dict) -> str:
     args = args if isinstance(args, dict) else {}
     text = args.get("text")
@@ -556,8 +573,15 @@ def make_qr(args: dict) -> str:
             return f"YAZILMADI: {note}"
         if not target.is_file() or target.stat().st_size != nbytes:
             return f"DOĞRULANAMADI: '{target}' yerinde görünmüyor. 'Hazırladım' deme."
+        decoded = _decode_saved_qr(target)
+        if decoded != text.encode("utf-8"):
+            detail = "yerel çözümleme yapılamadı" if decoded is None else "çözülen içerik istenenden farklı"
+            return f"DOĞRULANAMADI: QR dosyası yazıldı: '{target}', {detail}. {note}".strip()
+        from core.turn.effect_verify import mark_verified
+
+        mark_verified("make_qr")
         return (f"QR YAZILDI (doğrulandı): '{target}' — {size[0]}x{size[1]} PNG, {nbytes} B, {len(text)} karakter "
-                f"kodlandı; dosya yeniden açıldı. Telefonla taranabilirliğini bu araç doğrulayamaz (QR çözücü "
-                f"kurulu değil). {note}").strip()
+                f"kodlandı. Son dosyadaki QR yerelde çözüldü, içerik birebir eşleşti. "
+                f"Telefonla taranabilirliğini bu araç doğrulayamaz. {note}").strip()
     except Exception as exc:  # noqa: BLE001
         return f"QR HATASI: {type(exc).__name__}: {str(exc)[:200]}"

@@ -725,6 +725,7 @@ _CANCELED_SIDE_EFFECT_MSG = (
     "[İŞLEM İPTAL EDİLDİ — yan etki kısmen oluşmuş olabilir (yeni sekme açıldı, sekme seçildi/kapandı "
     "veya sayfa değişti). Yeniden denemeden önce browser_workspace_tabs ve browser_state ile durumu doğrulayın.]"
 )
+_TABS_KAPSAM = "Yalnızca Lucy'nin yönettiği sekmeler görünür; harici pencere sekmeleri kapsam dışıdır."
 
 
 class _BrowserActor:
@@ -771,18 +772,20 @@ class _BrowserActor:
         self._tempdir = None
         self._owns_tempdir = False
         if not owned or not profile_dir:
-            return
+            return True
         for attempt in range(3):
             try:
                 shutil.rmtree(profile_dir)
-                return
+                return True
             except FileNotFoundError:
-                return
+                return True
             except Exception:  # noqa: BLE001 — cleanup is best-effort and retried once the browser exits
                 if attempt == 2:
                     _swallowed()
+                    return False
                 else:
                     time.sleep(0.05)
+        return False
 
     def _launch_managed_context(self):
         self._page = None
@@ -1538,8 +1541,18 @@ class _BrowserActor:
 
     def _handle(self, action, kwargs):
         if action == "close":
-            self._shutdown_sync()
-            return "Tarayıcı kapatıldı."
+            failures = self._shutdown_sync()
+            residual = [name for name in ("_context", "_headless", "_pw", "_page", "_guard_handle",
+                                          "_guard_page", "_tempdir") if getattr(self, name, None) is not None]
+            if failures or residual or bool(getattr(self, "_owns_tempdir", False)):
+                details = list(failures[:3])
+                if residual:
+                    details.append("açık durum: " + ", ".join(residual[:3]))
+                if getattr(self, "_owns_tempdir", False):
+                    details.append("geçici profil temizliği beklemede")
+                return ("DOĞRULANAMADI: tarayıcı kapatıldı sonucu doğrulanamadı (" +
+                        ", ".join(details[:3]) + "). Durumu yeniden açmadan önce kontrol et.")
+            return "Tarayıcı kapatıldı (doğrulandı)."
         if action == "render":
             return self._render(kwargs["url"], kwargs.get("classify_fn"))
         if action == "read":
@@ -1702,8 +1715,8 @@ class _BrowserActor:
 
         if operation == "list":
             if not tabs:
-                return "Açık sekme yok."
-            lines = ["Açık sekmeler:"]
+                return "Açık sekme yok. " + _TABS_KAPSAM
+            lines = ["Açık sekmeler: " + _TABS_KAPSAM]
             current = getattr(self, "_page", None)
             for tid in sorted(tabs):
                 page = tabs[tid]
@@ -1719,7 +1732,7 @@ class _BrowserActor:
                 suffix = f" — {url}" if url else ""
                 lines.append(f"[{tid}] {label}{suffix}")
             if len(lines) == 1:
-                return "Açık sekme yok."
+                return "Açık sekme yok. " + _TABS_KAPSAM
             return "\n".join(lines)
 
         raw_id = kwargs.get("tab_id")
@@ -1836,17 +1849,20 @@ class _BrowserActor:
             page.go_back(wait_until="domcontentloaded", timeout=10000)
 
     def _shutdown_sync(self):
+        failures = []
         try:
             self._drop_guard()
-        except Exception:  # noqa: BLE001 — keep tearing down even if guard disposal fails
+        except Exception as exc:  # noqa: BLE001 — keep tearing down even if guard disposal fails
             _swallowed()
+            failures.append(f"guard: {type(exc).__name__}")
         try:
             for obj, method in ((self._context, "close"), (self._headless, "close"), (self._pw, "stop")):
                 if obj is not None:
                     try:
                         getattr(obj, method)()
-                    except Exception:
+                    except Exception as exc:
                         _swallowed()
+                        failures.append(f"{method}: {type(exc).__name__}")
         finally:
             self._page = None
             self._context = None
@@ -1856,7 +1872,9 @@ class _BrowserActor:
             self._startup_pages = []
             self._read_state = None
             self._reset_engine()
-            self._cleanup_temp_profile()
+            if not self._cleanup_temp_profile():
+                failures.append("profile: cleanup failed")
+        return failures
 
     def _loop(self):
         while True:
